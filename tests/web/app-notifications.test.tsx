@@ -111,4 +111,62 @@ describe('App completion notifications', () => {
     });
     expect(cards()).toHaveLength(0);
   });
+  it('keeps cleared notifications gone when later updates arrive', async () => {
+    const base = makeUnit();
+    unitsBy.s1 = [makeUnit({ id: 's1-u1', sessionId: 's1', threads: [makeThread('t1', anchorOn(base), { status: 'answering' })] })];
+    render(<App />);
+    await waitFor(() => expect(selectedTitle()).toBe('one'));
+
+    unitsBy.s2 = [...unitsBy.s2, makeUnit({ id: 's2-u2', sessionId: 's2' })];
+    await event({ type: 'unit.created', unitId: 's2-u2', sessionId: 's2' });
+    unitsBy.s1 = [makeUnit({ id: 's1-u1', sessionId: 's1', threads: [makeThread('t1', anchorOn(base), { status: 'awaiting' })] })];
+    await event({ type: 'unit.updated', unitId: 's1-u1', sessionId: 's1' });
+    expect(cards()).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(cards()).toHaveLength(0);
+
+    // Unrelated updates to both sessions, then a new reply.
+    await event({ type: 'unit.updated', unitId: 's1-u1', sessionId: 's1' });
+    await event({ type: 'unit.updated', unitId: 's2-u2', sessionId: 's2' });
+    unitsBy.s2 = [...unitsBy.s2, makeUnit({ id: 's2-u3', sessionId: 's2', prompts: [{ text: 'Third prompt', at: '' }] })];
+    await event({ type: 'unit.created', unitId: 's2-u3', sessionId: 's2' });
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0].textContent).toContain('Third prompt');
+  });
+
+  it('does not report an old reply again when it was missing from one load', async () => {
+    render(<App />);
+    await waitFor(() => expect(selectedTitle()).toBe('one'));
+    unitsBy.s2 = [...unitsBy.s2, makeUnit({ id: 's2-u2', sessionId: 's2' })];
+    await event({ type: 'unit.created', unitId: 's2-u2', sessionId: 's2' });
+    fireEvent.click(cards()[0].querySelector('.notification-close')!);
+    expect(cards()).toHaveLength(0);
+
+    // The server skips a unit file it cannot read at that moment (being rewritten), then lists it again.
+    const all = unitsBy.s2;
+    unitsBy.s2 = all.filter((u) => u.id !== 's2-u1');
+    await event({ type: 'unit.updated', unitId: 's2-u2', sessionId: 's2' });
+    unitsBy.s2 = all;
+    await event({ type: 'unit.updated', unitId: 's2-u2', sessionId: 's2' });
+    expect(cards()).toHaveLength(0);
+  });
+
+  it('does not report the same thread answer twice', async () => {
+    const base = makeUnit();
+    const t = (status: 'answering' | 'awaiting') => makeThread('t1', anchorOn(base), { status, messages: [{ id: 'q', role: 'user', content: 'Q?', createdAt: '' }, { id: 'a', role: 'assistant', content: 'A', createdAt: '' }] });
+    unitsBy.s1 = [makeUnit({ id: 's1-u1', sessionId: 's1', threads: [t('answering')] })];
+    render(<App />);
+    await waitFor(() => expect(selectedTitle()).toBe('one'));
+    unitsBy.s1 = [makeUnit({ id: 's1-u1', sessionId: 's1', threads: [t('awaiting')] })];
+    await event({ type: 'unit.updated', unitId: 's1-u1', sessionId: 's1' });
+    fireEvent.click(cards()[0].querySelector('.notification-close')!);
+
+    // The thread is briefly seen running again without a new question (a conclusion run, a retried load).
+    unitsBy.s1 = [makeUnit({ id: 's1-u1', sessionId: 's1', threads: [t('answering')] })];
+    await event({ type: 'unit.updated', unitId: 's1-u1', sessionId: 's1' });
+    unitsBy.s1 = [makeUnit({ id: 's1-u1', sessionId: 's1', threads: [t('awaiting')] })];
+    await event({ type: 'unit.updated', unitId: 's1-u1', sessionId: 's1' });
+    expect(cards()).toHaveLength(0);
+  });
 });

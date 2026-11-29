@@ -79,6 +79,22 @@ describe('UnitStore edge cases', () => {
     expect(() => store.get('bad')).toThrow();
   });
 
+  it('retries a unit file that is briefly locked instead of leaving it out of the list', () => {
+    const store = new UnitStore();
+    store.save(makeUnit('u1', 's1', '2026-11-15T10:00:00.000Z'));
+    const real = fs.readFileSync;
+    let refusals = 2;
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(((...args: Parameters<typeof fs.readFileSync>) => {
+      if (String(args[0]).endsWith('u1.json') && refusals-- > 0) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      return real(...args);
+    }) as typeof fs.readFileSync);
+    try {
+      expect(store.listBySession('s1').map((u) => u.id)).toEqual(['u1']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('list methods skip corrupt files with a warning (at index build)', () => {
     new UnitStore().save(makeUnit('ok', 's1', '2026-01-01T00:00:00.000Z'));
     fs.writeFileSync(path.join(home, 'units', 'bad.json'), '{not json');

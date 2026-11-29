@@ -77,12 +77,23 @@ export class UnitStore {
 
   get(id: string): ReviewUnit | null {
     if (!isSafeId(id)) return null;
+    const file = path.join(this.unitsDir(), `${id}.json`);
     let raw: string;
-    try {
-      raw = fs.readFileSync(path.join(this.unitsDir(), `${id}.json`), 'utf8');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw e;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        raw = fs.readFileSync(file, 'utf8');
+        break;
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT') return null;
+        // Windows may briefly refuse a file that save() is replacing (or AV / OneDrive holds); a list that
+        // skipped it would make the unit vanish and come back, which the panel takes for a new reply.
+        if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < 5) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * (attempt + 1));
+          continue;
+        }
+        throw e;
+      }
     }
     // Corrupt JSON is surfaced to the caller rather than hidden as "not found".
     return JSON.parse(raw) as ReviewUnit;

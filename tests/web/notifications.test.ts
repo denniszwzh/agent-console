@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ReviewUnit, ThreadStatus } from '../../src/shared/types.js';
-import { detectCompletions, stackCompletions, threadChain, type Completion } from '../../src/web/notifications.js';
-import { anchorOn, makeThread, makeUnit } from './fixtures.js';
+import { detectCompletions, latestFollowUp, mergeSeen, stackCompletions, threadChain, unshown, type Completion } from '../../src/web/notifications.js';
+import { anchorOn, assistant, makeThread, makeUnit } from './fixtures.js';
 
 const NOW = 1_000;
 
@@ -18,7 +18,7 @@ describe('detectCompletions', () => {
   it('reports a new reply with its last prompt', () => {
     const next = makeUnit({ id: 'unit-2', prompts: [{ text: 'older', at: '' }, { text: 'Fix the bug\nplease', at: '' }] });
     expect(detectCompletions([makeUnit()], [makeUnit(), next], NOW)).toEqual([
-      { key: 'reply:unit-2', kind: 'reply', sessionId: 'sess-1', unitId: 'unit-2', text: 'Fix the bug', at: NOW },
+      { key: 'reply:unit-2', kind: 'reply', sessionId: 'sess-1', unitId: 'unit-2', text: 'Fix the bug', at: NOW, once: 'reply:unit-2' },
     ]);
   });
 
@@ -86,5 +86,53 @@ describe('threadChain', () => {
     });
     expect(threadChain(unit, 'leaf')).toEqual(['leaf', 'mid', 'root']);
     expect(threadChain(unit, 'missing')).toEqual([]);
+  });
+});
+
+describe('mergeSeen', () => {
+  it('keeps an earlier unit the new load lacks', () => {
+    const a = makeUnit({ id: 'a' });
+    const b = makeUnit({ id: 'b' });
+    expect(mergeSeen([a, b], [b]).map((u) => u.id)).toEqual(['a', 'b']);
+  });
+
+  it('uses the new load as it is when nothing is missing', () => {
+    const next = [makeUnit({ id: 'a' })];
+    expect(mergeSeen([makeUnit({ id: 'a' })], next)).toBe(next);
+    expect(mergeSeen(undefined, next)).toBe(next);
+  });
+});
+
+describe('unshown', () => {
+  const c = (key: string, once?: string): Completion => ({ key, kind: 'thread', sessionId: 's', unitId: 'u', text: key, at: 1, ...(once ? { once } : {}) });
+
+  it('passes each identity once and always passes failures', () => {
+    const shown = new Set<string>();
+    expect(unshown([c('a', 'x'), c('b')], shown).map((x) => x.key)).toEqual(['a', 'b']);
+    expect(unshown([c('a', 'x'), c('b'), c('d', 'y')], shown).map((x) => x.key)).toEqual(['b', 'd']);
+  });
+});
+
+describe('detectCompletions identities', () => {
+  it('names a thread answer by its newest answer, and a failure not at all', () => {
+    const before = unitWith('answering');
+    const after = unitWith('awaiting');
+    after.threads[0].messages.push(assistant('ans-1', 'Done.'));
+    expect(detectCompletions([before], [after], NOW)[0].once).toBe('answer:t1:ans-1');
+    expect(detectCompletions([before], [unitWith('error')], NOW)[0].once).toBeUndefined();
+  });
+});
+
+describe('latestFollowUp', () => {
+  const q = (id: string) => ({ id, role: 'user' as const, content: id, createdAt: '' });
+  const thread = (messages: ReturnType<typeof q>[] | unknown[]) => makeThread('t1', anchorOn(makeUnit()), { messages: messages as never });
+
+  it('is null while only the first question was asked', () => {
+    expect(latestFollowUp(thread([q('q1'), assistant('a1', 'A')]))).toBeNull();
+  });
+
+  it('gives the newest follow-up and its answer', () => {
+    expect(latestFollowUp(thread([q('q1'), assistant('a1', 'A'), q('q2'), assistant('a2', 'B'), q('q3'), assistant('a3', 'C')]))).toEqual({ questionId: 'q3', answerId: 'a3' });
+    expect(latestFollowUp(thread([q('q1'), assistant('a1', 'A'), q('q2')]))).toEqual({ questionId: 'q2' });
   });
 });

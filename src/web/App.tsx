@@ -10,7 +10,7 @@ import { Sidebar } from './components/Sidebar.js';
 import { sessionTitle } from './labels.js';
 import { useSidebarLayout } from './layout.js';
 import { useReadingWidth } from './reading-width.js';
-import { detectCompletions, stackCompletions, type Completion, type FocusTarget } from './notifications.js';
+import { detectCompletions, mergeSeen, stackCompletions, unshown, type Completion, type FocusTarget } from './notifications.js';
 import type { UnitActions } from './unit-context.js';
 import { loadViewState, saveViewState } from './view-state.js';
 
@@ -43,6 +43,8 @@ export function App() {
   const [focus, setFocus] = useState<(FocusTarget & { sessionId: string }) | null>(null);
   // The last units applied per session, to tell what finished since (state updaters must stay pure).
   const unitsSeen = useRef(new Map<string, ReviewUnit[]>());
+  // Replies and answers already notified, so none comes back once dismissed or cleared.
+  const notified = useRef(new Set<string>());
   // Set once the first full load is in: from then on a session not seen before is new, so its replies are news.
   const primed = useRef(false);
   const focusSeq = useRef(0);
@@ -89,6 +91,7 @@ export function App() {
     setFocus(null);
     // The next sign-in starts like a fresh page: what finished meanwhile is part of the first load, not news.
     unitsSeen.current.clear();
+    notified.current.clear();
     primed.current = false;
     setUnauthorized(true);
     if (!modeRef.current) await fetchMode();
@@ -130,8 +133,8 @@ export function App() {
     (sessionId: string) =>
       latest(`units:${sessionId}`, () => api.units(sessionId), (list) => {
         const seen = unitsSeen.current.get(sessionId) ?? (primed.current ? [] : undefined);
-        const finished = detectCompletions(seen, list);
-        unitsSeen.current.set(sessionId, list);
+        const finished = unshown(detectCompletions(seen, list), notified.current);
+        unitsSeen.current.set(sessionId, mergeSeen(seen, list));
         if (finished.length) setNotes((prev) => stackCompletions(prev, finished));
         setUnits((prev) => ({ ...prev, [sessionId]: keepUnchanged(prev[sessionId], list) }));
       }),
