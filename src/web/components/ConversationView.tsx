@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ReviewUnit, SessionActivity, SessionSummary } from '../../shared/types.js';
 import { basename } from '../labels.js';
-import { threadChain, type FocusTarget } from '../notifications.js';
+import { latestFollowUp, threadChain, type FocusTarget } from '../notifications.js';
 import { narrower, readingWidthStyle, rootRemPx, wider, widthShortcut, type ReadingWidth } from '../reading-width.js';
 import { anchorTop, nearBottom, topAnchor, type StreamAnchor } from '../scroll.js';
 import { RevealContext, UnitProvider, rootSourceId, type Reveal, type UnitActions } from '../unit-context.js';
@@ -367,10 +367,23 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     if (index < firstRef.current) setFirstIndex(index);
     if (thread) setReveal({ threadIds: new Set(threadChain(unit, thread.id)), seq: focus.seq });
 
-    const find = () =>
-      thread
-        ? [...document.querySelectorAll<HTMLElement>('.conversation [data-thread-id]')].find((e) => e.dataset.threadId === thread.id)
-        : [...document.querySelectorAll<HTMLElement>('.conversation section[data-unit-id]')].find((e) => e.dataset.unitId === unit.id);
+    // After follow-ups, the newest exchange is what finished: show its question, with the answer flashed.
+    const followUp = thread ? latestFollowUp(thread) : null;
+    const byData = (selector: string, key: 'threadId' | 'unitId' | 'messageId', value: string) =>
+      [...document.querySelectorAll<HTMLElement>(selector)].find((e) => e.dataset[key] === value);
+    const find = () => {
+      if (!thread) return byData('.conversation section[data-unit-id]', 'unitId', unit.id);
+      const section = byData('.conversation [data-thread-id]', 'threadId', thread.id);
+      if (!section || !followUp) return section;
+      // Only this thread's own messages, not those of threads nested in its answers.
+      const own = (id: string) => [...section.querySelectorAll<HTMLElement>('[data-message-id]')].find((e) => e.dataset.messageId === id && e.closest('[data-thread-id]') === section);
+      return own(followUp.questionId);
+    };
+    const flashOf = (target: HTMLElement) => {
+      if (!followUp?.answerId) return target;
+      const section = target.closest<HTMLElement>('[data-thread-id]');
+      return [...(section?.querySelectorAll<HTMLElement>('[data-message-id]') ?? [])].find((e) => e.dataset.messageId === followUp.answerId) ?? target;
+    };
     let tries = 0;
     let frame = 0;
     let flashTimer: ReturnType<typeof setTimeout> | undefined;
@@ -396,9 +409,10 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
           focusPin.current = { anchor, target, viewTop: target.getBoundingClientRect().top - el.getBoundingClientRect().top };
         }
       }
-      flashed = target;
-      target.classList.add('flash-target');
-      flashTimer = setTimeout(() => target.classList.remove('flash-target'), FLASH_MS);
+      const flash = flashOf(target);
+      flashed = flash;
+      flash.classList.add('flash-target');
+      flashTimer = setTimeout(() => flash.classList.remove('flash-target'), FLASH_MS);
     };
     frame = requestAnimationFrame(attempt);
     return () => {

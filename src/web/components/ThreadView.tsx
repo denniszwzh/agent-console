@@ -46,12 +46,12 @@ export function ThreadView({ thread, blockText }: Props) {
           {thread.anchor.quote !== blockText && <blockquote className="thread-quote">{thread.anchor.quote}</blockquote>}
           {thread.messages.map((m) =>
             m.role === 'user' ? (
-              <div key={m.id} className="msg msg-user">
+              <div key={m.id} className="msg msg-user" data-message-id={m.id}>
                 <span className="you-label">You</span>
                 <div className="msg-user-text">{m.content}</div>
               </div>
             ) : (
-              <div key={m.id} className="msg msg-assistant">
+              <div key={m.id} className="msg msg-assistant" data-message-id={m.id}>
                 {m.blocks?.length ? (
                   m.blocks.map((b) => <BlockView key={b.id} block={b} sourceId={`msg:${m.id}`} parentThreadId={thread.id} />)
                 ) : (

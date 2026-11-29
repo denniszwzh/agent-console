@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { ReadingWidth } from '../../src/web/reading-width.js';
 import { ConversationView } from '../../src/web/components/ConversationView.js';
 import type { ReviewUnit, SessionActivity, SessionSummary } from '../../src/shared/types.js';
-import { anchorOn, fakeActions, makeThread, makeUnit } from './fixtures.js';
+import { anchorOn, assistant, fakeActions, makeThread, makeUnit } from './fixtures.js';
 
 /*
  * jsdom has no layout. Every turn is 100px tall and starts at 50 + 100 * index (below the "start"
@@ -458,5 +458,69 @@ describe('reading width', () => {
     crossing(3, () => (calls++ === 0 ? -10 : 90));
     alt('BracketLeft');
     expect(stream().scrollTop).toBe(520);
+  });
+});
+
+describe('ConversationView notification focus', () => {
+  const frames = async () => {
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+    });
+  };
+  const scrolled: Element[] = [];
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+  });
+  afterAll(() => {
+    delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
+  });
+  afterEach(() => {
+    scrolled.length = 0;
+  });
+
+  const threaded = (messages: Parameters<typeof makeThread>[2]['messages']) => {
+    const base = turn(0, { status: 'open' });
+    return [{ ...base, threads: [makeThread('t1', anchorOn(base), { unitId: base.id, messages })] }];
+  };
+
+  it('shows the thread from its top while it has only its first question', async () => {
+    const units = threaded([
+      { id: 'q1', role: 'user', content: 'First?', createdAt: '' },
+      assistant('a1', 'First answer.'),
+    ]);
+    view(units, { focus: { unitId: 'u0', threadId: 't1', seq: 1 } });
+    await frames();
+    expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.threadId).toBe('t1');
+    expect(document.querySelector('[data-thread-id="t1"]')!.classList.contains('flash-target')).toBe(true);
+  });
+
+  it('goes to the newest follow-up and flashes its answer', async () => {
+    const units = threaded([
+      { id: 'q1', role: 'user', content: 'First?', createdAt: '' },
+      assistant('a1', 'First answer.'),
+      { id: 'q2', role: 'user', content: 'Second?', createdAt: '' },
+      assistant('a2', 'Second answer.'),
+      { id: 'q3', role: 'user', content: 'Third?', createdAt: '' },
+      assistant('a3', 'Third answer.'),
+    ]);
+    view(units, { focus: { unitId: 'u0', threadId: 't1', seq: 1 } });
+    await frames();
+    expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.messageId).toBe('q3');
+    const flashed = [...document.querySelectorAll<HTMLElement>('.flash-target')].map((e) => e.dataset.messageId);
+    expect(flashed).toEqual(['a3']);
+  });
+
+  it('goes to the newest follow-up when its run failed', async () => {
+    const units = threaded([
+      { id: 'q1', role: 'user', content: 'First?', createdAt: '' },
+      assistant('a1', 'First answer.'),
+      { id: 'q2', role: 'user', content: 'Second?', createdAt: '' },
+    ]);
+    units[0].threads[0].status = 'error';
+    view(units, { focus: { unitId: 'u0', threadId: 't1', seq: 1 } });
+    await frames();
+    expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.messageId).toBe('q2');
   });
 });

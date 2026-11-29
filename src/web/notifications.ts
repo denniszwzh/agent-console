@@ -11,6 +11,11 @@ export interface Completion {
   threadId?: string;
   /** The thread run ended in an error instead of an answer. */
   failed?: boolean;
+  /**
+   * What finished, for showing it at most once: the reply's unit, or the thread's newest answer. Absent for a
+   * failed run, so a retry that fails again is still reported.
+   */
+  once?: string;
   /** One line saying what finished (the prompt or the question). */
   text: string;
   /** When it was noticed (ms since epoch). */
@@ -33,6 +38,13 @@ function latestQuestion(thread: Thread): string {
   return '';
 }
 
+function latestAnswerId(thread: Thread): string | undefined {
+  for (let i = thread.messages.length - 1; i >= 0; i--) {
+    if (thread.messages[i].role === 'assistant') return thread.messages[i].id;
+  }
+  return undefined;
+}
+
 function replyText(unit: ReviewUnit): string {
   const prompts = unit.prompts?.filter((p) => !p.delivery) ?? [];
   const last = prompts[prompts.length - 1];
@@ -51,7 +63,7 @@ export function detectCompletions(prev: ReviewUnit[] | undefined, next: ReviewUn
   for (const unit of next) {
     const old = before.get(unit.id);
     if (!old) {
-      out.push({ key: `reply:${unit.id}`, kind: 'reply', sessionId: unit.sessionId, unitId: unit.id, text: replyText(unit), at: now });
+      out.push({ key: `reply:${unit.id}`, kind: 'reply', sessionId: unit.sessionId, unitId: unit.id, text: replyText(unit), at: now, once: `reply:${unit.id}` });
       continue;
     }
     // Conclusion runs reuse the 'answering' status; their results are not answers to read.
@@ -62,6 +74,7 @@ export function detectCompletions(prev: ReviewUnit[] | undefined, next: ReviewUn
       const was = oldThreads.get(t.id)?.status;
       if (was !== undefined && was !== 'answering' && was !== 'draft') continue;
       if (t.status !== 'awaiting' && t.status !== 'error') continue;
+      const answer = t.status === 'awaiting' ? latestAnswerId(t) : undefined;
       out.push({
         key: `thread:${t.id}`,
         kind: 'thread',
@@ -71,10 +84,33 @@ export function detectCompletions(prev: ReviewUnit[] | undefined, next: ReviewUn
         failed: t.status === 'error' || undefined,
         text: firstLine(latestQuestion(t), 80),
         at: now,
+        ...(answer ? { once: `answer:${t.id}:${answer}` } : {}),
       });
     }
   }
   return out;
+}
+
+/**
+ * What to compare the next load against: that load's units, plus any earlier unit it lacks. The server skips
+ * a unit file it cannot read at that moment; forgetting the unit would report it as a new reply once it is
+ * listed again.
+ */
+export function mergeSeen(prev: ReviewUnit[] | undefined, next: ReviewUnit[]): ReviewUnit[] {
+  if (!prev?.length) return next;
+  const ids = new Set(next.map((u) => u.id));
+  const missing = prev.filter((u) => !ids.has(u.id));
+  return missing.length ? [...missing, ...next] : next;
+}
+
+/** Drops completions already shown once (their `once` is in `shown`), and records the rest there. */
+export function unshown(found: Completion[], shown: Set<string>): Completion[] {
+  return found.filter((c) => {
+    if (!c.once) return true;
+    if (shown.has(c.once)) return false;
+    shown.add(c.once);
+    return true;
+  });
 }
 
 /** Adds new completions on top of the stack; one card per key, the newest version kept. */
@@ -82,6 +118,23 @@ export function stackCompletions(stack: Completion[], added: Completion[]): Comp
   if (added.length === 0) return stack;
   const keys = new Set(added.map((c) => c.key));
   return [...stack.filter((c) => !keys.has(c.key)), ...added];
+}
+
+/**
+ * The thread's newest follow-up and the answer to it (if one came), as message ids; null while the thread
+ * has only its original question, whose place is the thread itself.
+ */
+export function latestFollowUp(thread: Thread): { questionId: string; answerId?: string } | null {
+  let last = -1;
+  let users = 0;
+  thread.messages.forEach((m, i) => {
+    if (m.role !== 'user') return;
+    users += 1;
+    last = i;
+  });
+  if (users < 2) return null;
+  const answer = thread.messages.slice(last + 1).find((m) => m.role === 'assistant');
+  return { questionId: thread.messages[last].id, ...(answer ? { answerId: answer.id } : {}) };
 }
 
 /** The thread and every thread it hangs under, innermost first. */
