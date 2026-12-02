@@ -1,0 +1,220 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { IMAGE_EXTENSIONS } from '../shared/images.js';
+import { dataDir, pathKey } from './paths.js';
+import { projectOf } from './project.js';
+import { agentHomeDirs, isInside, isSensitiveName, realOr, tooBroad } from './turn-files.js';
+
+export type ReadableDenied = 'invalid' | 'outside' | 'sensitive' | 'unavailable';
+export type ReadableResult = { ok: true; file: string } | { ok: false; reason: ReadableDenied };
+
+export interface ReadableOptions {
+  /** The home folder, never accepted as a root (default os.homedir()). */
+  home?: string;
+  /** Folders blocked whole (default: Agent Console's data folder). */
+  excludedDirs?: string[];
+  /** Global agent folders: only their AGENT_PRIVATE_ENTRIES are blocked (default agentHomeDirs()). */
+  agentDirs?: string[];
+  /** The project root; undefined derives it from cwd, null means there is none. */
+  projectRoot?: string | null;
+}
+
+/** Most bytes a preview reads. */
+export const PREVIEW_MAX_BYTES = 1024 * 1024;
+/** Bytes scanned for NUL to tell binary content from text. */
+const BINARY_SNIFF_BYTES = 8192;
+
+/** Folder names blocked anywhere below an allowed root. */
+const BLOCKED_SEGMENTS = new Set(['.git', '.ssh', '.aws', '.gnupg']);
+/** Agent folder names whose private entries are blocked anywhere below an allowed root. */
+const AGENT_FOLDER_NAMES = new Set(['.claude', '.codex']);
+
+/** Entries of an agent folder that hold transcripts, file snapshots, or settings that may carry secrets. */
+export const AGENT_PRIVATE_ENTRIES: readonly string[] = [
+  'projects',
+  'sessions',
+  'archived_sessions',
+  'file-history',
+  'shell-snapshots',
+  'session-env',
+  'todos',
+  'debug',
+  'statsig',
+  'paste-cache',
+  'ide',
+  'log',
+  'history.jsonl',
+  'settings.json',
+  'settings.local.json',
+  'config.toml',
+  'auth.json',
+];
+const PRIVATE_ENTRIES = new Set(AGENT_PRIVATE_ENTRIES);
+
+/** Windows device names, reserved in any folder and with any extension. */
+const RESERVED_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
+
+/** A name as Windows opens it (trailing dots and spaces dropped), lower-cased for comparison. */
+const nameKey = (s: string) => s.replace(/[. ]+$/, '').toLowerCase();
+const segments = (p: string) => p.split(/[\\/]+/).filter(Boolean);
+
+/** Paths rejected by their text alone: NUL, UNC/device, drive-relative, streams, reserved names. */
+function malformed(p: string): boolean {
+  if (!p || p.includes('\0')) return true;
+  if (/^[\\/]{2}/.test(p)) return true;
+  if (process.platform === 'win32' && /^[a-zA-Z]:(?![\\/])/.test(p)) return true;
+  if (p.replace(/^[a-zA-Z]:/, '').includes(':')) return true;
+  return segments(p).some((seg) => RESERVED_NAME.test(seg.split('.')[0].replace(/ +$/, '')));
+}
+
+/** A blocked folder, or an agent folder followed by a private entry, among these names. */
+function blockedSegments(names: string[]): boolean {
+  const keys = names.map(nameKey);
+  return keys.some(
+    (k, i) => BLOCKED_SEGMENTS.has(k) || (AGENT_FOLDER_NAMES.has(k) && i + 1 < keys.length && PRIVATE_ENTRIES.has(keys[i + 1])),
+  );
+}
+
+interface Guard {
+  excluded: string[];
+  agentDirs: string[];
+}
+
+/** Inside an excluded folder, or inside a private entry of a global agent folder. */
+function inBlockedPlace(p: string, g: Guard): boolean {
+  if (g.excluded.some((d) => isInside(p, d))) return true;
+  return g.agentDirs.some((d) => {
+    if (!isInside(p, d)) return false;
+    const first = segments(path.relative(d, p))[0];
+    return first !== undefined && PRIVATE_ENTRIES.has(nameKey(first));
+  });
+}
+
+function isSensitive(abs: string, containing: string[], g: Guard): boolean {
+  // Folder rules look only below a root, so a worktree under <repo>/.claude/worktrees stays
+  // readable. The root's own name is included so that a root named `.claude` (or `.git`) still
+  // protects what sits directly inside it.
+  const clean = containing.some((r) => !blockedSegments([path.basename(r), ...segments(path.relative(r, abs))]));
+  if (!clean) return true;
+  const name = nameKey(path.basename(abs));
+  if (isSensitiveName(name) || name === '.claude.json') return true;
+  return inBlockedPlace(abs, g);
+}
+
+function uniqueByKey(paths: string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const p of paths) if (!seen.has(pathKey(p))) seen.set(pathKey(p), p);
+  return [...seen.values()];
+}
+
+const deny = (reason: ReadableDenied): ReadableResult => ({ ok: false, reason });
+
+/**
+ * Decides whether the panel may read `requested`, and returns its real path when it may.
+ * Roots are cwd and the project root (each as given and resolved), minus the home folder, drive
+ * roots, network paths and anything inside a blocked place. A path is first checked as text
+ * ('invalid', 'outside', 'sensitive'); then its real path is checked again, and any failure from
+ * that point on is 'unavailable' so the answer never tells whether a blocked path exists.
+ */
+export function resolveReadableFile(cwd: string, baseDir: string, requested: string, opts: ReadableOptions = {}): ReadableResult {
+  try {
+    if (typeof requested !== 'string' || malformed(requested)) return deny('invalid');
+
+    // Defaults are computed per call: dataDir() and the agent folders follow environment variables.
+    const home = opts.home ?? os.homedir();
+    const homes = [home, realOr(home)];
+    const expand = (dirs: string[]) => dirs.flatMap((d) => [path.resolve(d), realOr(d)]);
+    const g: Guard = {
+      excluded: expand(opts.excludedDirs ?? [dataDir()]),
+      agentDirs: expand(opts.agentDirs ?? agentHomeDirs()),
+    };
+    const projectRoot = opts.projectRoot === undefined ? (projectOf(cwd)?.root ?? null) : opts.projectRoot;
+
+    // A network or relative folder is never a root; it is dropped before touching the disk.
+    const usable = (r: string | null): r is string =>
+      typeof r === 'string' && !!r && !r.includes('\0') && path.isAbsolute(r) && !/^[\\/]{2}/.test(r);
+    // The home folder, any folder above it, and drive roots are too broad to serve as roots.
+    const unsafeRoot = (r: string) =>
+      homes.some((h) => tooBroad(r, h) || isInside(h, r)) || inBlockedPlace(r, g);
+    const roots: { literal: string; real: string }[] = [];
+    for (const r of uniqueByKey([cwd, projectRoot].filter(usable).flatMap((r) => [path.resolve(r), realOr(r)]))) {
+      const real = realOr(r);
+      if (!/^[\\/]{2}/.test(real) && !unsafeRoot(r) && !unsafeRoot(real)) roots.push({ literal: r, real });
+    }
+    if (roots.length === 0) return deny('outside');
+
+    const abs = path.resolve(baseDir, requested);
+    const containing = roots.map((r) => r.literal).filter((r) => isInside(abs, r));
+    if (containing.length === 0) return deny('outside');
+    if (isSensitive(abs, containing, g)) return deny('sensitive');
+
+    // From here on every failure reads the same, whether or not the path exists.
+    let real: string;
+    try {
+      real = fs.realpathSync.native(abs);
+    } catch {
+      return deny('unavailable');
+    }
+    if (malformed(real)) return deny('unavailable');
+    const realContaining = uniqueByKey(roots.map((r) => r.real)).filter((r) => isInside(real, r));
+    if (realContaining.length === 0 || isSensitive(real, realContaining, g)) return deny('unavailable');
+    if (!fs.statSync(real).isFile()) return deny('unavailable');
+    return { ok: true, file: real };
+  } catch {
+    return deny('unavailable');
+  }
+}
+
+export interface PreviewRead {
+  content: string;
+  truncated: boolean;
+  binary: boolean;
+  lineCount: number;
+}
+
+/** The largest cut point at or before `end` that does not split a UTF-8 character. */
+function utf8Boundary(buf: Buffer, end: number): number {
+  let e = end;
+  // Step back over continuation bytes (10xxxxxx) so a multi-byte character is never split.
+  while (e > 0 && (buf[e] & 0xc0) === 0x80) e--;
+  return e;
+}
+
+function countLines(text: string): number {
+  if (text === '') return 0;
+  return text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').length;
+}
+
+/** Reads a file returned by resolveReadableFile; null when it can no longer be read as a regular file. */
+export async function readFilePreview(file: string): Promise<PreviewRead | null> {
+  let handle: fs.promises.FileHandle | undefined;
+  try {
+    // O_NONBLOCK keeps a FIFO swapped in after the check from blocking the open (POSIX only).
+    const flags = process.platform === 'win32' ? fs.constants.O_RDONLY : fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
+    handle = await fs.promises.open(file, flags);
+    if (!(await handle.stat()).isFile()) return null;
+
+    const buf = Buffer.alloc(PREVIEW_MAX_BYTES + 1);
+    let size = 0;
+    while (size < buf.length) {
+      const { bytesRead } = await handle.read(buf, size, buf.length - size, size);
+      if (bytesRead === 0) break;
+      size += bytesRead;
+    }
+
+    const ext = path.extname(file).slice(1).toLowerCase();
+    const image = IMAGE_EXTENSIONS.has(ext) && ext !== 'svg';
+    if (image || buf.subarray(0, Math.min(size, BINARY_SNIFF_BYTES)).includes(0)) {
+      return { content: '', truncated: size > PREVIEW_MAX_BYTES, binary: true, lineCount: 0 };
+    }
+    const truncated = size > PREVIEW_MAX_BYTES;
+    const end = truncated ? utf8Boundary(buf, PREVIEW_MAX_BYTES) : size;
+    const content = buf.subarray(0, end).toString('utf8');
+    return { content, truncated, binary: false, lineCount: countLines(content) };
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}

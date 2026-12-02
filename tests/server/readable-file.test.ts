@@ -1,0 +1,354 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  PREVIEW_MAX_BYTES,
+  readFilePreview,
+  resolveReadableFile,
+  type ReadableOptions,
+} from '../../src/server/readable-file.js';
+
+const win = process.platform === 'win32';
+
+let dir: string;
+let repo: string;
+let agenthome: string;
+let links: string[];
+
+const FILES = [
+  'repo/src/a.ts',
+  'repo/.env',
+  'repo/.git/config',
+  'repo/.GIT2/x',
+  'repo/.claude/settings.json',
+  'repo/.claude/rules/r.md',
+  'repo/.claude/projects/p/t.jsonl',
+  'repo/.claude/worktrees/w/src/b.ts',
+  'repo/.codex/sessions/s.jsonl',
+  'repo/.claude.json',
+  'repo/secrets.json',
+  'repo/data/x.txt',
+  'outside.txt',
+  'agenthome/rules/x.md',
+  'agenthome/projects/a.jsonl',
+  'agenthome/history.jsonl',
+];
+
+const real = (p: string) => fs.realpathSync.native(p);
+const opts = (extra: Partial<ReadableOptions> = {}): ReadableOptions => ({
+  home: dir,
+  excludedDirs: [path.join(repo, 'data')],
+  agentDirs: [agenthome],
+  projectRoot: null,
+  ...extra,
+});
+const read = (cwd: string, requested: string, extra: Partial<ReadableOptions> = {}, baseDir = cwd) =>
+  resolveReadableFile(cwd, baseDir, requested, opts(extra));
+const ok = (abs: string) => ({ ok: true, file: real(abs) });
+const denied = (reason: string) => ({ ok: false, reason });
+
+/** Creates a link or returns false when this machine does not allow it. */
+function tryLink(target: string, link: string, type: 'junction' | 'dir' | 'file'): boolean {
+  try {
+    fs.symlinkSync(target, link, type);
+    links.push(link);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a link of this kind can be created here (file symlinks need a privilege on Windows). */
+function canLink(type: 'junction' | 'dir' | 'file'): boolean {
+  const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-probe-'));
+  try {
+    const target = path.join(probe, 't');
+    if (type === 'file') fs.writeFileSync(target, 'x');
+    else fs.mkdirSync(target);
+    fs.symlinkSync(target, path.join(probe, 'l'), type);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(probe, { recursive: true, force: true });
+  }
+}
+const dirLinkType = win ? 'junction' : 'dir';
+const canDirLink = canLink(dirLinkType);
+const canFileLink = canLink('file');
+
+/** 8.3 short form of an existing path (win32 only); equals the input when 8.3 names are off. */
+function shortPath(p: string): string {
+  const r = spawnSync('cmd', ['/d', '/c', `for %I in ("${p}") do @echo %~sI`], {
+    encoding: 'utf8',
+    windowsVerbatimArguments: true,
+  });
+  return r.stdout.trim();
+}
+
+beforeEach(() => {
+  dir = real(fs.mkdtempSync(path.join(os.tmpdir(), 'ac-readable-file-')));
+  repo = path.join(dir, 'repo');
+  agenthome = path.join(dir, 'agenthome');
+  links = [];
+  for (const rel of FILES) {
+    const abs = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, rel);
+  }
+});
+afterEach(() => {
+  // Remove links first so the recursive delete never follows one.
+  for (const l of links) {
+    try {
+      fs.unlinkSync(l);
+    } catch {
+      fs.rmdirSync(l);
+    }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('resolveReadableFile: allowed', () => {
+  it('allows a file inside cwd', () => {
+    expect(read(repo, 'src/a.ts')).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+  });
+
+  it('resolves relative paths against baseDir', () => {
+    expect(read(repo, 'a.ts', {}, path.join(repo, 'src'))).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+  });
+
+  it("allows a worktree's own files although its path contains .claude", () => {
+    const wt = path.join(repo, '.claude', 'worktrees', 'w');
+    expect(read(wt, 'src/b.ts', { projectRoot: repo })).toEqual(ok(path.join(wt, 'src', 'b.ts')));
+  });
+
+  it('derives the project root when none is given', () => {
+    const wt = path.join(repo, '.claude', 'worktrees', 'w');
+    // repo/.git is a folder, so projectOf(wt) finds repo; repo/.claude/rules is readable through it.
+    expect(read(wt, '../../rules/r.md', { projectRoot: undefined })).toEqual(ok(path.join(repo, '.claude', 'rules', 'r.md')));
+  });
+
+  it.skipIf(!canDirLink)('accepts the real path of a file under a junctioned cwd', () => {
+    const alias = path.join(dir, 'alias');
+    expect(tryLink(repo, alias, dirLinkType)).toBe(true);
+    const file = real(path.join(repo, 'src', 'a.ts'));
+    expect(read(alias, file)).toEqual({ ok: true, file });
+  });
+});
+
+describe('resolveReadableFile: sensitive paths', () => {
+  it('blocks sensitive folders relative to the root', () => {
+    const wt = path.join(repo, '.claude', 'worktrees', 'w');
+    expect(read(wt, '../../settings.json', { projectRoot: repo })).toEqual(denied('sensitive'));
+    expect(read(repo, '.git/config')).toEqual(denied('sensitive'));
+    expect(read(repo, '.GIT/config')).toEqual(denied('sensitive'));
+    expect(read(repo, '.git./config')).toEqual(denied('sensitive'));
+    expect(read(repo, '.GIT2/x')).toEqual(ok(path.join(repo, '.GIT2', 'x')));
+  });
+
+  it('blocks sensitive names', () => {
+    for (const p of ['.env', 'secrets.json', 'secrets.json.', '.env ']) expect(read(repo, p)).toEqual(denied('sensitive'));
+  });
+
+  it('blocks excluded dirs inside a root', () => {
+    expect(read(repo, 'data/x.txt')).toEqual(denied('sensitive'));
+    expect(read(repo, path.join(repo, 'DATA', 'x.txt'))).toEqual(win ? denied('sensitive') : denied('unavailable'));
+  });
+
+  it('allows non-private parts of .claude', () => {
+    expect(read(repo, '.claude/rules/r.md')).toEqual(ok(path.join(repo, '.claude', 'rules', 'r.md')));
+  });
+
+  it('blocks the private parts of .claude and .codex', () => {
+    for (const p of [
+      '.claude/projects/p/t.jsonl',
+      '.CLAUDE/Projects/p/t.jsonl',
+      '.codex/sessions/s.jsonl',
+      '.claude/settings.json',
+      '.claude.json',
+    ]) {
+      expect(read(repo, p), p).toEqual(denied('sensitive'));
+    }
+  });
+
+  it('blocks the private parts when cwd is a .claude folder itself', () => {
+    expect(read(path.join(repo, '.claude'), 'settings.json')).toEqual(denied('sensitive'));
+    expect(read(path.join(repo, '.claude'), 'rules/r.md')).toEqual(ok(path.join(repo, '.claude', 'rules', 'r.md')));
+  });
+
+  it('treats the global agent folders by location, not name', () => {
+    expect(read(agenthome, 'rules/x.md')).toEqual(ok(path.join(agenthome, 'rules', 'x.md')));
+    expect(read(agenthome, 'projects/a.jsonl')).toEqual(denied('sensitive'));
+    expect(read(agenthome, 'history.jsonl')).toEqual(denied('sensitive'));
+    const projects = path.join(agenthome, 'projects');
+    expect(read(projects, 'a.jsonl')).toEqual(denied('outside'));
+    expect(read(projects, '../rules/x.md')).toEqual(denied('outside'));
+  });
+});
+
+describe('resolveReadableFile: malformed paths', () => {
+  it('rejects ADS, drive-relative, device, reserved and UNC paths', () => {
+    const bad = [
+      '.env::$DATA',
+      'src/a.ts:stream',
+      '\\\\?\\C:\\x',
+      '\\\\.\\C:\\x',
+      '\\\\server\\share\\a',
+      '//server/share/a',
+      'NUL',
+      'con.txt',
+      'src/COM1.log',
+      'CONIN$',
+      'src/lpt9',
+      'nul .txt',
+      '',
+      'src/a.ts\0',
+    ];
+    if (win) bad.push('C:foo');
+    for (const p of bad) expect(read(repo, p), JSON.stringify(p)).toEqual(denied('invalid'));
+  });
+
+  it('keeps names that only look like reserved ones', () => {
+    for (const rel of ['src/console.ts', 'src/com10.ts', 'src/null.ts']) {
+      fs.writeFileSync(path.join(repo, rel), 'x');
+      expect(read(repo, rel)).toEqual(ok(path.join(repo, rel)));
+    }
+  });
+});
+
+describe('resolveReadableFile: outside the roots', () => {
+  it('rejects paths outside the roots', () => {
+    expect(read(repo, '../outside.txt')).toEqual(denied('outside'));
+    expect(read(repo, path.join(dir, 'outside.txt'))).toEqual(denied('outside'));
+  });
+
+  it('drops the home folder and drive roots as roots', () => {
+    expect(read(dir, 'outside.txt')).toEqual(denied('outside'));
+    expect(read(dir, 'repo/src/a.ts')).toEqual(denied('outside'));
+    expect(read(path.parse(dir).root, path.join(dir, 'outside.txt'))).toEqual(denied('outside'));
+    // A folder above home is broader still.
+    expect(read(path.dirname(dir), path.join(dir, 'outside.txt'))).toEqual(denied('outside'));
+    expect(read(repo, path.join(dir, 'outside.txt'), { projectRoot: dir })).toEqual(denied('outside'));
+    expect(read(repo, 'src/a.ts', { projectRoot: dir })).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+  });
+
+  it('refuses everything when cwd is inside an excluded dir', () => {
+    const data = path.join(repo, 'data');
+    expect(read(data, 'x.txt')).toEqual(denied('outside'));
+    expect(read(data, '../.env')).toEqual(denied('outside'));
+    expect(read(repo, 'src/a.ts', { projectRoot: data })).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+  });
+
+  it('refuses network and relative folders as roots', () => {
+    expect(read('\\\\server\\share\\repo', 'a.ts')).toEqual(denied('outside'));
+    expect(read('repo', 'src/a.ts', {}, repo)).toEqual(denied('outside'));
+  });
+});
+
+describe('resolveReadableFile: failures that need the disk', () => {
+  it.skipIf(!canDirLink)('a junction that leads outside is unavailable', () => {
+    expect(tryLink(dir, path.join(repo, 'link'), dirLinkType)).toBe(true);
+    expect(read(repo, 'link/outside.txt')).toEqual(denied('unavailable'));
+    expect(read(repo, 'link/missing.txt')).toEqual(denied('unavailable'));
+  });
+
+  it.skipIf(!canDirLink)('a junction into a sensitive folder is unavailable', () => {
+    expect(tryLink(path.join(repo, '.git'), path.join(repo, 'gitlink'), dirLinkType)).toBe(true);
+    expect(read(repo, 'gitlink/config')).toEqual(denied('unavailable'));
+    expect(tryLink(path.join(repo, 'data'), path.join(repo, 'datalink'), dirLinkType)).toBe(true);
+    expect(read(repo, 'datalink/x.txt')).toEqual(denied('unavailable'));
+  });
+
+  it.skipIf(!canDirLink)('a cwd junctioned into an excluded dir is refused', () => {
+    expect(tryLink(path.join(repo, 'data'), path.join(dir, 'dalias'), dirLinkType)).toBe(true);
+    expect(read(path.join(dir, 'dalias'), 'x.txt')).toEqual(denied('outside'));
+  });
+
+  it.skipIf(!canFileLink)('a link to a sensitive file is unavailable, not sensitive', () => {
+    expect(tryLink(path.join(repo, '.env'), path.join(repo, 'innocent.txt'), 'file')).toBe(true);
+    expect(read(repo, 'innocent.txt')).toEqual(denied('unavailable'));
+  });
+
+  it('a missing file is unavailable', () => {
+    expect(read(repo, 'src/missing.ts')).toEqual(denied('unavailable'));
+  });
+
+  it('a folder is unavailable', () => {
+    expect(read(repo, 'src')).toEqual(denied('unavailable'));
+  });
+
+  it.skipIf(!win)('8.3 short names resolve to the real file', (ctx) => {
+    const longName = path.join(repo, 'src', 'a-rather-long-file-name.ts');
+    fs.writeFileSync(longName, 'x');
+    const shortRepo = shortPath(repo);
+    const shortFile = shortPath(longName);
+    if (shortFile === longName || shortRepo === repo) ctx.skip();
+    expect(read(shortRepo, shortFile)).toEqual(ok(longName));
+    expect(read(repo, path.join('src', path.basename(shortFile)))).toEqual(ok(longName));
+  });
+
+  it.skipIf(!win)('8.3 short names of private files are unavailable', (ctx) => {
+    const settings = path.join(repo, '.claude', 'settings.json');
+    const short = shortPath(settings);
+    if (short === settings) ctx.skip();
+    // Short forms of `.claude`, `settings.json`, `.git` and `.env` slip past the text checks.
+    const rel = path.relative(shortPath(repo), short);
+    expect(read(repo, `.claude/${path.basename(short)}`)).toEqual(denied('unavailable'));
+    expect(read(repo, rel)).toEqual(denied('unavailable'));
+    expect(read(repo, `${path.basename(shortPath(path.join(repo, '.git')))}/config`)).toEqual(denied('unavailable'));
+    expect(read(repo, path.basename(shortPath(path.join(repo, '.env'))))).toEqual(denied('unavailable'));
+  });
+
+  it.skipIf(!win)('trailing dots in a folder name do not slip past excluded dirs', () => {
+    expect(read(repo, 'data./x.txt')).toEqual(denied('unavailable'));
+    expect(read(repo, 'data /x.txt')).toEqual(denied('unavailable'));
+  });
+});
+
+describe('readFilePreview', () => {
+  const write = (name: string, data: string | Buffer) => {
+    const abs = path.join(dir, name);
+    fs.writeFileSync(abs, data);
+    return abs;
+  };
+
+  it('reads content and counts lines', async () => {
+    expect(await readFilePreview(write('a.txt', 'a\nb\n'))).toEqual({ content: 'a\nb\n', truncated: false, binary: false, lineCount: 2 });
+    expect((await readFilePreview(write('b.txt', 'a\r\nb')))?.lineCount).toBe(2);
+    expect((await readFilePreview(write('c.txt', 'a\rb\r')))?.lineCount).toBe(2);
+    expect(await readFilePreview(write('d.txt', ''))).toEqual({ content: '', truncated: false, binary: false, lineCount: 0 });
+    expect((await readFilePreview(write('e.txt', '\n')))?.lineCount).toBe(1);
+  });
+
+  it('truncates without splitting a UTF-8 character', async () => {
+    const r = await readFilePreview(write('big.txt', 'a'.repeat(PREVIEW_MAX_BYTES - 1) + '中'));
+    expect(r?.truncated).toBe(true);
+    expect(r?.binary).toBe(false);
+    expect(r?.content.endsWith('\uFFFD')).toBe(false);
+    expect(r?.content.length).toBe(PREVIEW_MAX_BYTES - 1);
+    const exact = await readFilePreview(write('exact.txt', 'a'.repeat(PREVIEW_MAX_BYTES)));
+    expect(exact?.truncated).toBe(false);
+    expect(exact?.content.length).toBe(PREVIEW_MAX_BYTES);
+  });
+
+  it('flags binary content and raster images', async () => {
+    expect(await readFilePreview(write('bin.dat', Buffer.from([0x61, 0x00, 0x62])))).toEqual({
+      content: '',
+      truncated: false,
+      binary: true,
+      lineCount: 0,
+    });
+    expect((await readFilePreview(write('pic.png', 'not really a png')))?.binary).toBe(true);
+    expect((await readFilePreview(write('PIC.JPG', 'x')))?.binary).toBe(true);
+    const svg = await readFilePreview(write('pic.svg', '<svg/>'));
+    expect(svg).toEqual({ content: '<svg/>', truncated: false, binary: false, lineCount: 1 });
+  });
+
+  it('returns null for a folder or a missing file', async () => {
+    expect(await readFilePreview(repo)).toBeNull();
+    expect(await readFilePreview(path.join(dir, 'missing.txt'))).toBeNull();
+  });
+});
