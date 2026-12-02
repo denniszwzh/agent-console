@@ -213,9 +213,12 @@ describe('POST /api/units/:id/files', () => {
     process.env.AGENT_CONSOLE_HOME = data;
     const { app, store } = setup();
     const post = (p: string) => app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: p } });
-    expect((await post('.env')).statusCode).toBe(403);
-    expect((await post(join(data, 'auth.json'))).statusCode).toBe(403);
-    expect((await post(join(data, 'token'))).statusCode).toBe(403);
+    const msg = 'This file may hold secrets and is not shown';
+    for (const p of ['.env', join(data, 'auth.json'), join(data, 'token')]) {
+      const res = await post(p);
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe(msg);
+    }
     expect(store.get('unit-1')!.files).toHaveLength(0);
   });
 
@@ -231,12 +234,14 @@ describe('POST /api/units/:id/files', () => {
   });
 
   it('applies the guard to malformed paths', async () => {
-    writeFileSync(join(work, '.env'), 'x');
     const { app, store } = setup();
     const post = (p: string) => app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: p } });
-    expect((await post('.env::$DATA')).statusCode).toBe(400);
-    expect((await post('\\\\server\\share\\a')).statusCode).toBe(400);
-    if (process.platform === 'win32') expect((await post('C:foo')).statusCode).toBe(400);
+    const bad = ['.env::$DATA', '\\\\server\\share\\a', ...(process.platform === 'win32' ? ['C:foo'] : [])];
+    for (const p of bad) {
+      const res = await post(p);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe('Not a file path');
+    }
     expect(store.get('unit-1')!.files).toHaveLength(0);
   });
 

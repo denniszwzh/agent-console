@@ -7,7 +7,8 @@ import { IMAGE_EXTENSIONS } from '../shared/images.js';
 
 export const MAX_SNAPSHOT_BYTES = 1_048_576;
 
-export function takeSnapshot(filePath: string, cwd: string): Source {
+/** `readPath` (already resolved by the caller) overrides where the bytes come from; `filePath` stays as written. */
+export function takeSnapshot(filePath: string, cwd: string, readPath?: string): Source {
   const ext = extname(filePath).slice(1).toLowerCase();
   const source: Source = {
     id: randomUUID(),
@@ -23,7 +24,7 @@ export function takeSnapshot(filePath: string, cwd: string): Source {
   let buf: Buffer;
   try {
     // Read at most one byte past the limit: a huge file must not be loaded whole.
-    const fd = openSync(resolve(cwd, filePath), 'r');
+    const fd = openSync(readPath ?? resolve(cwd, filePath), 'r');
     try {
       const chunk = Buffer.alloc(MAX_SNAPSHOT_BYTES + 1);
       let n = 0;

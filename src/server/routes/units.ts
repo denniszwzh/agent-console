@@ -110,7 +110,7 @@ export function registerUnitRoutes(
       const key = pathKey(result.file);
       const existing = unit.files.find((f) => f.path && pathKey(realOr(path.resolve(unit.cwd, f.path))) === key);
       if (existing) throw new DuplicateFileError(existing.id);
-      const source = takeSnapshot(requested, unit.cwd);
+      const source = takeSnapshot(requested, unit.cwd, result.file);
       unit.files.push(source);
       store.save(unit);
       bus.emit({ type: 'unit.updated', unitId: id, sessionId: unit.sessionId });

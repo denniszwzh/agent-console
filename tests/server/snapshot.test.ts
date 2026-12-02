@@ -15,6 +15,14 @@ describe('takeSnapshot', () => {
     expect(s.kind).toBe('file');
   });
 
+  it('reads from readPath while keeping the path as written', () => {
+    writeFileSync(join(dir, 'asked.txt'), 'asked');
+    writeFileSync(join(dir, 'approved.txt'), 'approved');
+    const s = takeSnapshot('asked.txt', dir, join(dir, 'approved.txt'));
+    expect(s.path).toBe('asked.txt');
+    expect(s.content).toBe('approved');
+  });
+
   it('marks files with NUL bytes as binary', () => {
     writeFileSync(join(dir, 'x.bin'), Buffer.from([1, 2, 0, 3]));
     const s = takeSnapshot('x.bin', dir);
