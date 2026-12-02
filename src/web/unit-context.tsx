@@ -17,6 +17,8 @@ export interface UnitActions {
   /** Concludes every answered thread and hands the conclusions to the main session. */
   integrate(): Promise<void>;
   addFile(path: string): Promise<void>;
+  /** Adds a file to this unit's review, or finds it there; resolves to its source id. Other failures are reported and reject. */
+  openInReview(path: string): Promise<string>;
 }
 
 export interface UnitContextValue {

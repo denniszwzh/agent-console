@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import type { ReadingWidth } from '../../src/web/reading-width.js';
 import { ConversationView } from '../../src/web/components/ConversationView.js';
-import type { ReviewUnit, SessionActivity, SessionSummary } from '../../src/shared/types.js';
+import { splitBlocks } from '../../src/shared/blocks.js';
+import type { FilePreview, ReviewUnit, SessionActivity, SessionSummary } from '../../src/shared/types.js';
+import { ApiError } from '../../src/web/api.js';
 import { anchorOn, assistant, fakeActions, makeThread, makeUnit } from './fixtures.js';
 
 /*
@@ -522,5 +524,135 @@ describe('ConversationView notification focus', () => {
     view(units, { focus: { unitId: 'u0', threadId: 't1', seq: 1 } });
     await frames();
     expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.messageId).toBe('q2');
+  });
+});
+
+describe('ConversationView file previews', () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
+  });
+
+  const CONTENT = ['one', 'two', 'three', 'four', 'five', 'six'].join('\n');
+  const previewOf = (absolutePath: string, over: Partial<FilePreview> = {}): FilePreview => ({
+    path: absolutePath,
+    absolutePath,
+    key: absolutePath.toLowerCase(),
+    content: CONTENT,
+    lineCount: 6,
+    ...over,
+  });
+  const linked = (content: string, over: Partial<ReviewUnit> = {}) =>
+    turn(0, { status: 'open', reply: { id: 'reply-1', kind: 'reply', content, blocks: splitBlocks(content, 'markdown') }, ...over });
+  const clickLink = async (index = 0) => {
+    await act(async () => {
+      fireEvent.click(document.querySelectorAll<HTMLElement>('.stream button.file-link')[index]);
+    });
+  };
+  const conversationTab = () => screen.getByRole('tab', { name: /Conversation/ });
+
+  it('clicking a file link opens a preview tab', async () => {
+    const loadPreview = vi.fn(async () => previewOf('C:/work/src/a.ts'));
+    view([linked('See [a](src/a.ts:2)')], { loadPreview });
+    await clickLink();
+    expect(loadPreview).toHaveBeenCalledWith('u0', 'reply-1', 'src/a.ts:2');
+    const tab = screen.getByRole('tab', { name: 'a.ts:2' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(tab.title).toBe('C:/work/src/a.ts');
+    expect(stream().hidden).toBe(true);
+    expect(document.querySelector('.file-preview')).not.toBeNull();
+    expect(document.querySelector('.line.hl .ln')!.textContent).toBe('2');
+  });
+
+  it('the same file reuses its tab', async () => {
+    // The server folds case (a Windows server): both links have the same key.
+    const loadPreview = vi.fn(async (_unitId: string, _sourceId: string, href: string) =>
+      href.startsWith('src/') ? previewOf('C:/work/SRC/A.ts', { key: 'c:/work/src/a.ts' }) : previewOf('C:/work/src/a.ts', { key: 'c:/work/src/a.ts' }),
+    );
+    view([linked('See [a](src/a.ts:2) and [b](./SRC/A.ts:5)')], { loadPreview });
+    await clickLink(0);
+    fireEvent.click(conversationTab());
+    await clickLink(1);
+    const previewTabs = screen.getAllByRole('tab').filter((t) => /\.ts/i.test(t.textContent ?? ''));
+    expect(previewTabs.map((t) => t.textContent)).toEqual(['a.ts:5']);
+    expect(previewTabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelectorAll('.file-preview')).toHaveLength(1);
+    expect(document.querySelector('.line.hl .ln')!.textContent).toBe('5');
+  });
+
+  it('preview tabs survive a new turn', async () => {
+    const loadPreview = vi.fn(async () => previewOf('C:/work/src/a.ts'));
+    const units = [linked('See [a](src/a.ts:2)')];
+    const { rerender } = view(units, { loadPreview });
+    await clickLink();
+    rerender(<ConversationView session={session} units={[{ ...units[0], status: 'stale' }, turn(1, { status: 'open' })]} actionsFor={actionsFor} loadPreview={loadPreview} />);
+    expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('.file-preview')).not.toBeNull();
+    expect(stream().hidden).toBe(true);
+  });
+
+  it('closing a preview returns to the conversation', async () => {
+    const loadPreview = vi.fn(async () => previewOf('C:/work/src/a.ts'));
+    view([linked('See [a](src/a.ts:2)')], { loadPreview });
+    await clickLink();
+    fireEvent.click(screen.getByRole('button', { name: 'Close a.ts:2' }));
+    expect(screen.queryByRole('tab', { name: 'a.ts:2' })).toBeNull();
+    expect(conversationTab().getAttribute('aria-selected')).toBe('true');
+    expect(stream().hidden).toBe(false);
+    expect(document.querySelector('.file-preview')).toBeNull();
+  });
+
+  it('Add to review switches to the review tab', async () => {
+    const local = fakeActions();
+    const loadPreview = vi.fn(async () => previewOf('C:/work/src/a.ts'));
+    const units = [linked('See [a](src/a.ts:2)')];
+    const { rerender } = view(units, { loadPreview, actionsFor: () => local });
+    await clickLink();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add to review' }));
+    });
+    expect(local.openInReview).toHaveBeenCalledWith('C:/work/src/a.ts');
+    const latest = { ...units[0], files: [{ id: 'file-1', kind: 'file' as const, path: 'src/a.ts', content: CONTENT, blocks: [] }] };
+    rerender(<ConversationView session={session} units={[latest]} actionsFor={() => local} loadPreview={loadPreview} />);
+    expect(screen.getByRole('tab', { name: 'a.ts' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('.file-preview')).toBeNull();
+    // Back on the preview, the file is already part of the review.
+    fireEvent.click(screen.getByRole('tab', { name: 'a.ts:2' }));
+    expect(screen.getByRole('button', { name: 'Open in review' })).toBeTruthy();
+  });
+
+  it('a file added just before a new turn opens as that earlier turn\'s tab', async () => {
+    const local = fakeActions();
+    const loadPreview = vi.fn(async () => previewOf('C:/work/src/a.ts'));
+    const units = [linked('See [a](src/a.ts:2)')];
+    const { rerender } = view(units, { loadPreview, actionsFor: () => local });
+    await clickLink();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add to review' }));
+    });
+    const earlier = { ...units[0], status: 'stale' as const, files: [{ id: 'file-1', kind: 'file' as const, path: 'src/a.ts', content: CONTENT, blocks: [] }] };
+    rerender(<ConversationView session={session} units={[earlier, turn(1, { status: 'open' })]} actionsFor={() => local} loadPreview={loadPreview} />);
+    expect(screen.getByRole('tab', { name: 'a.ts (turn 1)' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('no review button when the latest turn is not open', async () => {
+    const loadPreview = vi.fn(async () => previewOf('C:/work/src/a.ts'));
+    view([linked('See [a](src/a.ts:2)', { status: 'stale' })], { loadPreview });
+    await clickLink();
+    expect(document.querySelector('.file-preview')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add to review' })).toBeNull();
+  });
+
+  it('load errors show in the tab', async () => {
+    const loadPreview = vi.fn(async (): Promise<FilePreview> => {
+      throw new ApiError("This file is outside the session's folder", 403);
+    });
+    view([linked('See [a](src/a.ts:2)')], { loadPreview });
+    await clickLink();
+    expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText("This file is outside the session's folder")).toBeTruthy();
+    expect(stream().hidden).toBe(true);
   });
 });

@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ReviewUnit, SessionActivity, SessionSummary } from '../../shared/types.js';
+import { api } from '../api.js';
+import { OpenFileLinkContext } from '../file-link-context.js';
 import { basename } from '../labels.js';
 import { latestFollowUp, threadChain, type FocusTarget } from '../notifications.js';
+import { isPreviewId, previewLabel, usePreviewTabs, type LoadPreview, type PreviewTab } from '../preview-tabs.js';
 import { narrower, readingWidthStyle, rootRemPx, wider, widthShortcut, type ReadingWidth } from '../reading-width.js';
 import { anchorTop, nearBottom, topAnchor, type StreamAnchor } from '../scroll.js';
 import { RevealContext, UnitProvider, rootSourceId, type Reveal, type UnitActions } from '../unit-context.js';
 import { ConclusionBar } from './ConclusionBar.js';
+import { FilePreviewView } from './FilePreview.js';
 import { ReadingWidthHandles } from './ReadingWidthHandles.js';
 import { RespondingBanner } from './Responding.js';
 import { AddFileButton, SourceTabs, type TabSpec } from './SourceTabs.js';
@@ -48,6 +52,8 @@ interface Props {
   /** The reading column's maximum width for the current layout (rem; null = full width). */
   readingWidth?: ReadingWidth;
   onReadingWidthChange?(width: ReadingWidth): void;
+  /** Loads a linked file for its preview tab (injectable for tests). */
+  loadPreview?: LoadPreview;
 }
 
 const tabId = (unitId: string, sourceId: string) => `${unitId}:${sourceId}`;
@@ -62,7 +68,7 @@ function openCount(unit: ReviewUnit, sourceId: string): number {
  * first, opened at the bottom. Only the newest turn can be reviewed while it is open; its files are
  * tabs, and files of earlier turns open as temporary tabs.
  */
-export function ConversationView({ session, units, actionsFor, navToggle, responding, initialAnchor, onAnchorChange, focus, readingWidth = null, onReadingWidthChange }: Props) {
+export function ConversationView({ session, units, actionsFor, navToggle, responding, initialAnchor, onAnchorChange, focus, readingWidth = null, onReadingWidthChange, loadPreview = api.filePreview }: Props) {
   const latest = units[units.length - 1] as ReviewUnit | undefined;
   const [active, setActive] = useState(STREAM);
   const [temps, setTemps] = useState<TempTab[]>([]);
@@ -165,7 +171,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     if (latest?.id === previous) return;
     lastId.current = latest?.id;
     const cur = activeRef.current;
-    if (cur !== STREAM && previous && cur.startsWith(`${previous}:`)) {
+    if (cur !== STREAM && !isPreviewId(cur) && previous && cur.startsWith(`${previous}:`)) {
       // The file tab being read belonged to the previous turn: keep it open as that turn's tab.
       const sourceId = cur.slice(previous.length + 1);
       const turnNumber = units.findIndex((u) => u.id === previous) + 1;
@@ -215,6 +221,10 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     if (activeRef.current === STREAM && id !== STREAM && el) savedTop.current = el.scrollTop;
     setActive(id);
   }, []);
+
+  const { previews, open: openFileLink, update: updatePreview, remove: removePreview } = usePreviewTabs(loadPreview, select, activeRef);
+  /** A file "Add to review" put in a unit's review: its tab is selected once it shows up. */
+  const [pendingTab, setPendingTab] = useState<{ unitId: string; sourceId: string } | null>(null);
 
   // After "add file", switch to the new tab once it arrives.
   const fileCount = latest?.files.length ?? 0;
@@ -425,7 +435,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   }, [focusSeq]);
 
   const close = (id: string) => {
-    setTemps((t) => t.filter((x) => x.id !== id));
+    if (isPreviewId(id)) removePreview(id);
+    else setTemps((t) => t.filter((x) => x.id !== id));
     if (active === id) setActive(STREAM);
   };
 
@@ -441,16 +452,60 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     const name = basename(f.path ?? 'file');
     tabs.push({ id: t.id, label: `${name} (turn ${t.turnNumber})`, title: f.path, closable: true, closeLabel: `Close ${name}` });
   }
+  for (const p of previews) {
+    const label = previewLabel(p);
+    tabs.push({ id: p.id, label, title: p.data?.absolutePath ?? p.target.path, closable: true, closeLabel: `Close ${label}` });
+  }
 
-  // The file shown in the file pane, if a file tab is active.
+  // The preview or file shown in the file pane, if one of their tabs is active.
+  const activePreview = isPreviewId(active) ? previews.find((p) => p.id === active) : undefined;
   let file: { unit: ReviewUnit; sourceId: string } | null = null;
-  if (active !== STREAM && tabs.some((t) => t.id === active)) {
+  if (active !== STREAM && !isPreviewId(active) && tabs.some((t) => t.id === active)) {
     const sep = active.indexOf(':');
     const unit = byId.get(active.slice(0, sep));
     if (unit) file = { unit, sourceId: active.slice(sep + 1) };
   }
-  const showingStream = file === null;
+  const showingStream = file === null && !activePreview;
   const fileSource = file ? file.unit.files.find((f) => f.id === file!.sourceId) : undefined;
+
+  // After "Add to review", show the file's review tab once the refreshed unit lists it.
+  const pendingId = pendingTab ? tabId(pendingTab.unitId, pendingTab.sourceId) : null;
+  const pendingShown = pendingId !== null && tabs.some((t) => t.id === pendingId);
+  useEffect(() => {
+    if (!pendingTab || !pendingId) return;
+    if (pendingTab.unitId !== latest?.id) {
+      // A newer turn arrived meanwhile: the file is part of an earlier turn's review now.
+      setPendingTab(null);
+      onOpenFile(pendingTab.unitId, pendingTab.sourceId);
+    } else if (pendingShown) {
+      setPendingTab(null);
+      select(pendingId);
+    }
+  }, [pendingTab, pendingId, pendingShown, latest?.id, onOpenFile, select]);
+
+  const canReview = latest?.status === 'open' && !latest.integrating;
+  const addToReview = (p: PreviewTab, unit: ReviewUnit, path: string) => {
+    updatePreview(p.id, { adding: true });
+    actionsFor(unit)
+      .openInReview(path)
+      .then(
+        (sourceId) => {
+          updatePreview(p.id, { adding: false, reviewedIn: unit.id });
+          setPendingTab({ unitId: unit.id, sourceId });
+        },
+        // Already reported by the action.
+        () => updatePreview(p.id, { adding: false }),
+      );
+  };
+  const previewData = activePreview?.data;
+  const review =
+    activePreview && previewData && latest && canReview
+      ? {
+          label: activePreview.reviewedIn === latest.id ? ('Open in review' as const) : ('Add to review' as const),
+          onClick: () => addToReview(activePreview, latest, previewData.absolutePath),
+          busy: activePreview.adding,
+        }
+      : undefined;
 
   const agent = session?.agent ?? latest?.agent ?? responding?.agent ?? 'claude';
   const cwd = session?.cwd ?? latest?.cwd ?? responding?.cwd ?? '';
@@ -460,90 +515,97 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
 
   return (
     <RevealContext.Provider value={reveal}>
-      <div className="conversation">
-        <header className="conversation-head" title={cwd}>
-          <span className={`agent-badge agent-${agent}`}>{agent}</span>
-          <span className="conversation-project">{basename(session?.project?.root ?? cwd) || cwd}</span>
-          {worktree && <span className="conversation-worktree">worktree: {worktree}</span>}
-        </header>
-        <SourceTabs
-          tabs={tabs}
-          activeId={showingStream ? STREAM : active}
-          onSelect={select}
-          onClose={close}
-          leading={navToggle}
-          trailing={
-            latest?.status === 'open' ? (
-              <UnitProvider unit={latest} actions={actionsFor(latest)}>
-                <AddFileButton
-                  onAdding={() => {
-                    awaitingFile.current = latest.files.length;
-                  }}
-                />
-              </UnitProvider>
-            ) : null
-          }
-        />
-        <div className="stream-frame" hidden={!showingStream} style={readingWidthStyle(readingWidth)}>
-          <div
-            className="stream"
-            ref={streamRef}
-            hidden={!showingStream}
-            onScroll={onScroll}
-            onWheel={release}
-            onTouchStart={release}
-            onKeyDown={release}
-            onMouseDown={release}
-          >
-            <div className="stream-content" ref={contentRef}>
-              {firstIndex > 0 ? (
-                <button type="button" className="btn ghost stream-start" onClick={loadMore}>
-                  Load earlier turns
-                </button>
-              ) : (
-                units.length > 0 && <div className="stream-start">Conversation started {new Date(units[0].createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', hour12: false })}</div>
-              )}
-              {shown.map((u, i) => (
-                <TurnView
-                  key={u.id}
-                  unit={u}
-                  actions={actionsFor(u)}
-                  latest={firstIndex + i === units.length - 1}
-                  turnNumber={firstIndex + i + 1}
-                  onOpenFile={onOpenFile}
-                />
-              ))}
-              {units.length === 0 && responding?.prompt && (
-                <div className="turn-prompts">
-                  <div className="turn-prompt">
-                    <span className="you-label turn-prompt-who">You</span>
-                    <div className="turn-prompt-text">{responding.prompt}</div>
+      <OpenFileLinkContext.Provider value={openFileLink}>
+        <div className="conversation">
+          <header className="conversation-head" title={cwd}>
+            <span className={`agent-badge agent-${agent}`}>{agent}</span>
+            <span className="conversation-project">{basename(session?.project?.root ?? cwd) || cwd}</span>
+            {worktree && <span className="conversation-worktree">worktree: {worktree}</span>}
+          </header>
+          <SourceTabs
+            tabs={tabs}
+            activeId={showingStream ? STREAM : active}
+            onSelect={select}
+            onClose={close}
+            leading={navToggle}
+            trailing={
+              latest?.status === 'open' ? (
+                <UnitProvider unit={latest} actions={actionsFor(latest)}>
+                  <AddFileButton
+                    onAdding={() => {
+                      awaitingFile.current = latest.files.length;
+                    }}
+                  />
+                </UnitProvider>
+              ) : null
+            }
+          />
+          <div className="stream-frame" hidden={!showingStream} style={readingWidthStyle(readingWidth)}>
+            <div
+              className="stream"
+              ref={streamRef}
+              hidden={!showingStream}
+              onScroll={onScroll}
+              onWheel={release}
+              onTouchStart={release}
+              onKeyDown={release}
+              onMouseDown={release}
+            >
+              <div className="stream-content" ref={contentRef}>
+                {firstIndex > 0 ? (
+                  <button type="button" className="btn ghost stream-start" onClick={loadMore}>
+                    Load earlier turns
+                  </button>
+                ) : (
+                  units.length > 0 && <div className="stream-start">Conversation started {new Date(units[0].createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', hour12: false })}</div>
+                )}
+                {shown.map((u, i) => (
+                  <TurnView
+                    key={u.id}
+                    unit={u}
+                    actions={actionsFor(u)}
+                    latest={firstIndex + i === units.length - 1}
+                    turnNumber={firstIndex + i + 1}
+                    onOpenFile={onOpenFile}
+                  />
+                ))}
+                {units.length === 0 && responding?.prompt && (
+                  <div className="turn-prompts">
+                    <div className="turn-prompt">
+                      <span className="you-label turn-prompt-who">You</span>
+                      <div className="turn-prompt-text">{responding.prompt}</div>
+                    </div>
                   </div>
-                </div>
+                )}
+                {responding && <RespondingBanner activity={responding} unitOpen={latest?.status === 'open'} />}
+              </div>
+              {newTurn && (
+                <button type="button" className="btn primary new-turn" onClick={toBottom}>
+                  ↓ New reply
+                </button>
               )}
-              {responding && <RespondingBanner activity={responding} unitOpen={latest?.status === 'open'} />}
             </div>
-            {newTurn && (
-              <button type="button" className="btn primary new-turn" onClick={toBottom}>
-                ↓ New reply
-              </button>
-            )}
+            {onReadingWidthChange && <ReadingWidthHandles streamRef={streamRef} width={readingWidth} onAdjustStart={holdPlace} onChange={onReadingWidthChange} onReaderScroll={release} />}
           </div>
-          {onReadingWidthChange && <ReadingWidthHandles streamRef={streamRef} width={readingWidth} onAdjustStart={holdPlace} onChange={onReadingWidthChange} onReaderScroll={release} />}
-        </div>
-        {file && fileSource && (
-          <div className="file-pane">
-            <UnitProvider unit={file.unit} actions={actionsFor(file.unit)}>
-              <SourceView key={fileSource.id} source={fileSource} />
+          {file && fileSource && (
+            <div className="file-pane">
+              <UnitProvider unit={file.unit} actions={actionsFor(file.unit)}>
+                <SourceView key={fileSource.id} source={fileSource} />
+              </UnitProvider>
+            </div>
+          )}
+          {activePreview && (
+            <div className="file-pane">
+              <FilePreviewView key={activePreview.id} preview={activePreview.data} error={activePreview.error} target={activePreview.target} review={review} />
+            </div>
+          )}
+          {latest && latestReviewable && (
+            <UnitProvider unit={latest} actions={actionsFor(latest)}>
+              <ConclusionBar />
             </UnitProvider>
-          </div>
-        )}
-        {latest && latestReviewable && (
-          <UnitProvider unit={latest} actions={actionsFor(latest)}>
-            <ConclusionBar />
-          </UnitProvider>
-        )}
-      </div>
+          )}
+        </div>
+      </OpenFileLinkContext.Provider>
     </RevealContext.Provider>
   );
 }

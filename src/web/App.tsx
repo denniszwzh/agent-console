@@ -257,6 +257,20 @@ export function App() {
         retry: (id) => run(() => api.retry(id)),
         integrate: () => run(() => api.integrate(unitId)),
         addFile: (path) => run(() => api.addFile(unitId, path)),
+        openInReview: async (path) => {
+          let id = '';
+          await run(async () => {
+            try {
+              id = (await api.addFile(unitId, path)).id;
+            } catch (e) {
+              // Already part of this review: the server names the existing source.
+              const fileId = e instanceof ApiError && e.status === 409 ? e.data?.fileId : undefined;
+              if (typeof fileId !== 'string') throw e;
+              id = fileId;
+            }
+          });
+          return id;
+        },
       };
       actionsCache.current.set(unitId, actions);
       return actions;

@@ -57,6 +57,7 @@ export function fakeActions(): UnitActions {
     retry: vi.fn(async () => {}),
     integrate: vi.fn(async () => {}),
     addFile: vi.fn(async () => {}),
+    openInReview: vi.fn(async () => 'file-1'),
   };
 }
 

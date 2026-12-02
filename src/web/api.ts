@@ -10,6 +10,8 @@ export class ApiError extends Error {
     readonly status: number,
     /** Seconds until a locked-out sign-in may be tried again (429 from /auth/login). */
     readonly retryAfterSec?: number,
+    /** The parsed JSON error body, when there was one. */
+    readonly data?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -26,14 +28,18 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     let retryAfterSec: number | undefined;
+    let data: Record<string, unknown> | undefined;
     try {
-      const data = (await res.json()) as { error?: unknown; retryAfterSec?: unknown };
-      if (typeof data.error === 'string') message = data.error;
-      if (typeof data.retryAfterSec === 'number') retryAfterSec = data.retryAfterSec;
+      const body: unknown = await res.json();
+      if (body && typeof body === 'object' && !Array.isArray(body)) {
+        data = body as Record<string, unknown>;
+        if (typeof data.error === 'string') message = data.error;
+        if (typeof data.retryAfterSec === 'number') retryAfterSec = data.retryAfterSec;
+      }
     } catch {
       /* keep the status text */
     }
-    throw new ApiError(message, res.status, retryAfterSec);
+    throw new ApiError(message, res.status, retryAfterSec, data);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
