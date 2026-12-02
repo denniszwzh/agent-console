@@ -25,7 +25,7 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
   const line = target.line;
   const end = Math.max(target.endLine ?? line ?? 0, line ?? 0);
   const past = line !== undefined && preview !== null && line > total;
-  const asDocument = !!preview && preview.language === 'md' && line === undefined;
+  const asDocument = !!preview && (preview.language === 'md' || preview.language === 'markdown') && line === undefined;
 
   useLayoutEffect(() => {
     const root = bodyRef.current;
@@ -43,7 +43,7 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
         <span className="file-preview-path">{preview.absolutePath}</span>
         <span>Showing the file as it is now; lines may have moved since this reply.</span>
         {review && (
-          <button type="button" onClick={review.onClick} disabled={review.busy}>
+          <button type="button" className="btn primary" onClick={review.onClick} disabled={review.busy}>
             {review.label}
           </button>
         )}

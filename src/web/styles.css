@@ -915,12 +915,18 @@ textarea {
   background: var(--highlight-bg, rgba(255, 213, 0, 0.18));
   box-shadow: inset 3px 0 0 var(--highlight-bar, #e0a800);
 }
+/* Stays in view while .file-pane (the scroll container) scrolls to the target line. */
 .file-preview-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.75rem;
   margin-bottom: 0.75rem;
+  padding: 0.4rem 0;
+  background: var(--bg);
   font-size: 0.8rem;
   color: var(--muted);
 }

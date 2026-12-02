@@ -62,6 +62,30 @@ describe('FilePreviewView', () => {
     expect(b.container.querySelector('.code-block')).not.toBeNull();
   });
 
+  it("treats the 'markdown' language like 'md'", () => {
+    const md = preview({ path: 'a.markdown', language: 'markdown', content: '# Title\n\ntext' });
+    const a = render(<FilePreviewView preview={md} target={{ path: 'a.markdown' }} />);
+    expect(a.container.querySelector('.markdown')).not.toBeNull();
+    expect(a.container.querySelector('.code-block')).toBeNull();
+    cleanup();
+    const b = render(<FilePreviewView preview={md} target={{ path: 'a.markdown', line: 1 }} />);
+    expect(b.container.querySelector('.markdown')).toBeNull();
+    expect(b.container.querySelector('.code-block')).not.toBeNull();
+  });
+
+  it('styles the review button as a primary action and disables it while busy', () => {
+    const { rerender } = render(
+      <FilePreviewView preview={preview()} target={{ path: 'src/a.txt' }} review={{ label: 'Add to review', onClick: vi.fn() }} />,
+    );
+    const btn = screen.getByRole('button', { name: 'Add to review' }) as HTMLButtonElement;
+    expect(btn.className).toBe('btn primary');
+    expect(btn.disabled).toBe(false);
+    rerender(
+      <FilePreviewView preview={preview()} target={{ path: 'src/a.txt' }} review={{ label: 'Add to review', onClick: vi.fn(), busy: true }} />,
+    );
+    expect((screen.getByRole('button', { name: 'Add to review' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('shows the on-disk note, the path and the review button', () => {
     const onClick = vi.fn();
     render(<FilePreviewView preview={preview()} target={{ path: 'src/a.txt' }} review={{ label: 'Add to review', onClick }} />);

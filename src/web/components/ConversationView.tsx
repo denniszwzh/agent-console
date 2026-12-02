@@ -219,6 +219,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const select = useCallback((id: string) => {
     const el = streamRef.current;
     if (activeRef.current === STREAM && id !== STREAM && el) savedTop.current = el.scrollTop;
+    // Set now, not on the next render, so callers (the preview-tab merge) see the switch at once.
+    activeRef.current = id;
     setActive(id);
   }, []);
 

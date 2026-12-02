@@ -51,7 +51,11 @@ function remarkRawLinkHref() {
     const definitions = new Map<string, string>();
     const refs: any[] = [];
     const walk = (node: any) => {
-      if (node.type === 'definition') definitions.set(String(node.identifier).toLowerCase(), node.url);
+      // CommonMark uses the first definition of a label.
+      if (node.type === 'definition') {
+        const id = String(node.identifier).toLowerCase();
+        if (!definitions.has(id)) definitions.set(id, node.url);
+      }
       if (node.type === 'link') setRawHref(node, node.url);
       if (node.type === 'linkReference') refs.push(node);
       if (Array.isArray(node.children)) node.children.forEach(walk);

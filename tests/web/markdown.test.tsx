@@ -132,6 +132,15 @@ describe('Markdown', () => {
     expect(onFileLink).toHaveBeenCalledWith('src/a.ts:7', { path: 'src/a.ts', line: 7 });
   });
 
+  it('a reference uses the first of two definitions with the same label', () => {
+    const onFileLink = vi.fn();
+    const { container } = render(
+      <Markdown content={'See [a][r].\n\n[r]: src/first.ts:1\n[R]: src/second.ts:2'} onFileLink={onFileLink} />,
+    );
+    fireEvent.click(container.querySelector('button.file-link')!);
+    expect(onFileLink).toHaveBeenCalledWith('src/first.ts:1', { path: 'src/first.ts', line: 1 });
+  });
+
   it('web links still open in a new tab', () => {
     const onFileLink = vi.fn();
     const { container } = render(<Markdown content="[x](https://x.dev)" onFileLink={onFileLink} />);
