@@ -1,4 +1,4 @@
-import type { Anchor, ReviewUnit, ServerEvent, SessionActivity, SessionSummary, Source, Thread } from '../shared/types.js';
+import type { Anchor, FilePreview, ReviewUnit, ServerEvent, SessionActivity, SessionSummary, Source, Thread } from '../shared/types.js';
 import { browserHubDeps, subscribeShared } from './event-hub.js';
 
 export type { ServerEvent, SessionActivity, SessionSummary };
@@ -59,6 +59,8 @@ export const api = {
   retry: (threadId: string) => request<Thread>('POST', `/api/threads/${enc(threadId)}/retry`),
   integrate: (unitId: string) => request<{ accepted: boolean }>('POST', `/api/units/${enc(unitId)}/integrate`),
   addFile: (unitId: string, path: string) => request<Source>('POST', `/api/units/${enc(unitId)}/files`, { path }),
+  filePreview: (unitId: string, sourceId: string, href: string) =>
+    request<FilePreview>('GET', `/api/units/${enc(unitId)}/file?source=${enc(sourceId)}&href=${enc(href)}`),
 };
 
 /** URL of a local image referenced by one source (reply, file id, or 'msg:<messageId>') of a unit. */

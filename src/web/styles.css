@@ -911,6 +911,29 @@ textarea {
   opacity: 0.7;
   user-select: none;
 }
+.code-block .line.hl {
+  background: var(--highlight-bg, rgba(255, 213, 0, 0.18));
+  box-shadow: inset 3px 0 0 var(--highlight-bar, #e0a800);
+}
+.file-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.file-preview-path {
+  font-family: var(--font-mono);
+  color: var(--text);
+  word-break: break-all;
+}
+.file-preview-note {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
 .source-code .code-block {
   margin-bottom: 0.75rem;
 }
