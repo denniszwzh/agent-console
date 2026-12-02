@@ -197,8 +197,8 @@ describe('resolveReadableFile: sensitive paths', () => {
     expect(read(agenthome, 'projects/a.jsonl')).toEqual(denied('sensitive'));
     expect(read(agenthome, 'history.jsonl')).toEqual(denied('sensitive'));
     const projects = path.join(agenthome, 'projects');
-    expect(read(projects, 'a.jsonl')).toEqual(denied('outside'));
-    expect(read(projects, '../rules/x.md')).toEqual(denied('outside'));
+    expect(read(projects, 'a.jsonl')).toEqual(denied('no-root'));
+    expect(read(projects, '../rules/x.md')).toEqual(denied('no-root'));
   });
 
   it('blocks secret copies, state and databases in a repo-local .claude and .codex', () => {
@@ -245,17 +245,51 @@ describe('resolveReadableFile: sensitive paths', () => {
       write(path.join(agenthome, rel));
       expect(read(agenthome, rel), rel).toEqual(denied('sensitive'));
     }
-    for (const rel of ['rules/x.md', 'skills/s/SKILL.md', 'CLAUDE.md', 'claude.md', 'AGENTS.md', 'plugins/p/x.json']) {
+    for (const rel of ['rules/x.md', 'skills/s/SKILL.md', 'CLAUDE.md', 'claude.md', 'AGENTS.md', 'plugins/cache/p/x.json']) {
       write(path.join(agenthome, rel));
       expect(read(agenthome, rel), rel).toEqual(ok(path.join(agenthome, rel)));
     }
+  });
+
+  it('allows only the cache and marketplaces parts of plugins in a global agent home', () => {
+    for (const rel of ['plugins/cache/p/SKILL.md', 'plugins/marketplaces/m/x.md']) {
+      write(path.join(agenthome, rel));
+      expect(read(agenthome, rel), rel).toEqual(ok(path.join(agenthome, rel)));
+    }
+    // Names are compared case-insensitively, with trailing dots and spaces dropped.
+    expect(read(agenthome, 'PLUGINS/Cache/p/SKILL.md')).toEqual(win ? ok(path.join(agenthome, 'plugins/cache/p/SKILL.md')) : denied('unavailable'));
+    expect(read(agenthome, 'Plugins/Data. /x')).toEqual(denied('sensitive'));
+    for (const rel of ['plugins/data/p/token.txt', 'plugins/store/x', 'plugins/synced/x', 'plugins/installed.json']) {
+      write(path.join(agenthome, rel));
+      expect(read(agenthome, rel), rel).toEqual(denied('sensitive'));
+    }
+    // A repository's own .claude/plugins is not a global agent home.
+    write(path.join(repo, '.claude', 'plugins', 'data', 'x.md'));
+    expect(read(repo, '.claude/plugins/data/x.md')).toEqual(ok(path.join(repo, '.claude', 'plugins', 'data', 'x.md')));
+  });
+
+  it('keeps roots inside the public parts of plugins and drops the others', () => {
+    write(path.join(agenthome, 'plugins', 'cache', 'p', 'SKILL.md'));
+    write(path.join(agenthome, 'plugins', 'data', 'p', 'token.txt'));
+    expect(read(path.join(agenthome, 'plugins', 'cache', 'p'), 'SKILL.md')).toEqual(
+      ok(path.join(agenthome, 'plugins', 'cache', 'p', 'SKILL.md')),
+    );
+    expect(read(path.join(agenthome, 'plugins', 'data', 'p'), 'token.txt')).toEqual(denied('no-root'));
+    expect(read(path.join(agenthome, 'plugins', 'data'), 'p/token.txt')).toEqual(denied('no-root'));
+    expect(read(path.join(agenthome, 'plugins'), 'data/p/token.txt')).toEqual(denied('sensitive'));
+  });
+
+  it.skipIf(!canDirLink)('a public plugins part linked to a private one is unavailable', () => {
+    write(path.join(agenthome, 'plugins', 'data', 'p', 'token.txt'));
+    expect(tryLink(path.join(agenthome, 'plugins', 'data'), path.join(agenthome, 'plugins', 'cache'), dirLinkType)).toBe(true);
+    expect(read(agenthome, 'plugins/cache/p/token.txt')).toEqual(denied('unavailable'));
   });
 
   it('keeps roots inside public agent-home entries and drops the others', () => {
     write(path.join(agenthome, 'worktrees', 'w', 'src', 'b.ts'));
     write(path.join(agenthome, 'state', 'x'));
     expect(read(path.join(agenthome, 'worktrees', 'w'), 'src/b.ts')).toEqual(ok(path.join(agenthome, 'worktrees', 'w', 'src', 'b.ts')));
-    expect(read(path.join(agenthome, 'state'), 'x')).toEqual(denied('outside'));
+    expect(read(path.join(agenthome, 'state'), 'x')).toEqual(denied('no-root'));
   });
 
   it.skipIf(!canDirLink)('a public agent-home entry linked to a private one is unavailable', () => {
@@ -309,31 +343,35 @@ describe('resolveReadableFile: outside the roots', () => {
   });
 
   it('drops the home folder and drive roots as roots', () => {
-    expect(read(dir, 'outside.txt')).toEqual(denied('outside'));
-    expect(read(dir, 'repo/src/a.ts')).toEqual(denied('outside'));
-    expect(read(path.parse(dir).root, path.join(dir, 'outside.txt'))).toEqual(denied('outside'));
+    expect(read(dir, 'outside.txt')).toEqual(denied('no-root'));
+    expect(read(dir, 'repo/src/a.ts')).toEqual(denied('no-root'));
+    expect(read(path.parse(dir).root, path.join(dir, 'outside.txt'))).toEqual(denied('no-root'));
     // A folder above home is broader still.
-    expect(read(path.dirname(dir), path.join(dir, 'outside.txt'))).toEqual(denied('outside'));
+    expect(read(path.dirname(dir), path.join(dir, 'outside.txt'))).toEqual(denied('no-root'));
+    // Decided before the requested path is looked at, so it says nothing about that path.
+    expect(read(dir, 'repo/.env')).toEqual(denied('no-root'));
+    expect(read(dir, 'NUL')).toEqual(denied('invalid'));
+    // A path outside the surviving roots stays 'outside'.
     expect(read(repo, path.join(dir, 'outside.txt'), { projectRoot: dir })).toEqual(denied('outside'));
     expect(read(repo, 'src/a.ts', { projectRoot: dir })).toEqual(ok(path.join(repo, 'src', 'a.ts')));
   });
 
   it('refuses everything when cwd is inside an excluded dir', () => {
     const data = path.join(repo, 'data');
-    expect(read(data, 'x.txt')).toEqual(denied('outside'));
-    expect(read(data, '../.env')).toEqual(denied('outside'));
+    expect(read(data, 'x.txt')).toEqual(denied('no-root'));
+    expect(read(data, '../.env')).toEqual(denied('no-root'));
     expect(read(repo, 'src/a.ts', { projectRoot: data })).toEqual(ok(path.join(repo, 'src', 'a.ts')));
   });
 
   it('refuses network and relative folders as roots', () => {
-    expect(read('\\\\server\\share\\repo', 'a.ts')).toEqual(denied('outside'));
-    expect(read('repo', 'src/a.ts', {}, repo)).toEqual(denied('outside'));
+    expect(read('\\\\server\\share\\repo', 'a.ts')).toEqual(denied('no-root'));
+    expect(read('repo', 'src/a.ts', {}, repo)).toEqual(denied('no-root'));
   });
 
   it('never derives a project root from a network folder', () => {
     vi.mocked(projectOf).mockClear();
-    expect(read('\\\\server\\share\\repo', 'a.ts', { projectRoot: undefined })).toEqual(denied('outside'));
-    expect(read('repo', 'src/a.ts', { projectRoot: undefined }, repo)).toEqual(denied('outside'));
+    expect(read('\\\\server\\share\\repo', 'a.ts', { projectRoot: undefined })).toEqual(denied('no-root'));
+    expect(read('repo', 'src/a.ts', { projectRoot: undefined }, repo)).toEqual(denied('no-root'));
     expect(projectOf).not.toHaveBeenCalled();
     read(repo, 'src/a.ts', { projectRoot: undefined });
     expect(projectOf).toHaveBeenCalledWith(repo);
@@ -356,7 +394,7 @@ describe('resolveReadableFile: failures that need the disk', () => {
 
   it.skipIf(!canDirLink)('a cwd junctioned into an excluded dir is refused', () => {
     expect(tryLink(path.join(repo, 'data'), path.join(dir, 'dalias'), dirLinkType)).toBe(true);
-    expect(read(path.join(dir, 'dalias'), 'x.txt')).toEqual(denied('outside'));
+    expect(read(path.join(dir, 'dalias'), 'x.txt')).toEqual(denied('no-root'));
   });
 
   it.skipIf(!canFileLink)('a link to a sensitive file is unavailable, not sensitive', () => {

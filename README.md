@@ -247,15 +247,17 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
 - HTTPS protects the password in transit, but expose the port only to networks you trust (a home or office LAN, or a
   VPN). Do not forward it to the internet.
 - File previews and **+ Add file** (see "File links") are limited, locally and remotely alike, to a narrow set of
-  files: the server serves a file only when the clicked reply, message or file actually links to it, when it
-  lies inside the session's folder or its project root, and when it is not sensitive. The home folder, drive roots
-  and folders above home never count as a project root. Wholly blocked folders: `.git`, `.ssh`, `.aws`, `.gnupg` and
-  Agent Console's own data folder. Blocked file names: `.env*`, keys (`*.pem`, `*.key`), `credential*`, `auth.json`,
+  files: a file must lie inside the session's folder or its project root and must not be sensitive. A preview also
+  needs the clicked reply, message or file to actually link to it; **+ Add file** takes any path and needs no link.
+  The home folder, drive roots and folders above home never count as a session folder or project root; a session
+  started in one of them (or in a blocked folder) can open no files at all, and the panel says so. Wholly blocked
+  folders: `.git`, `.ssh`, `.aws`, `.gnupg` and Agent Console's own data folder. Blocked file names: `.env*`, keys (`*.pem`, `*.key`), `credential*`, `auth.json`,
   `token.json` / `tokens.json`, `secret.json` / `secrets.json`, `id_rsa*`, `.npmrc`, `.netrc`, `.pypirc` and
   `.claude.json*`. In a repository's `.claude` or `.codex` folder, transcripts, snapshots, settings and similar state
   are blocked while `rules`, `skills`, `agents`, `commands` and the like stay readable. In the global `~/.claude` and
   `~/.codex` (or `CLAUDE_CONFIG_DIR` / `CODEX_HOME`) only `rules`, `skills`, `agents`, `commands`, `hooks`,
-  `output-styles`, `plugins`, `prompts`, `worktrees`, `CLAUDE.md` and `AGENTS.md` are readable. **+ Add file** applies
+  `output-styles`, `prompts`, `worktrees`, `CLAUDE.md`, `AGENTS.md` and, of `plugins`, only `plugins/cache` and
+  `plugins/marketplaces` are readable (the rest of `plugins`, such as plugin data, is blocked). **+ Add file** applies
   the same rules; older versions accepted any path.
 
 ## Hook time budget
@@ -339,14 +341,16 @@ remote address keep their own. File tabs always use the full width.
 Clicking a file link in a reply or a message opens a read-only preview tab beside the conversation's other tabs. The
 target line (or range) is highlighted and scrolled to the centre. Recognised forms: `path`, `path:42`, `path:42-50`,
 `path:42:7`, `path#L42`, `path#L42-L50`, absolute paths (Windows `C:\...` or `C:/...`, and POSIX) and `file://` URLs
-on the local host. Relative paths are resolved against the session folder. A `.md` link without a line shows the
-rendered document; with a line it shows the source. Ordinary web links still open in a new browser tab.
+on the local host. Relative paths are resolved against the session folder; links inside a Markdown file tab are
+resolved against that file's folder. A `.md` link without a line shows the rendered document; with a line it shows
+the source. Ordinary web links still open in a new browser tab.
 
 - The preview shows the file as it is on disk now, not as it was when the reply was written. Only the first 1 MB of a
   larger file is shown, files over 5000 lines are shown without syntax colouring, and binary files are not shown.
 - Links to the same file written in different ways reuse one tab. Links inside a preview are not clickable.
 - **Add to review** adds the previewed file to the latest turn's review and switches to its tab. It appears only while
-  the latest turn is open; if the file is already there the button reads **Open in review** and only switches.
+  the latest turn is open. If the file is already in the review, clicking it just switches to that tab; afterwards
+  the button reads **Open in review**.
 - A refused file shows the reason. A file that is missing or cannot be read shows "File not found or not readable".
 
 Which files can be opened is described under "Security notes" below.

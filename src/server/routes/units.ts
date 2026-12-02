@@ -14,6 +14,9 @@ import type { UnitStore } from '../store.js';
 import { realOr } from '../turn-files.js';
 import { ConflictError, DuplicateFileError, NotFoundError, ValidationError, type ThreadEngine } from '../threads.js';
 
+/** Answer for 'no-root': the session's own folder is too broad (or blocked) to serve as a root. */
+const NO_ROOT_MESSAGE = "Files can't be opened for a session started in the home folder or a drive root";
+
 function isAnchor(a: unknown): a is Anchor {
   if (!a || typeof a !== 'object') return false;
   const x = a as Record<string, unknown>;
@@ -102,6 +105,7 @@ export function registerUnitRoutes(
       const requested = filePath.trim();
       const result = resolveReadableFile(unit.cwd, unit.cwd, requested);
       if (!result.ok) {
+        if (result.reason === 'no-root') return reply.code(403).send({ error: NO_ROOT_MESSAGE });
         if (result.reason === 'outside') return reply.code(403).send({ error: "This file is outside the session's folder" });
         if (result.reason === 'sensitive') return reply.code(403).send({ error: 'This file may hold secrets and is not shown' });
         if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });
@@ -148,6 +152,7 @@ export function registerUnitRoutes(
     if (!parsed) return reply.code(400).send({ error: 'Not a file path' });
     const result = resolveReadableFile(unit.cwd, scope.baseDir, parsed.path);
     if (!result.ok) {
+      if (result.reason === 'no-root') return reply.code(403).send({ error: NO_ROOT_MESSAGE });
       if (result.reason === 'outside') return reply.code(403).send({ error: "This file is outside the session's folder" });
       if (result.reason === 'sensitive') return reply.code(403).send({ error: 'This file may hold secrets and is not shown' });
       if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });

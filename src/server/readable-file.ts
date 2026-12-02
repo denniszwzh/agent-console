@@ -6,7 +6,8 @@ import { dataDir, pathKey } from './paths.js';
 import { projectOf } from './project.js';
 import { agentHomeDirs, isInside, isSensitiveName, realOr, tooBroad } from './turn-files.js';
 
-export type ReadableDenied = 'invalid' | 'outside' | 'sensitive' | 'unavailable';
+/** 'no-root': no root survived the root checks; decided before the requested path is examined. */
+export type ReadableDenied = 'invalid' | 'no-root' | 'outside' | 'sensitive' | 'unavailable';
 export type ReadableResult = { ok: true; file: string } | { ok: false; reason: ReadableDenied };
 
 export interface ReadableOptions {
@@ -14,7 +15,10 @@ export interface ReadableOptions {
   home?: string;
   /** Folders blocked whole (default: Agent Console's data folder). */
   excludedDirs?: string[];
-  /** Global agent folders: only their AGENT_PRIVATE_ENTRIES are blocked (default agentHomeDirs()). */
+  /**
+   * Global agent folders (default agentHomeDirs()): only their AGENT_HOME_PUBLIC_ENTRIES may be read,
+   * and of `plugins` only the PLUGINS_PUBLIC_ENTRIES (`cache`, `marketplaces`); everything else is blocked.
+   */
   agentDirs?: string[];
   /** The project root; undefined derives it from cwd, null means there is none. */
   projectRoot?: string | null;
@@ -84,6 +88,13 @@ export const AGENT_HOME_PUBLIC_ENTRIES: readonly string[] = [
 ];
 const HOME_PUBLIC_ENTRIES = new Set(AGENT_HOME_PUBLIC_ENTRIES.map((e) => e.toLowerCase()));
 
+/**
+ * The only entries of a global agent home's `plugins` that may be read (installed plugin copies);
+ * the rest (plugin data, stores, synced state, install records) may hold secrets.
+ */
+export const PLUGINS_PUBLIC_ENTRIES: readonly string[] = ['cache', 'marketplaces'];
+const PLUGINS_PUBLIC = new Set(PLUGINS_PUBLIC_ENTRIES);
+
 /** `.claude.json` and its backups (`.claude.json.backup.<ts>`), wherever they are. */
 const CLAUDE_JSON_NAME = /^\.claude\.json/i;
 
@@ -117,15 +128,18 @@ interface Guard {
 }
 
 /**
- * Inside an excluded folder, or inside a global agent home outside its public entries. The agent
- * home itself is not blocked, so it can serve as a root for its public entries.
+ * Inside an excluded folder, or inside a global agent home outside its public entries (for
+ * `plugins`, outside its PLUGINS_PUBLIC_ENTRIES). The agent home and its `plugins` folder are not
+ * blocked themselves, so they can serve as roots for their public entries.
  */
 function inBlockedPlace(p: string, g: Guard): boolean {
   if (g.excluded.some((d) => isInside(p, d))) return true;
   return g.agentDirs.some((d) => {
     if (!isInside(p, d)) return false;
-    const first = segments(path.relative(d, p))[0];
-    return first !== undefined && !HOME_PUBLIC_ENTRIES.has(nameKey(first));
+    const [first, second] = segments(path.relative(d, p)).map(nameKey);
+    if (first === undefined) return false;
+    if (!HOME_PUBLIC_ENTRIES.has(first)) return true;
+    return first === 'plugins' && second !== undefined && !PLUGINS_PUBLIC.has(second);
   });
 }
 
@@ -149,9 +163,10 @@ const deny = (reason: ReadableDenied): ReadableResult => ({ ok: false, reason })
 /**
  * Decides whether the panel may read `requested`, and returns its real path when it may.
  * Roots are cwd and the project root (each as given and resolved), minus the home folder, drive
- * roots, network paths and anything inside a blocked place. A path is first checked as text
- * ('invalid', 'outside', 'sensitive'); then its real path is checked again, and any failure from
- * that point on is 'unavailable' so the answer never tells whether a blocked path exists.
+ * roots, network paths and anything inside a blocked place; when none is left the answer is
+ * 'no-root', whatever was requested. A path is first checked as text ('invalid', 'outside',
+ * 'sensitive'); then its real path is checked again, and any failure from that point on is
+ * 'unavailable' so the answer never tells whether a blocked path exists.
  */
 export function resolveReadableFile(cwd: string, baseDir: string, requested: string, opts: ReadableOptions = {}): ReadableResult {
   try {
@@ -180,7 +195,7 @@ export function resolveReadableFile(cwd: string, baseDir: string, requested: str
       const real = realOr(r);
       if (!/^[\\/]{2}/.test(real) && !unsafeRoot(r) && !unsafeRoot(real)) roots.push({ literal: r, real });
     }
-    if (roots.length === 0) return deny('outside');
+    if (roots.length === 0) return deny('no-root');
 
     const abs = path.resolve(baseDir, requested);
     const containing = roots.map((r) => r.literal).filter((r) => isInside(abs, r));

@@ -122,6 +122,34 @@ describe('GET /api/units/:id/file', () => {
     expect(out.json()).toEqual({ error: "This file is outside the session's folder" });
   });
 
+  it('refuses every link when the session folder cannot serve as a root', async () => {
+    // AGENT_CONSOLE_HOME is blocked whole, so a session started in it has no usable root.
+    const cwd = join(home, 'w');
+    mkdirSync(cwd);
+    writeFileSync(join(cwd, 'a.ts'), 'x');
+    const app = setup({ cwd, reply: { id: 'reply-1', kind: 'reply', content: 'See [a](a.ts).', blocks: [] } });
+    const res = await app.inject({ method: 'GET', url: url('a.ts'), headers });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: "Files can't be opened for a session started in the home folder or a drive root" });
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('refuses a msg: source that points at a user message', async () => {
+    const app = setup({
+      threads: [
+        {
+          id: 't1', unitId: 'unit-1', parentThreadId: null,
+          anchor: { sourceId: 'reply-1', blockId: 'b', quote: 'q', headingPath: [], startLine: 1, endLine: 1 },
+          forkFromSessionId: 'main-sess', sessionId: 's1', status: 'awaiting', conclusion: null, noConclusion: false,
+          messages: [{ id: 'u1', role: 'user', content: 'See [x](src/a.ts)', createdAt: '' }],
+        },
+      ],
+    });
+    const res = await app.inject({ method: 'GET', url: url('src/a.ts', 'msg:u1'), headers });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: 'Not found' });
+  });
+
   it('404s an unknown unit or source', async () => {
     const app = setup();
     const a = await app.inject({ method: 'GET', url: url('src/a.ts:2', 'reply-1', 'nope'), headers });

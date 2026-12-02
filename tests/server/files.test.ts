@@ -204,6 +204,18 @@ describe('POST /api/units/:id/files', () => {
     expect(store.get('unit-1')!.files).toHaveLength(0);
   });
 
+  it('refuses every file when the session folder cannot serve as a root', async () => {
+    // AGENT_CONSOLE_HOME is blocked whole, so a session started in it has no usable root.
+    const cwd = join(home, 'w');
+    mkdirSync(cwd);
+    writeFileSync(join(cwd, 'a.md'), '# A');
+    const { app, store } = setup({ cwd });
+    const res = await app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: 'a.md' } });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: "Files can't be opened for a session started in the home folder or a drive root" });
+    expect(store.get('unit-1')!.files).toHaveLength(0);
+  });
+
   it("refuses sensitive files and the console's own data", async () => {
     writeFileSync(join(work, '.env'), 'SECRET=1');
     const data = join(work, 'console-data');
