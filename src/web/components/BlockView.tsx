@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { Anchor, Block } from '../../shared/types.js';
+import { OpenFileLinkContext } from '../file-link-context.js';
 import { useUnit } from '../unit-context.js';
 import { CodeBlock } from './CodeBlock.js';
 import { Composer } from './Composer.js';
@@ -37,7 +38,8 @@ function withOrdinal(text: string, ordinal: number | undefined): string {
 }
 
 export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', lang }: Props) {
-  const { readOnly, actions, threadsAt, imageUrl } = useUnit();
+  const { unit, readOnly, actions, threadsAt, imageUrl } = useUnit();
+  const openFileLink = useContext(OpenFileLinkContext);
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [composerQuote, setComposerQuote] = useState<string | null>(null);
@@ -93,7 +95,11 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
         {mode === 'code' ? (
           <CodeBlock code={block.text} lang={lang} startLine={block.startLine} />
         ) : (
-          <Markdown content={withOrdinal(block.text, block.ordinal)} imageUrl={(p) => imageUrl(sourceId, p)} />
+          <Markdown
+            content={withOrdinal(block.text, block.ordinal)}
+            imageUrl={(p) => imageUrl(sourceId, p)}
+            onFileLink={openFileLink ? (href, ref) => openFileLink({ unitId: unit.id, sourceId, href, ref }) : undefined}
+          />
         )}
       </div>
       {!readOnly && (

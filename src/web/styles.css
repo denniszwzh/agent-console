@@ -781,9 +781,27 @@ textarea {
 .markdown strong {
   font-weight: 700;
 }
-.markdown a {
+.markdown a,
+.markdown .file-link {
   color: var(--accent-strong);
   text-underline-offset: 2px;
+}
+/* A file link is a button (so middle or Ctrl+click cannot open a new tab) styled like a link. */
+.markdown .file-link {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.markdown .file-link-disabled {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: default;
 }
 .markdown hr {
   border: 0;
