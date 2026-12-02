@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { projectOf } from '../../src/server/project.js';
 import {
   PREVIEW_MAX_BYTES,
   readFilePreview,
@@ -10,7 +11,19 @@ import {
   type ReadableOptions,
 } from '../../src/server/readable-file.js';
 
+// Pass-through spy, so a test can check when projectOf (which reads the disk) is called.
+vi.mock('../../src/server/project.js', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../../src/server/project.js')>();
+  return { ...orig, projectOf: vi.fn(orig.projectOf) };
+});
+
 const win = process.platform === 'win32';
+
+/** Creates a file (and its folders) with placeholder content. */
+const write = (abs: string) => {
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, 'x');
+};
 
 let dir: string;
 let repo: string;
@@ -187,6 +200,76 @@ describe('resolveReadableFile: sensitive paths', () => {
     expect(read(projects, 'a.jsonl')).toEqual(denied('outside'));
     expect(read(projects, '../rules/x.md')).toEqual(denied('outside'));
   });
+
+  it('blocks secret copies, state and databases in a repo-local .claude and .codex', () => {
+    const blocked = [
+      '.claude/backups/.claude.json.backup.1',
+      '.claude/settings.json.bak',
+      '.claude/settings.json.agent-console-backup-x',
+      '.claude/Settings.Local.json',
+      '.claude/secrets/k',
+      '.claude/.sandbox-secrets/k',
+      '.codex/session_index.jsonl',
+      '.claude/x.sqlite',
+      '.codex/state_5.sqlite-wal',
+      '.claude/telemetry/x',
+      '.codex/state/x',
+      '.codex/jobs/x',
+      '.claude.json.backup.2',
+      'src/.claude.json.backup.3',
+    ];
+    for (const rel of blocked) {
+      write(path.join(repo, rel));
+      expect(read(repo, rel), rel).toEqual(denied('sensitive'));
+    }
+    write(path.join(repo, '.claude', 'skills', 's', 'SKILL.md'));
+    expect(read(repo, '.claude/skills/s/SKILL.md')).toEqual(ok(path.join(repo, '.claude', 'skills', 's', 'SKILL.md')));
+  });
+
+  it('allows only the public entries of a global agent home', () => {
+    const blocked = [
+      'backups/.claude.json.backup.1',
+      'settings.json.bak',
+      'secrets/k',
+      '.sandbox-secrets/k',
+      'session_index.jsonl',
+      'x.sqlite',
+      'telemetry/x',
+      '.codex-global-state.json',
+      'state/x',
+      'jobs/x',
+      'unknown-future-entry/x',
+      'notes.md',
+    ];
+    for (const rel of blocked) {
+      write(path.join(agenthome, rel));
+      expect(read(agenthome, rel), rel).toEqual(denied('sensitive'));
+    }
+    for (const rel of ['rules/x.md', 'skills/s/SKILL.md', 'CLAUDE.md', 'claude.md', 'AGENTS.md', 'plugins/p/x.json']) {
+      write(path.join(agenthome, rel));
+      expect(read(agenthome, rel), rel).toEqual(ok(path.join(agenthome, rel)));
+    }
+  });
+
+  it('keeps roots inside public agent-home entries and drops the others', () => {
+    write(path.join(agenthome, 'worktrees', 'w', 'src', 'b.ts'));
+    write(path.join(agenthome, 'state', 'x'));
+    expect(read(path.join(agenthome, 'worktrees', 'w'), 'src/b.ts')).toEqual(ok(path.join(agenthome, 'worktrees', 'w', 'src', 'b.ts')));
+    expect(read(path.join(agenthome, 'state'), 'x')).toEqual(denied('outside'));
+  });
+
+  it.skipIf(!canDirLink)('a public agent-home entry linked to a private one is unavailable', () => {
+    expect(tryLink(path.join(agenthome, 'projects'), path.join(agenthome, 'skills'), dirLinkType)).toBe(true);
+    expect(read(agenthome, 'skills/a.jsonl')).toEqual(denied('unavailable'));
+  });
+
+  it('applies the folder rules to the root path too', () => {
+    write(path.join(repo, '.git', 'hooks', 'pre-commit'));
+    expect(read(path.join(repo, '.git', 'hooks'), 'pre-commit')).toEqual(denied('sensitive'));
+    expect(read(path.join(repo, '.claude', 'projects'), 'p/t.jsonl')).toEqual(denied('sensitive'));
+    const wt = path.join(repo, '.claude', 'worktrees', 'w');
+    expect(read(wt, 'src/b.ts')).toEqual(ok(path.join(wt, 'src', 'b.ts')));
+  });
 });
 
 describe('resolveReadableFile: malformed paths', () => {
@@ -245,6 +328,15 @@ describe('resolveReadableFile: outside the roots', () => {
   it('refuses network and relative folders as roots', () => {
     expect(read('\\\\server\\share\\repo', 'a.ts')).toEqual(denied('outside'));
     expect(read('repo', 'src/a.ts', {}, repo)).toEqual(denied('outside'));
+  });
+
+  it('never derives a project root from a network folder', () => {
+    vi.mocked(projectOf).mockClear();
+    expect(read('\\\\server\\share\\repo', 'a.ts', { projectRoot: undefined })).toEqual(denied('outside'));
+    expect(read('repo', 'src/a.ts', { projectRoot: undefined }, repo)).toEqual(denied('outside'));
+    expect(projectOf).not.toHaveBeenCalled();
+    read(repo, 'src/a.ts', { projectRoot: undefined });
+    expect(projectOf).toHaveBeenCalledWith(repo);
   });
 });
 

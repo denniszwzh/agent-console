@@ -25,12 +25,15 @@ export const PREVIEW_MAX_BYTES = 1024 * 1024;
 /** Bytes scanned for NUL to tell binary content from text. */
 const BINARY_SNIFF_BYTES = 8192;
 
-/** Folder names blocked anywhere below an allowed root. */
+/** Folder names blocked anywhere in a path. */
 const BLOCKED_SEGMENTS = new Set(['.git', '.ssh', '.aws', '.gnupg']);
-/** Agent folder names whose private entries are blocked anywhere below an allowed root. */
+/** Agent folder names whose private entries are blocked anywhere in a path. */
 const AGENT_FOLDER_NAMES = new Set(['.claude', '.codex']);
 
-/** Entries of an agent folder that hold transcripts, file snapshots, or settings that may carry secrets. */
+/**
+ * Entries of a `.claude` / `.codex` folder that hold transcripts, file snapshots, state, or
+ * settings that may carry secrets (see also AGENT_PRIVATE_PATTERNS).
+ */
 export const AGENT_PRIVATE_ENTRIES: readonly string[] = [
   'projects',
   'sessions',
@@ -49,8 +52,40 @@ export const AGENT_PRIVATE_ENTRIES: readonly string[] = [
   'settings.local.json',
   'config.toml',
   'auth.json',
+  'backups',
+  'secrets',
+  '.sandbox-secrets',
+  'session_index.jsonl',
+  'telemetry',
+  'state',
+  'jobs',
 ];
 const PRIVATE_ENTRIES = new Set(AGENT_PRIVATE_ENTRIES);
+/** Private entries matched by pattern: settings files and their backups, SQLite databases. */
+const AGENT_PRIVATE_PATTERNS = [/^settings.*\.json/i, /\.sqlite/i];
+const isPrivateEntry = (key: string) => PRIVATE_ENTRIES.has(key) || AGENT_PRIVATE_PATTERNS.some((re) => re.test(key));
+
+/**
+ * The only entries of a global agent home (matched by location) that may be read; everything
+ * else there (transcripts, state, backups, databases, secrets) is blocked.
+ */
+export const AGENT_HOME_PUBLIC_ENTRIES: readonly string[] = [
+  'rules',
+  'skills',
+  'agents',
+  'commands',
+  'hooks',
+  'output-styles',
+  'plugins',
+  'prompts',
+  'worktrees',
+  'CLAUDE.md',
+  'AGENTS.md',
+];
+const HOME_PUBLIC_ENTRIES = new Set(AGENT_HOME_PUBLIC_ENTRIES.map((e) => e.toLowerCase()));
+
+/** `.claude.json` and its backups (`.claude.json.backup.<ts>`), wherever they are. */
+const CLAUDE_JSON_NAME = /^\.claude\.json/i;
 
 /** Windows device names, reserved in any folder and with any extension. */
 const RESERVED_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
@@ -72,7 +107,7 @@ function malformed(p: string): boolean {
 function blockedSegments(names: string[]): boolean {
   const keys = names.map(nameKey);
   return keys.some(
-    (k, i) => BLOCKED_SEGMENTS.has(k) || (AGENT_FOLDER_NAMES.has(k) && i + 1 < keys.length && PRIVATE_ENTRIES.has(keys[i + 1])),
+    (k, i) => BLOCKED_SEGMENTS.has(k) || (AGENT_FOLDER_NAMES.has(k) && i + 1 < keys.length && isPrivateEntry(keys[i + 1])),
   );
 }
 
@@ -81,24 +116,25 @@ interface Guard {
   agentDirs: string[];
 }
 
-/** Inside an excluded folder, or inside a private entry of a global agent folder. */
+/**
+ * Inside an excluded folder, or inside a global agent home outside its public entries. The agent
+ * home itself is not blocked, so it can serve as a root for its public entries.
+ */
 function inBlockedPlace(p: string, g: Guard): boolean {
   if (g.excluded.some((d) => isInside(p, d))) return true;
   return g.agentDirs.some((d) => {
     if (!isInside(p, d)) return false;
     const first = segments(path.relative(d, p))[0];
-    return first !== undefined && PRIVATE_ENTRIES.has(nameKey(first));
+    return first !== undefined && !HOME_PUBLIC_ENTRIES.has(nameKey(first));
   });
 }
 
-function isSensitive(abs: string, containing: string[], g: Guard): boolean {
-  // Folder rules look only below a root, so a worktree under <repo>/.claude/worktrees stays
-  // readable. The root's own name is included so that a root named `.claude` (or `.git`) still
-  // protects what sits directly inside it.
-  const clean = containing.some((r) => !blockedSegments([path.basename(r), ...segments(path.relative(r, abs))]));
-  if (!clean) return true;
+function isSensitive(abs: string, g: Guard): boolean {
+  // Folder rules apply to the whole path, the root's part included, so a root inside `.git` or
+  // `.claude/projects` protects nothing; `<repo>/.claude/worktrees/x` passes as `worktrees` is not private.
+  if (blockedSegments(segments(abs))) return true;
   const name = nameKey(path.basename(abs));
-  if (isSensitiveName(name) || name === '.claude.json') return true;
+  if (isSensitiveName(name) || CLAUDE_JSON_NAME.test(name)) return true;
   return inBlockedPlace(abs, g);
 }
 
@@ -129,11 +165,13 @@ export function resolveReadableFile(cwd: string, baseDir: string, requested: str
       excluded: expand(opts.excludedDirs ?? [dataDir()]),
       agentDirs: expand(opts.agentDirs ?? agentHomeDirs()),
     };
-    const projectRoot = opts.projectRoot === undefined ? (projectOf(cwd)?.root ?? null) : opts.projectRoot;
 
     // A network or relative folder is never a root; it is dropped before touching the disk.
-    const usable = (r: string | null): r is string =>
+    const usable = (r: string | null | undefined): r is string =>
       typeof r === 'string' && !!r && !r.includes('\0') && path.isAbsolute(r) && !/^[\\/]{2}/.test(r);
+    // projectOf reads the disk, so it only runs for a cwd that passed the checks above.
+    const projectRoot =
+      opts.projectRoot === undefined ? (usable(cwd) ? (projectOf(cwd)?.root ?? null) : null) : opts.projectRoot;
     // The home folder, any folder above it, and drive roots are too broad to serve as roots.
     const unsafeRoot = (r: string) =>
       homes.some((h) => tooBroad(r, h) || isInside(h, r)) || inBlockedPlace(r, g);
@@ -147,7 +185,7 @@ export function resolveReadableFile(cwd: string, baseDir: string, requested: str
     const abs = path.resolve(baseDir, requested);
     const containing = roots.map((r) => r.literal).filter((r) => isInside(abs, r));
     if (containing.length === 0) return deny('outside');
-    if (isSensitive(abs, containing, g)) return deny('sensitive');
+    if (isSensitive(abs, g)) return deny('sensitive');
 
     // From here on every failure reads the same, whether or not the path exists.
     let real: string;
@@ -158,7 +196,7 @@ export function resolveReadableFile(cwd: string, baseDir: string, requested: str
     }
     if (malformed(real)) return deny('unavailable');
     const realContaining = uniqueByKey(roots.map((r) => r.real)).filter((r) => isInside(real, r));
-    if (realContaining.length === 0 || isSensitive(real, realContaining, g)) return deny('unavailable');
+    if (realContaining.length === 0 || isSensitive(real, g)) return deny('unavailable');
     if (!fs.statSync(real).isFile()) return deny('unavailable');
     return { ok: true, file: real };
   } catch {
