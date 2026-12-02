@@ -9,6 +9,13 @@ import { conclusionPrompt, questionPrompt } from './prompts.js';
 import type { UnitStore } from './store.js';
 
 export class ConflictError extends Error {}
+
+/** The file is already part of the review; carries the id of the existing tab. */
+export class DuplicateFileError extends ConflictError {
+  constructor(readonly fileId: string) {
+    super('file is already part of this review');
+  }
+}
 export class NotFoundError extends Error {}
 export class ValidationError extends Error {}
 

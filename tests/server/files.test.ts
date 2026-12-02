@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../../src/server/app.js';
@@ -15,11 +15,13 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0
 
 let home: string;
 let work: string;
+let outside: string;
 let prev: string | undefined;
 beforeEach(() => {
   prev = process.env.AGENT_CONSOLE_HOME;
   home = mkdtempSync(join(tmpdir(), 'ac-files-'));
-  work = join(home, 'work');
+  work = mkdtempSync(join(tmpdir(), 'ac-work-'));
+  outside = mkdtempSync(join(tmpdir(), 'ac-outside-'));
   mkdirSync(join(work, 'img'), { recursive: true });
   process.env.AGENT_CONSOLE_HOME = home;
 });
@@ -27,6 +29,8 @@ afterEach(() => {
   if (prev === undefined) delete process.env.AGENT_CONSOLE_HOME;
   else process.env.AGENT_CONSOLE_HOME = prev;
   rmSync(home, { recursive: true, force: true });
+  rmSync(work, { recursive: true, force: true });
+  rmSync(outside, { recursive: true, force: true });
 });
 
 function setup(over: Partial<ReviewUnit> = {}) {
@@ -188,6 +192,66 @@ describe('POST /api/units/:id/files', () => {
     expect((await post('./a.md')).statusCode).toBe(409);
     expect((await post(join(work, 'a.md'))).statusCode).toBe(409);
     expect(store.get('unit-1')!.files).toHaveLength(1);
+  });
+
+  it('refuses files outside the session folder', async () => {
+    const elsewhere = join(outside, 'elsewhere.txt');
+    writeFileSync(elsewhere, 'x');
+    const { app, store } = setup();
+    const res = await app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: elsewhere } });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe("This file is outside the session's folder");
+    expect(store.get('unit-1')!.files).toHaveLength(0);
+  });
+
+  it("refuses sensitive files and the console's own data", async () => {
+    writeFileSync(join(work, '.env'), 'SECRET=1');
+    const data = join(work, 'console-data');
+    mkdirSync(data);
+    writeFileSync(join(data, 'auth.json'), '{}');
+    writeFileSync(join(data, 'token'), 't');
+    process.env.AGENT_CONSOLE_HOME = data;
+    const { app, store } = setup();
+    const post = (p: string) => app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: p } });
+    expect((await post('.env')).statusCode).toBe(403);
+    expect((await post(join(data, 'auth.json'))).statusCode).toBe(403);
+    expect((await post(join(data, 'token'))).statusCode).toBe(403);
+    expect(store.get('unit-1')!.files).toHaveLength(0);
+  });
+
+  it('reports the existing file id on a duplicate', async () => {
+    writeFileSync(join(work, 'a.md'), '# A');
+    const { app } = setup();
+    const post = (p: string) => app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: p } });
+    const first = await post('a.md');
+    expect(first.statusCode).toBe(200);
+    const second = await post('./a.md');
+    expect(second.statusCode).toBe(409);
+    expect(second.json()).toEqual({ error: 'file is already part of this review', fileId: first.json().id });
+  });
+
+  it('applies the guard to malformed paths', async () => {
+    writeFileSync(join(work, '.env'), 'x');
+    const { app, store } = setup();
+    const post = (p: string) => app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: p } });
+    expect((await post('.env::$DATA')).statusCode).toBe(400);
+    expect((await post('\\\\server\\share\\a')).statusCode).toBe(400);
+    if (process.platform === 'win32') expect((await post('C:foo')).statusCode).toBe(400);
+    expect(store.get('unit-1')!.files).toHaveLength(0);
+  });
+
+  it('answers file not found for a junction that leaves the session folder', async (ctx) => {
+    writeFileSync(join(outside, 'x.txt'), 'x');
+    try {
+      symlinkSync(outside, join(work, 'link'), 'junction');
+    } catch {
+      ctx.skip();
+      return;
+    }
+    const { app } = setup();
+    const res = await app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: 'link/x.txt' } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('file not found');
   });
 
   it('validates the body and the unit', async () => {

@@ -11,7 +11,8 @@ import { readFilePreview, resolveReadableFile } from '../readable-file.js';
 import { parseFileHref } from '../../shared/file-links.js';
 import { takeSnapshot } from '../snapshot.js';
 import type { UnitStore } from '../store.js';
-import { ConflictError, NotFoundError, ValidationError, type ThreadEngine } from '../threads.js';
+import { realOr } from '../turn-files.js';
+import { ConflictError, DuplicateFileError, NotFoundError, ValidationError, type ThreadEngine } from '../threads.js';
 
 function isAnchor(a: unknown): a is Anchor {
   if (!a || typeof a !== 'object') return false;
@@ -26,15 +27,6 @@ function isAnchor(a: unknown): a is Anchor {
   );
 }
 
-function isFile(p: string): boolean {
-  try {
-    return fs.statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-
 export function registerUnitRoutes(
   app: FastifyInstance,
   deps: { engine: ThreadEngine; store: UnitStore; bus: EventBus; codexQueue: CodexQueueRunner },
@@ -45,6 +37,7 @@ export function registerUnitRoutes(
     try {
       return await fn();
     } catch (e) {
+      if (e instanceof DuplicateFileError) return reply.code(409).send({ error: e.message, fileId: e.fileId });
       if (e instanceof ConflictError) return reply.code(409).send({ error: e.message });
       if (e instanceof NotFoundError) return reply.code(404).send({ error: e.message });
       if (e instanceof ValidationError) return reply.code(400).send({ error: e.message });
@@ -106,15 +99,18 @@ export function registerUnitRoutes(
       const unit = store.get(id);
       if (!unit) throw new NotFoundError('unit not found');
       if (unit.status !== 'open') throw new ConflictError(`unit is ${unit.status}`);
-      const absolute = path.resolve(unit.cwd, filePath.trim());
-      // Never touch network shares or device paths (e.g. \\host\share, \\?\...).
-      if (absolute.startsWith('\\\\') || absolute.startsWith('//')) throw new ValidationError('network paths are not allowed');
-      if (!isFile(absolute)) throw new ValidationError('file not found');
-      const key = pathKey(absolute);
-      if (unit.files.some((f) => f.path && pathKey(path.resolve(unit.cwd, f.path)) === key)) {
-        throw new ConflictError('file is already part of this review');
+      const requested = filePath.trim();
+      const result = resolveReadableFile(unit.cwd, unit.cwd, requested);
+      if (!result.ok) {
+        if (result.reason === 'outside') return reply.code(403).send({ error: "This file is outside the session's folder" });
+        if (result.reason === 'sensitive') return reply.code(403).send({ error: 'This file may hold secrets and is not shown' });
+        if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });
+        return reply.code(400).send({ error: 'file not found' });
       }
-      const source = takeSnapshot(filePath.trim(), unit.cwd);
+      const key = pathKey(result.file);
+      const existing = unit.files.find((f) => f.path && pathKey(realOr(path.resolve(unit.cwd, f.path))) === key);
+      if (existing) throw new DuplicateFileError(existing.id);
+      const source = takeSnapshot(requested, unit.cwd);
       unit.files.push(source);
       store.save(unit);
       bus.emit({ type: 'unit.updated', unitId: id, sessionId: unit.sessionId });
