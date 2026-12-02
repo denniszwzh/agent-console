@@ -80,8 +80,11 @@ describe('FilePreviewView', () => {
     render(<FilePreviewView preview={preview({ binary: true, content: '' })} target={{ path: 'src/a.txt' }} />);
     expect(screen.getByText('Binary file; the content is not shown.')).toBeTruthy();
     cleanup();
-    render(<FilePreviewView preview={null} error="File not found or not readable" target={{ path: 'src/a.txt' }} />);
-    expect(screen.getByText('File not found or not readable')).toBeTruthy();
+    const { container } = render(
+      <FilePreviewView preview={preview()} error="File not found or not readable" target={{ path: 'src/a.txt' }} />,
+    );
+    expect(screen.getByText('File not found or not readable').className).toBe('note error');
+    expect(container.querySelector('.code-block')).toBeNull();
   });
 
   it('CRLF content counts lines like the server', () => {
@@ -92,5 +95,18 @@ describe('FilePreviewView', () => {
     expect(hl).toHaveLength(1);
     expect(hl[0]!.textContent).toContain('c');
     expect(hl[0]!.textContent).not.toContain('b');
+  });
+
+  it('scrolls again only when the target changes, not when an equal object is passed', () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const p = preview();
+    const { container, rerender } = render(<FilePreviewView preview={p} target={{ path: 'src/a.txt', line: 2 }} />);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    rerender(<FilePreviewView preview={p} target={{ path: 'src/a.txt', line: 2 }} />);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    rerender(<FilePreviewView preview={p} target={{ path: 'src/a.txt', line: 4 }} />);
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.line.hl .ln')!.textContent).toBe('4');
   });
 });

@@ -32,9 +32,9 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
     if (!root || !preview || line === undefined) return;
     const el = root.querySelector('.line.hl') ?? Array.from(root.querySelectorAll('.line')).pop();
     (el as HTMLElement | undefined)?.scrollIntoView?.({ block: 'center' });
-  }, [preview, target]);
+  }, [preview, target.path, target.line, target.endLine]);
 
-  if (error) return <div className="error">{error}</div>;
+  if (error) return <div className="note error">{error}</div>;
   if (!preview) return <div className="muted">Loading…</div>;
 
   return (
