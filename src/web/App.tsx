@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReviewUnit, Thread } from '../shared/types.js';
+import { isUiSettings } from '../shared/ui-settings.js';
 import { ApiError, api, subscribeEvents, type AuthMode, type SessionActivity, type SessionSummary } from './api.js';
 import { ConversationView } from './components/ConversationView.js';
 import { Login } from './components/Login.js';
@@ -179,7 +180,8 @@ export function App() {
   useEffect(() => {
     if (unauthorized) return;
     void loadAll();
-    void reloadUi();
+    // Forced: nothing is queued yet, and after a sign-in the server's revisions may have restarted.
+    void reloadUi(true);
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     const schedule = (key: string, run: () => Promise<unknown>) => {
       if (timers.has(key)) return;
@@ -199,7 +201,7 @@ export function App() {
           return;
         }
         if (e.type === 'ui-settings.updated') {
-          receiveUi(e.settings);
+          if (isUiSettings(e.settings)) receiveUi(e.settings);
           return;
         }
         if (e.type === 'activity.updated') {

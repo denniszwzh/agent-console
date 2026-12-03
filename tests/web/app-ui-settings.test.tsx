@@ -70,10 +70,21 @@ describe('App ui settings', () => {
 
   it('applies a live settings event', async () => {
     render(<App />);
+    // Sessions loaded and filtered, so the absence below is not just "nothing loaded yet".
+    await waitFor(() => expect(groupNames()).toContain('fresh-project'));
     await waitFor(() => expect(groupNames()).not.toContain('old-project'));
     h.onEvent!({ type: 'ui-settings.updated', settings: { revision: 2, projectOrder: [], recentDays: null } });
     await waitFor(() => expect(groupNames()).toContain('old-project'));
     expect(groupNames()).toContain('fresh-project');
+  });
+
+  it('ignores a malformed settings event', async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('Show conversations from').value).toBe('3'));
+    // Were the malformed event taken, its higher revision would make the valid one below look stale.
+    h.onEvent!({ type: 'ui-settings.updated', settings: { revision: 5, projectOrder: [], recentDays: -1 } });
+    h.onEvent!({ type: 'ui-settings.updated', settings: { revision: 3, projectOrder: [], recentDays: 7 } });
+    await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('Show conversations from').value).toBe('7'));
   });
 
   it('saves a recent-days change', async () => {
@@ -88,7 +99,10 @@ describe('App ui settings', () => {
     await waitFor(() => expect(h.onOpen).not.toBeNull());
     h.onOpen!();
     await waitFor(() => expect(h.uiSettings).toHaveBeenCalledTimes(1));
+    // The server's revisions restarted while disconnected: the reload is forced, so the lower revision is taken.
+    h.uiSettings.mockResolvedValueOnce({ revision: 0, projectOrder: [], recentDays: null });
     h.onOpen!();
     await waitFor(() => expect(h.uiSettings).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('Show conversations from').value).toBe('all'));
   });
 });

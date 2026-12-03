@@ -43,6 +43,9 @@ const settings = (revision: number, projectOrder: string[] = [], recentDays: num
   recentDays,
 });
 
+/** The error the client throws for a 409 whose body is the server's current settings. */
+const conflict = (s: UiSettings) => new ApiError('409 Conflict', 409, undefined, { ...s });
+
 /** Start with confirmed settings by answering a reload. */
 async function seed(s: ReturnType<typeof setup>, value: UiSettings) {
   await act(async () => {
@@ -206,6 +209,92 @@ describe('useUiSettings', () => {
     expect(s.onError).toHaveBeenCalledTimes(1);
     expect(s.onError).toHaveBeenCalledWith(failure);
     expect(s.hook.result.current.settings).toEqual(settings(3, ['a'], 7));
+  });
+
+  // Swap is not idempotent: applying it to settings that already contain it undoes it.
+  const swap = {
+    kind: 'move' as const,
+    move: { key: 'b', target: 'a', place: 'swap' as const },
+    presentKeys: ['a', 'b'],
+  };
+
+  it("keeps an in-flight swap shown when the server's own event arrives before the PUT answer", async () => {
+    const s = setup();
+    await seed(s, settings(3, ['a', 'b']));
+    act(() => s.hook.result.current.change(swap));
+    expect(s.hook.result.current.settings.projectOrder).toEqual(['b', 'a']);
+    // The server emits the event before it answers the PUT.
+    act(() => s.hook.result.current.receive(settings(4, ['b', 'a'])));
+    expect(s.hook.result.current.settings.projectOrder).toEqual(['b', 'a']);
+    await act(async () => s.puts[0].resolve(settings(4, ['b', 'a'])));
+    expect(s.hook.result.current.settings).toEqual(settings(4, ['b', 'a']));
+  });
+
+  it("keeps a replayed swap shown when the server's own event arrives before the replay's answer", async () => {
+    const s = setup();
+    await seed(s, settings(3, ['a', 'b']));
+    act(() => s.hook.result.current.change(swap));
+    await act(async () => s.puts[0].reject(conflict(settings(9, ['x', 'a', 'b']))));
+    expect(s.puts[1].patch).toEqual({ revision: 9, projectOrder: ['x', 'b', 'a'] });
+    expect(s.hook.result.current.settings.projectOrder).toEqual(['x', 'b', 'a']);
+    act(() => s.hook.result.current.receive(settings(10, ['x', 'b', 'a'])));
+    expect(s.hook.result.current.settings.projectOrder).toEqual(['x', 'b', 'a']);
+    await act(async () => s.puts[1].resolve(settings(10, ['x', 'b', 'a'])));
+    expect(s.hook.result.current.settings).toEqual(settings(10, ['x', 'b', 'a']));
+    expect(s.onError).not.toHaveBeenCalled();
+  });
+
+  it('applies a forced reload that lands during an in-flight PUT only after the PUT settles', async () => {
+    const s = setup();
+    await seed(s, settings(3, ['a', 'b']));
+    act(() => s.hook.result.current.change(swap));
+    await act(async () => {
+      const done = s.hook.result.current.reload(true);
+      // Read after the write and after someone else's change: it already contains the swap.
+      s.gets[s.gets.length - 1].resolve(settings(5, ['b', 'a'], 7));
+      await done;
+    });
+    expect(s.hook.result.current.settings).toEqual(settings(3, ['b', 'a']));
+    await act(async () => s.puts[0].resolve(settings(4, ['b', 'a'])));
+    expect(s.hook.result.current.settings).toEqual(settings(5, ['b', 'a'], 7));
+  });
+
+  it('does not let a forced reload read before an in-flight PUT undo that PUT', async () => {
+    const s = setup();
+    await seed(s, settings(3, ['a', 'b']));
+    act(() => s.hook.result.current.change(swap));
+    await act(async () => {
+      const done = s.hook.result.current.reload(true);
+      s.gets[s.gets.length - 1].resolve(settings(3, ['a', 'b']));
+      await done;
+    });
+    await act(async () => s.puts[0].resolve(settings(4, ['b', 'a'])));
+    expect(s.hook.result.current.settings).toEqual(settings(4, ['b', 'a']));
+  });
+
+  it('takes a 409 answer with a lower revision (the server restarted its revisions)', async () => {
+    const s = setup();
+    await seed(s, settings(7, ['a', 'b']));
+    act(() => s.hook.result.current.change({ kind: 'recentDays', days: 3 }));
+    await act(async () => s.puts[0].reject(conflict(settings(0))));
+    expect(s.puts[1].patch).toEqual({ revision: 0, recentDays: 3 });
+    expect(s.hook.result.current.settings).toEqual(settings(0, [], 3));
+    await act(async () => s.puts[1].resolve(settings(1, [], 3)));
+    expect(s.hook.result.current.settings).toEqual(settings(1, [], 3));
+  });
+
+  it('reports a plain message when the replay after a 409 conflicts again, and reloads', async () => {
+    const s = setup();
+    await seed(s, settings(3));
+    act(() => s.hook.result.current.change({ kind: 'recentDays', days: 7 }));
+    await act(async () => s.puts[0].reject(conflict(settings(5))));
+    const getsBefore = s.gets.length;
+    await act(async () => s.puts[1].reject(conflict(settings(6, ['z']))));
+    expect(s.onError).toHaveBeenCalledTimes(1);
+    expect((s.onError.mock.calls[0][0] as Error).message).toBe('Settings changed elsewhere; reloaded.');
+    expect(s.gets).toHaveLength(getsBefore + 1);
+    await act(async () => s.gets[s.gets.length - 1].resolve(settings(6, ['z'])));
+    expect(s.hook.result.current.settings).toEqual(settings(6, ['z']));
   });
 
   it('reports once when the recovery reload after a failed PUT also fails', async () => {
