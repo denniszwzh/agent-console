@@ -48,7 +48,8 @@ export function autostartFile(env: AutostartEnv): string | null {
   return null;
 }
 
-const esc = (value: string): string => value.replace(/%/g, '%%');
+/** Escapes a value placed inside double quotes in a systemd unit: backslash, quote, $ (variables) and % (specifiers). */
+const esc = (value: string): string => value.replace(/[\\"]/g, '\\$&').replace(/[$%]/g, '$&$&');
 
 function execStartLine(env: AutostartEnv): string {
   return `ExecStart="${esc(env.nodePath)}" "${esc(env.mainJs)}" --no-open`;

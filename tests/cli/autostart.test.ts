@@ -165,6 +165,14 @@ describe('autostart', () => {
     expect(unitContent(env)).toContain('ExecStart="/usr/bin/node" "/opt/100%%/main.js" --no-open');
   });
 
+  it('unit content escapes backslash, quote, dollar and percent inside double quotes', () => {
+    const env = { ...linuxEnv(tmp), mainJs: '/opt/a"b\\c$d%e/main.js', serviceEnv: { PATH: '/x$y:/usr/bin', AGENT_CONSOLE_HOME: '/h/"q"' } };
+    const unit = unitContent(env);
+    expect(unit).toContain('ExecStart="/usr/bin/node" "/opt/a\\"b\\\\c$$d%%e/main.js" --no-open');
+    expect(unit).toContain('Environment="PATH=/x$$y:/usr/bin"');
+    expect(unit).toContain('Environment="AGENT_CONSOLE_HOME=/h/\\"q\\""');
+  });
+
   it('defaults come from the process environment', () => {
     const env = defaultAutostartEnv(ok, 'linux');
     expect(env.nodePath).toBe(process.execPath);
