@@ -163,7 +163,9 @@ npm uninstall -g agent-console
 ```
 
 `uninstall` removes only the hooks that `install` added (with the same confirm-and-backup flow), and the start-at-login
-entry if `setup` made one. Then delete the folder, and `~/.agent-console/` to remove all data. A client that trusted
+entry if `setup` made one. Without a terminal it changes nothing unless you add `--yes`, and it prints an
+"Action needed" line. If `install.sh` linked `~/.local/bin/agent-console` (system Node.js on Ubuntu), remove that link
+too: `rm ~/.local/bin/agent-console`. Then delete the folder, and `~/.agent-console/` to remove all data. A client that trusted
 the certificate can remove it with `setup-client.ps1 -Remove` (Windows) or `bash setup-client.sh --remove` (Ubuntu)
 from its kit folder; see [docs/install.md](docs/install.md).
 
@@ -222,8 +224,8 @@ token, and it answers `403` to any `Host` or `Origin` that is not one of `remote
      New-NetFirewallRule -DisplayName "Agent Console remote" -Direction Inbound -Protocol TCP -LocalPort 4318 -Action Allow
      ```
 
-     On Ubuntu with ufw: `sudo ufw allow 4318/tcp`. Use your own `remote.port` if you changed it. You can narrow the
-     rule with `-RemoteAddress` or `-Profile Private`.
+     You can narrow the Windows rule with `-RemoteAddress` or `-Profile Private`. On Ubuntu with ufw:
+     `sudo ufw allow 4318/tcp`. Use your own `remote.port` if you changed it.
 
 2. Start (or restart) `agent-console`. The console prints the certificate location and fingerprint, then one address
    per host name:

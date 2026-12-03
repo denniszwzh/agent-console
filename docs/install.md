@@ -104,6 +104,9 @@ Input rules:
 
 - With a terminal and no `--yes`, `setup` asks questions.
 - With `--yes`, every confirmation is a yes. It still never asks for or sets a password.
+- `install` and `uninstall` follow the same rules: `--yes` answers yes, a terminal asks, and without a terminal they ask
+  nothing, change nothing and end with an "Action needed" line (exit code 0). Flags that do not apply to a command are
+  a usage error.
 - Without a terminal (stdin or stdout is not a TTY), it asks nothing and writes nothing that needs a confirmation.
   Each such step is listed under "Action needed" ("was not changed: no terminal to confirm in").
 
