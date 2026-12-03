@@ -152,7 +152,8 @@ export function SettingsDialog({ recentDaysOptions, onAddDays, onRemoveDays, onR
                 setError(null);
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                // The Enter that commits an input-method composition is not a request to add.
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                   e.preventDefault();
                   add();
                 }

@@ -26,6 +26,11 @@ describe('parseDayOption', () => {
     expect(parseDayOption('60', TEN)).toEqual({ ok: false, error: 'You can have up to 10 options. Remove one first.' });
   });
 
+  it('accepts full-width digits typed with a CJK input method', () => {
+    expect(parseDayOption('６０', [30])).toEqual({ ok: true, days: 60 });
+    expect(parseDayOption('　７　', [30])).toEqual({ ok: true, days: 7 });
+  });
+
   it('checks the format before the list', () => {
     expect(parseDayOption('abc', TEN)).toEqual({ ok: false, error: RANGE });
   });

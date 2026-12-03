@@ -34,6 +34,14 @@ describe('SettingsDialog', () => {
     expect(input().value).toBe('');
   });
 
+  it('ignores the Enter that ends an input-method composition', () => {
+    const { onAddDays } = renderDialog();
+    fireEvent.change(input(), { target: { value: '10' } });
+    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
+    expect(onAddDays).not.toHaveBeenCalled();
+    expect(input().value).toBe('10');
+  });
+
   it('explains a bad entry, linked to the box, until the user types again', () => {
     const { onAddDays } = renderDialog();
     expect(input().type).toBe('text');
