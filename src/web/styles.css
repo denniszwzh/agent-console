@@ -270,6 +270,7 @@ textarea {
 }
 .sidebar-foot {
   position: sticky;
+  z-index: 6; /* above a lifted project group */
   bottom: 0;
   margin: auto -0.5rem 0;
   padding: 0.6rem 0.75rem;
@@ -350,7 +351,7 @@ textarea {
 .project-head:focus-visible,
 .project-move:focus-visible,
 .fold-btn:focus-visible,
-.sidebar-days:focus-within {
+.sidebar-days:has(select:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { Sidebar } from '../../src/web/components/Sidebar.js';
+import { applyMove } from '../../src/web/project-order.js';
 import type { SessionSummary } from '../../src/web/api.js';
 import type { ReviewUnit } from '../../src/shared/types.js';
 
@@ -96,7 +98,9 @@ describe('Sidebar toolbar and project ordering', () => {
     const press = (li: HTMLElement, clientY: number, button = 0) =>
       fireEvent.pointerDown(grip(li), { pointerId: 1, button, clientY });
 
-    beforeEach(() => vi.useFakeTimers());
+    beforeEach(() =>
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] }),
+    );
     afterEach(() => vi.useRealTimers());
 
     it('lifts the group, makes room live, then saves the new order', () => {
@@ -146,6 +150,162 @@ describe('Sidebar toolbar and project ordering', () => {
       act(() => vi.advanceTimersByTime(200));
       expect(onMoveProject).not.toHaveBeenCalled();
       expect(container.querySelector('.is-lifted')).toBeNull();
+    });
+
+    it('keeps the lifted group within the list', () => {
+      const { container } = renderSidebar();
+      const [, , c] = layOut(container);
+      press(c, 100);
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: 1100 });
+      expect(c.style.transform).toContain('translateY(0px)');
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: -1000 });
+      expect(c.style.transform).toContain('translateY(-92px)');
+    });
+
+    describe('auto-scroll', () => {
+      // The sidebar shows 140px of 500px of content.
+      function scroller(container: HTMLElement) {
+        const aside = container.querySelector<HTMLElement>('.sidebar')!;
+        let top = 0;
+        Object.defineProperty(aside, 'scrollTop', { get: () => top, set: (v: number) => (top = v), configurable: true });
+        Object.defineProperty(aside, 'scrollHeight', { value: 500, configurable: true });
+        Object.defineProperty(aside, 'clientHeight', { value: 140, configurable: true });
+        aside.getBoundingClientRect = () => ({ top: 0, bottom: 140, height: 140 }) as DOMRect;
+        return () => top;
+      }
+
+      it('a press near the edge neither scrolls nor reorders', () => {
+        const { container, onMoveProject } = renderSidebar();
+        const scrollTop = scroller(container);
+        const [, , c] = layOut(container);
+        press(c, 130);
+        act(() => vi.advanceTimersByTime(300));
+        fireEvent.pointerUp(window, { pointerId: 1, clientY: 130 });
+        act(() => vi.advanceTimersByTime(300));
+        expect(scrollTop()).toBe(0);
+        expect(onMoveProject).not.toHaveBeenCalled();
+      });
+
+      it('scrolls once dragged to the edge, but not past the content', () => {
+        const { container } = renderSidebar();
+        const scrollTop = scroller(container);
+        const [a] = layOut(container);
+        press(a, 10);
+        fireEvent.pointerMove(window, { pointerId: 1, clientY: 139 });
+        act(() => vi.advanceTimersByTime(100));
+        expect(scrollTop()).toBeGreaterThan(0);
+        act(() => vi.advanceTimersByTime(5000));
+        expect(scrollTop()).toBe(360);
+      });
+    });
+
+    it('Escape snaps the group back', () => {
+      const { container, onMoveProject } = renderSidebar();
+      const [, , c] = layOut(container);
+      press(c, 100);
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: 0 });
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(c.style.transform).toContain('translateY(0px)');
+      act(() => vi.advanceTimersByTime(200));
+      expect(onMoveProject).not.toHaveBeenCalled();
+    });
+
+    it('snaps back when the groups change under the drag', () => {
+      const { container, onMoveProject, rerender } = renderSidebar();
+      const [, , c] = layOut(container);
+      press(c, 100);
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: 0 });
+      rerender(
+        <Sidebar
+          sessions={SESSIONS}
+          projectOrder={['b', 'a', 'c']}
+          unitsBySession={UNITS}
+          selectedSession={null}
+          onSelect={() => {}}
+          onMoveProject={onMoveProject}
+        />,
+      );
+      expect(c.classList.contains('is-settling')).toBe(true);
+      fireEvent.pointerUp(window, { pointerId: 1, clientY: 0 });
+      act(() => vi.advanceTimersByTime(200));
+      expect(onMoveProject).not.toHaveBeenCalled();
+    });
+
+    it('saves nothing when unmounted while settling', () => {
+      const { container, onMoveProject, unmount } = renderSidebar();
+      const [, , c] = layOut(container);
+      press(c, 100);
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: 0 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientY: 0 });
+      unmount();
+      act(() => vi.advanceTimersByTime(200));
+      expect(onMoveProject).not.toHaveBeenCalled();
+    });
+
+    it('ignores a second press while the first group settles', () => {
+      const { container, onMoveProject } = renderSidebar();
+      const [a, , c] = layOut(container);
+      press(c, 100);
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: 0 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientY: 0 });
+      press(a, 10);
+      expect(a.classList.contains('is-lifted')).toBe(false);
+      act(() => vi.advanceTimersByTime(200));
+      expect(onMoveProject).toHaveBeenCalledTimes(1);
+    });
+
+    describe('slide animation (FLIP)', () => {
+      const animate = vi.fn();
+      beforeEach(() => {
+        animate.mockClear();
+        HTMLElement.prototype.animate = animate as unknown as HTMLElement['animate'];
+        // Each group sits 46px below the previous one.
+        Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+          configurable: true,
+          get(this: HTMLElement) {
+            return this.parentElement ? [...this.parentElement.children].indexOf(this) * 46 : 0;
+          },
+        });
+      });
+      afterEach(() => {
+        delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+        delete (HTMLElement.prototype as { offsetTop?: number }).offsetTop;
+      });
+
+      /** Sidebar whose order follows its own moves, the way the panel's settings hook does. */
+      function Harness() {
+        const [order, setOrder] = useState(['a', 'b', 'c']);
+        return (
+          <Sidebar
+            sessions={SESSIONS}
+            projectOrder={order}
+            unitsBySession={UNITS}
+            selectedSession={null}
+            onSelect={() => {}}
+            onMoveProject={(m, present) => setOrder(applyMove(order, present, m))}
+          />
+        );
+      }
+
+      it('slides the groups after an arrow move', () => {
+        const { container } = render(<Harness />);
+        fireEvent.click(screen.getByRole('button', { name: 'Move c up' }));
+        expect(names(container)).toEqual(['a', 'c', 'b']);
+        expect(animate).toHaveBeenCalledTimes(2);
+      });
+
+      it('does not slide again after a drag lands', () => {
+        const { container } = render(<Harness />);
+        const [, , c] = layOut(container);
+        press(c, 100);
+        fireEvent.pointerMove(window, { pointerId: 1, clientY: 0 });
+        fireEvent.pointerUp(window, { pointerId: 1, clientY: 0 });
+        act(() => vi.advanceTimersByTime(200));
+        expect(names(container)).toEqual(['c', 'a', 'b']);
+        expect(animate).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Move a up' }));
+        expect(animate).toHaveBeenCalled();
+      });
     });
 
     it('ignores other buttons and other pointers', () => {

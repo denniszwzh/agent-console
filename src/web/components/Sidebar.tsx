@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ReviewUnit } from '../../shared/types.js';
 import type { SessionSummary } from '../api.js';
 import { groupSessions, readCollapsedGroups, writeCollapsedGroups } from '../grouping.js';
@@ -62,14 +62,16 @@ const EASE = 'cubic-bezier(0.2, 0, 0, 1)';
 /** Distance from the sidebar's top or bottom edge where a drag starts scrolling it, and the top speed per frame. */
 const EDGE = 48;
 const MAX_SCROLL = 18;
+/** Pointer travel that turns a press into a drag. */
+const MOVE_SLOP = 4;
 
 const reduceMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Inline style for a group while one is being dragged. */
-function dragStyle(drag: DragView | null, key: string) {
+function dragStyle(drag: DragView | null, key: string, still: boolean) {
   if (!drag) return undefined;
   // The lifted group grows a little; it shrinks back while settling into its slot.
-  if (key === drag.key) return { transform: `translateY(${drag.dy}px) scale(${drag.settling || reduceMotion() ? 1 : LIFT_SCALE})` };
+  if (key === drag.key) return { transform: `translateY(${drag.dy}px) scale(${drag.settling || still ? 1 : LIFT_SCALE})` };
   const j = drag.keys.indexOf(key);
   const shift = j < 0 ? 0 : dragShift(drag.spans, drag.index, drag.target, j);
   return shift === 0 ? undefined : { transform: `translateY(${shift}px)` };
@@ -96,13 +98,21 @@ export function Sidebar({
     const units = unitsBySession[id];
     return units === undefined || units.length > 0;
   };
-  const allGroups = groupSessions(sessions, hasReplies);
-  const shownGroups = groupSessions(shownSessions, hasReplies);
-  const groups = orderGroups(shownGroups, projectOrder);
-  const presentKeys = presentProjectKeys(shownGroups, allGroups);
+  // Memoised: a drag re-renders on every pointer move. `hasReplies` reads only `unitsBySession`.
+  const allGroups = useMemo(() => groupSessions(sessions, hasReplies), [sessions, unitsBySession]);
+  const shownGroups = useMemo(() => groupSessions(shownSessions, hasReplies), [shownSessions, unitsBySession]);
+  const groups = useMemo(() => orderGroups(shownGroups, projectOrder), [shownGroups, projectOrder]);
+  const presentKeys = useMemo(() => presentProjectKeys(shownGroups, allGroups), [shownGroups, allGroups]);
   const hiddenCount = sessions.length - shownSessions.length;
 
+  const asideRef = useRef<HTMLElement>(null);
+  const itemRefs = useRef(new Map<string, HTMLLIElement>());
+  const [drag, setDrag] = useState<DragView | null>(null);
+  /** The live drag: `cancel` snaps it back, `stop` tears it down without saving (unmount). */
+  const dragRef = useRef<{ cancel(): void; stop(): void } | null>(null);
+
   const toggle = (key: string) => {
+    if (dragRef.current) return; // the drag measured the groups; keep their heights until it ends
     setCollapsed((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -113,6 +123,7 @@ export function Sidebar({
   };
 
   const setAll = (next: Set<string>) => {
+    if (dragRef.current) return;
     writeCollapsedGroups(next);
     setCollapsed(next);
   };
@@ -121,15 +132,18 @@ export function Sidebar({
   const moveRef = useRef(move);
   moveRef.current = move;
 
-  const asideRef = useRef<HTMLElement>(null);
-  const itemRefs = useRef(new Map<string, HTMLLIElement>());
-  const [drag, setDrag] = useState<DragView | null>(null);
-  const dragRef = useRef<{ stop(): void } | null>(null);
   const skipFlip = useRef(false);
   const lastTops = useRef(new Map<string, number>());
   const lastOrder = useRef<string | null>(null);
 
   useEffect(() => () => dragRef.current?.stop(), []);
+
+  // The drag measured the groups when it started; if they change under it (a new project, a reorder from another
+  // tab), its geometry no longer holds: snap the group back.
+  const orderKey = groups.map((g) => g.key).join('\n');
+  useEffect(() => {
+    if (drag && !drag.settling && drag.keys.join('\n') !== orderKey) dragRef.current?.cancel();
+  }, [drag, orderKey]);
 
   // FLIP: when the order changes (arrow buttons, another tab), slide each group from where it was. A finished drag
   // is skipped: its groups already sit in their new places on screen.
@@ -156,6 +170,10 @@ export function Sidebar({
     e.preventDefault();
     const aside = asideRef.current;
     const keys = groups.map((g) => g.key);
+    // A FLIP slide still running would skew the measurements and override the drag transform.
+    for (const el of itemRefs.current.values()) {
+      if (typeof el.getAnimations === 'function') for (const a of el.getAnimations()) a.finish();
+    }
     const spans: Span[] = keys.map((k) => {
       const r = itemRefs.current.get(k)?.getBoundingClientRect();
       return { top: r?.top ?? 0, bottom: r?.bottom ?? 0 };
@@ -169,13 +187,18 @@ export function Sidebar({
     }
     const startY = e.clientY;
     const startScroll = aside?.scrollTop ?? 0;
+    // Measured now: the lifted group's transform must not grow the scroll range while it auto-scrolls.
+    const maxScroll = aside ? Math.max(0, aside.scrollHeight - aside.clientHeight) : 0;
+    const minDy = spans[0].top - spans[index].top;
+    const maxDy = spans[spans.length - 1].bottom - spans[index].bottom;
     let lastY = startY;
+    let moved = false;
     let frame = 0;
     let timer = 0;
     let dropped = false;
 
-    // Content coordinates: pointer travel plus how far the list scrolled underneath it.
-    const offset = () => lastY - startY + ((aside?.scrollTop ?? 0) - startScroll);
+    // Content coordinates: pointer travel plus how far the list scrolled underneath it, kept within the list.
+    const offset = () => Math.max(minDy, Math.min(maxDy, lastY - startY + ((aside?.scrollTop ?? 0) - startScroll)));
     const update = () => {
       const dy = offset();
       const target = dragTargetIndex(spans, index, dy);
@@ -184,16 +207,19 @@ export function Sidebar({
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       lastY = ev.clientY;
+      if (Math.abs(lastY - startY) > MOVE_SLOP) moved = true;
       update();
     };
-    // Scroll the sidebar while the pointer rests near its top or bottom edge.
+    // Scroll the sidebar while the pointer rests near its top or bottom edge (only once it moved: a press near the
+    // edge must not scroll and reorder by itself).
     const tick = () => {
-      if (aside) {
+      if (aside && moved) {
         const r = aside.getBoundingClientRect();
         const reach = lastY < r.top + EDGE ? lastY - (r.top + EDGE) : lastY > r.bottom - EDGE ? lastY - (r.bottom - EDGE) : 0;
         if (reach !== 0) {
           const before = aside.scrollTop;
-          aside.scrollTop += Math.max(-MAX_SCROLL, Math.min(MAX_SCROLL, reach / 3));
+          const step = Math.max(-MAX_SCROLL, Math.min(MAX_SCROLL, reach / 3));
+          aside.scrollTop = Math.max(0, Math.min(maxScroll, before + step));
           if (aside.scrollTop !== before) update();
         }
       }
@@ -203,13 +229,16 @@ export function Sidebar({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', onBlur);
+      grip.removeEventListener('lostpointercapture', onBlur);
       cancelAnimationFrame(frame);
     };
     const drop = (cancelled: boolean) => {
       if (dropped) return;
       dropped = true;
       detach();
-      const target = cancelled ? index : dragTargetIndex(spans, index, offset());
+      const target = cancelled || !moved ? index : dragTargetIndex(spans, index, offset());
       setDrag((d) => d && { ...d, dy: settleOffset(spans, index, target), target, settling: true });
       const commit = () => {
         dragRef.current = null;
@@ -228,12 +257,21 @@ export function Sidebar({
     const onCancel = (ev: PointerEvent) => {
       if (ev.pointerId === pointerId) drop(true);
     };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') drop(true);
+    };
+    // Window lost focus or the pointer capture went away (e.g. released outside the window): no pointerup will come.
+    const onBlur = () => drop(true);
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('blur', onBlur);
+    grip.addEventListener('lostpointercapture', onBlur);
     frame = requestAnimationFrame(tick);
     dragRef.current = {
+      cancel: () => drop(true),
       stop() {
         detach();
         window.clearTimeout(timer);
@@ -242,6 +280,8 @@ export function Sidebar({
     };
     setDrag({ key, index, keys, spans, dy: 0, target: index, settling: false });
   };
+
+  const still = drag !== null && reduceMotion();
 
   return (
     <aside ref={asideRef} className={`sidebar${drawer ? ' sidebar-drawer' : ''}${drag ? ' is-dragging' : ''}`}>
@@ -287,7 +327,7 @@ export function Sidebar({
                 else itemRefs.current.delete(g.key);
               }}
               className={`project-group${lifted ? ` is-lifted${drag.settling ? ' is-settling' : ''}` : ''}`}
-              style={dragStyle(drag, g.key)}
+              style={dragStyle(drag, g.key, still)}
             >
               <div className="project-row">
                 {onMoveProject && (
