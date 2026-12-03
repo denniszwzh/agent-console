@@ -14,13 +14,6 @@ import type { UnitStore } from '../store.js';
 import { realOr } from '../turn-files.js';
 import { ConflictError, DuplicateFileError, NotFoundError, ValidationError, type ThreadEngine } from '../threads.js';
 
-/**
- * Answer for 'no-root': neither the session's folder nor its project root can serve as a root (the home
- * folder or above, a drive root, a network or relative path, or inside a blocked place). Worded for all
- * of these, and it names nothing about the requested path, which is never examined.
- */
-const NO_ROOT_MESSAGE = "Files can't be opened for this session's folder";
-
 function isAnchor(a: unknown): a is Anchor {
   if (!a || typeof a !== 'object') return false;
   const x = a as Record<string, unknown>;
@@ -107,10 +100,8 @@ export function registerUnitRoutes(
       if (!unit) throw new NotFoundError('unit not found');
       if (unit.status !== 'open') throw new ConflictError(`unit is ${unit.status}`);
       const requested = filePath.trim();
-      const result = resolveReadableFile(unit.cwd, unit.cwd, requested);
+      const result = resolveReadableFile(unit.cwd, requested);
       if (!result.ok) {
-        if (result.reason === 'no-root') return reply.code(403).send({ error: NO_ROOT_MESSAGE });
-        if (result.reason === 'outside') return reply.code(403).send({ error: "This file is outside the session's folder" });
         if (result.reason === 'sensitive') return reply.code(403).send({ error: 'This file may hold secrets and is not shown' });
         if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });
         return reply.code(400).send({ error: 'file not found' });
@@ -142,7 +133,7 @@ export function registerUnitRoutes(
       .send(fs.createReadStream(image.file));
   });
 
-  // Residual risks accepted for this route: a hard link inside a root is not detected, and the file is
+  // Residual risks accepted for this route: a hard link to a sensitive file is not detected, and the file is
   // reopened by path between the check and the read (TOCTOU). Both need local write access.
   app.get('/api/units/:id/file', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -155,11 +146,10 @@ export function registerUnitRoutes(
     const parsed = parseFileHref(href);
     if (!parsed) return reply.code(400).send({ error: 'Not a file path' });
     // Only the agent's own text gets the work tree fallback; a Markdown file's links follow CommonMark.
-    const resolve = scope.agentText ? resolveLinkedFile : resolveReadableFile;
-    const result = resolve(unit.cwd, scope.baseDir, parsed.path);
+    const result = scope.agentText
+      ? resolveLinkedFile(unit.cwd, scope.baseDir, parsed.path)
+      : resolveReadableFile(scope.baseDir, parsed.path);
     if (!result.ok) {
-      if (result.reason === 'no-root') return reply.code(403).send({ error: NO_ROOT_MESSAGE });
-      if (result.reason === 'outside') return reply.code(403).send({ error: "This file is outside the session's folder" });
       if (result.reason === 'sensitive') return reply.code(403).send({ error: 'This file may hold secrets and is not shown' });
       if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });
       return reply.code(404).send({ error: 'File not found or not readable' });

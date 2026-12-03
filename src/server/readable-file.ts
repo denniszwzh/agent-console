@@ -3,16 +3,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { IMAGE_EXTENSIONS } from '../shared/images.js';
 import { dataDir, pathKey } from './paths.js';
-import { projectOf, workTreeOf } from './project.js';
+import { workTreeOf } from './project.js';
 import { agentHomeDirs, isInside, isSensitiveName, realOr, tooBroad } from './turn-files.js';
 
-/** 'no-root': no root survived the root checks; decided before the requested path is examined. */
-export type ReadableDenied = 'invalid' | 'no-root' | 'outside' | 'sensitive' | 'unavailable';
+export type ReadableDenied = 'invalid' | 'sensitive' | 'unavailable';
 export type ReadableResult = { ok: true; file: string } | { ok: false; reason: ReadableDenied };
 
 export interface ReadableOptions {
-  /** The home folder, never accepted as a root (default os.homedir()). */
+  /** The home folder (default os.homedir()): its dot entries and app data folders are blocked. */
   home?: string;
+  /**
+   * The temp folder (default os.tmpdir()): exempt from the app data rules, though it may sit under AppData.
+   * Ignored when it is the home folder, above it, a drive root, or less than three levels inside home.
+   */
+  tempDir?: string;
+  /**
+   * App data folders blocked wherever they are, for profiles moved out of the home folder (default:
+   * the APPDATA, LOCALAPPDATA and XDG_CONFIG_HOME environment variables that are set).
+   */
+  appDataDirs?: string[];
   /** Folders blocked whole (default: Agent Console's data folder). */
   excludedDirs?: string[];
   /**
@@ -20,9 +29,10 @@ export interface ReadableOptions {
    * and of `plugins` only the PLUGINS_PUBLIC_ENTRIES (`cache`, `marketplaces`); everything else is blocked.
    */
   agentDirs?: string[];
-  /** The project root; undefined derives it from cwd, null means there is none. */
-  projectRoot?: string | null;
-  /** The git work tree root holding cwd; undefined derives it from cwd, null means there is none. */
+  /**
+   * For resolveLinkedFile: the git work tree root holding cwd; undefined derives it from cwd, null
+   * means there is none.
+   */
   workTree?: string | null;
 }
 
@@ -97,6 +107,12 @@ const HOME_PUBLIC_ENTRIES = new Set(AGENT_HOME_PUBLIC_ENTRIES.map((e) => e.toLow
 export const PLUGINS_PUBLIC_ENTRIES: readonly string[] = ['cache', 'marketplaces'];
 const PLUGINS_PUBLIC = new Set(PLUGINS_PUBLIC_ENTRIES);
 
+/**
+ * Home folder entries blocked besides every dot entry (`.config`, `.docker`, `.kube`, `.git-credentials`
+ * ...): per-user app data on Windows and macOS. Tools keep settings and credentials in these places.
+ */
+const HOME_APP_DATA = new Set(['appdata', 'library']);
+
 /** `.claude.json` and its backups (`.claude.json.backup.<ts>`), wherever they are. */
 const CLAUDE_JSON_NAME = /^\.claude\.json/i;
 
@@ -127,83 +143,86 @@ function blockedSegments(names: string[]): boolean {
 interface Guard {
   excluded: string[];
   agentDirs: string[];
+  homes: string[];
+  temps: string[];
+  appData: string[];
 }
 
 /**
- * Inside an excluded folder, or inside a global agent home outside its public entries (for
- * `plugins`, outside its PLUGINS_PUBLIC_ENTRIES). The agent home and its `plugins` folder are not
- * blocked themselves, so they can serve as roots for their public entries.
+ * Inside an excluded folder; inside a global agent home outside its public entries (for `plugins`,
+ * outside its PLUGINS_PUBLIC_ENTRIES); or, elsewhere in the home folder, inside a dot entry or an app
+ * data folder (the temp folder excepted).
  */
 function inBlockedPlace(p: string, g: Guard): boolean {
   if (g.excluded.some((d) => isInside(p, d))) return true;
-  return g.agentDirs.some((d) => {
-    if (!isInside(p, d)) return false;
-    const [first, second] = segments(path.relative(d, p)).map(nameKey);
+  const agentDir = g.agentDirs.find((d) => isInside(p, d));
+  if (agentDir !== undefined) {
+    const [first, second] = segments(path.relative(agentDir, p)).map(nameKey);
     if (first === undefined) return false;
     if (!HOME_PUBLIC_ENTRIES.has(first)) return true;
     return first === 'plugins' && second !== undefined && !PLUGINS_PUBLIC.has(second);
+  }
+  if (g.temps.some((t) => isInside(p, t))) return false;
+  if (g.appData.some((d) => isInside(p, d))) return true;
+  return g.homes.some((h) => {
+    if (!isInside(p, h)) return false;
+    const first = segments(path.relative(h, p)).map(nameKey)[0];
+    return first !== undefined && (first.startsWith('.') || HOME_APP_DATA.has(first));
   });
 }
 
 function isSensitive(abs: string, g: Guard): boolean {
-  // Folder rules apply to the whole path, the root's part included, so a root inside `.git` or
-  // `.claude/projects` protects nothing; `<repo>/.claude/worktrees/x` passes as `worktrees` is not private.
+  // Folder rules apply to the whole path; `<repo>/.claude/worktrees/x` passes as `worktrees` is not private.
   if (blockedSegments(segments(abs))) return true;
   const name = nameKey(path.basename(abs));
   if (isSensitiveName(name) || CLAUDE_JSON_NAME.test(name)) return true;
   return inBlockedPlace(abs, g);
 }
 
-function uniqueByKey(paths: string[]): string[] {
-  const seen = new Map<string, string>();
-  for (const p of paths) if (!seen.has(pathKey(p))) seen.set(pathKey(p), p);
-  return [...seen.values()];
-}
-
 const deny = (reason: ReadableDenied): ReadableResult => ({ ok: false, reason });
 
+function defaultAppDataDirs(): string[] {
+  return [process.env.APPDATA, process.env.LOCALAPPDATA, process.env.XDG_CONFIG_HOME].filter(
+    (d): d is string => !!d && path.isAbsolute(d),
+  );
+}
+
 /**
- * Decides whether the panel may read `requested`, and returns its real path when it may.
- * Roots are cwd, the project root and the work tree root (each as given and resolved), minus the home folder, drive
- * roots, network paths and anything inside a blocked place; when none is left the answer is
- * 'no-root', whatever was requested. A path is first checked as text ('invalid', 'outside',
- * 'sensitive'); then its real path is checked again, and any failure from that point on is
- * 'unavailable' so the answer never tells whether a blocked path exists.
+ * Whether a temp folder is narrow enough to be exempt: a TEMP pointed at the home folder, above it, at a
+ * drive root, or at `~/AppData` or `~/AppData/Local` would otherwise switch the home folder rule off.
  */
-export function resolveReadableFile(cwd: string, baseDir: string, requested: string, opts: ReadableOptions = {}): ReadableResult {
+function narrowTemp(t: string, homes: string[]): boolean {
+  return homes.every(
+    (h) => !tooBroad(t, h) && !isInside(h, t) && (!isInside(t, h) || segments(path.relative(h, t)).length >= 3),
+  );
+}
+
+/**
+ * Decides whether the panel may read `requested` (resolved against baseDir when relative), and returns
+ * its real path when it may. Any folder may be read except the sensitive places: blocked folders and
+ * names, the private parts of agent folders, Agent Console's data, and the home folder's dot entries and
+ * app data. The path is first checked as text ('invalid', 'sensitive'); then its real path is checked
+ * again, and any failure from that point on is 'unavailable', so the answer never tells whether a
+ * blocked path exists.
+ */
+export function resolveReadableFile(baseDir: string, requested: string, opts: ReadableOptions = {}): ReadableResult {
   try {
     if (typeof requested !== 'string' || malformed(requested)) return deny('invalid');
+    // A relative path needs a local, absolute folder to resolve against.
+    if (!path.isAbsolute(requested) && (!path.isAbsolute(baseDir) || /^[\\/]{2}/.test(baseDir))) return deny('invalid');
 
-    // Defaults are computed per call: dataDir() and the agent folders follow environment variables.
-    const home = opts.home ?? os.homedir();
-    const homes = [home, realOr(home)];
-    const expand = (dirs: string[]) => dirs.flatMap((d) => [path.resolve(d), realOr(d)]);
+    // Defaults are computed per call: dataDir(), the agent folders and the home folder follow environment variables.
+    const expand = (dirs: string[]) => dirs.filter((d) => !!d).flatMap((d) => [path.resolve(d), realOr(d)]);
+    const homes = expand([opts.home ?? os.homedir()]);
     const g: Guard = {
       excluded: expand(opts.excludedDirs ?? [dataDir()]),
       agentDirs: expand(opts.agentDirs ?? agentHomeDirs()),
+      homes,
+      temps: expand([opts.tempDir ?? os.tmpdir()]).filter((t) => narrowTemp(t, homes)),
+      appData: expand(opts.appDataDirs ?? defaultAppDataDirs()),
     };
 
-    // A network or relative folder is never a root; it is dropped before touching the disk.
-    const usable = (r: string | null | undefined): r is string =>
-      typeof r === 'string' && !!r && !r.includes('\0') && path.isAbsolute(r) && !/^[\\/]{2}/.test(r);
-    // projectOf reads the disk, so it only runs for a cwd that passed the checks above.
-    const projectRoot =
-      opts.projectRoot === undefined ? (usable(cwd) ? (projectOf(cwd)?.root ?? null) : null) : opts.projectRoot;
-    // A linked worktree may sit outside its main repository; its own checkout is in scope too.
-    const workTree = opts.workTree === undefined ? (usable(cwd) ? (workTreeOf(cwd) ?? null) : null) : opts.workTree;
-    // The home folder, any folder above it, and drive roots are too broad to serve as roots.
-    const unsafeRoot = (r: string) =>
-      homes.some((h) => tooBroad(r, h) || isInside(h, r)) || inBlockedPlace(r, g);
-    const roots: { literal: string; real: string }[] = [];
-    for (const r of uniqueByKey([cwd, projectRoot, workTree].filter(usable).flatMap((r) => [path.resolve(r), realOr(r)]))) {
-      const real = realOr(r);
-      if (!/^[\\/]{2}/.test(real) && !unsafeRoot(r) && !unsafeRoot(real)) roots.push({ literal: r, real });
-    }
-    if (roots.length === 0) return deny('no-root');
-
     const abs = path.resolve(baseDir, requested);
-    const containing = roots.map((r) => r.literal).filter((r) => isInside(abs, r));
-    if (containing.length === 0) return deny('outside');
     if (isSensitive(abs, g)) return deny('sensitive');
 
     // From here on every failure reads the same, whether or not the path exists.
@@ -213,9 +232,7 @@ export function resolveReadableFile(cwd: string, baseDir: string, requested: str
     } catch {
       return deny('unavailable');
     }
-    if (malformed(real)) return deny('unavailable');
-    const realContaining = uniqueByKey(roots.map((r) => r.real)).filter((r) => isInside(real, r));
-    if (realContaining.length === 0 || isSensitive(real, g)) return deny('unavailable');
+    if (malformed(real) || isSensitive(real, g)) return deny('unavailable');
     if (!fs.statSync(real).isFile()) return deny('unavailable');
     return { ok: true, file: real };
   } catch {
@@ -228,14 +245,17 @@ export function resolveReadableFile(cwd: string, baseDir: string, requested: str
  * work tree root, but cwd is wherever the session's shell was when the turn ended (after a `cd`).
  * So a relative path that cannot be read under baseDir is tried once more from the work tree root.
  * The first answer stands unless that second try finds the file; both tries pass the same guard.
+ * A work tree at the home folder (a dotfiles repository) or above it is never used.
  */
 export function resolveLinkedFile(cwd: string, baseDir: string, requested: string, opts: ReadableOptions = {}): ReadableResult {
-  const first = resolveReadableFile(cwd, baseDir, requested, opts);
+  const first = resolveReadableFile(baseDir, requested, opts);
   if (first.ok || first.reason !== 'unavailable' || typeof requested !== 'string' || path.isAbsolute(requested)) return first;
   // workTreeOf skips relative and network folders and never throws.
   const workTree = opts.workTree === undefined ? workTreeOf(cwd) : opts.workTree;
   if (!workTree || pathKey(path.resolve(workTree)) === pathKey(path.resolve(baseDir))) return first;
-  const second = resolveReadableFile(cwd, workTree, requested, { ...opts, workTree });
+  const home = opts.home ?? os.homedir();
+  if ([home, realOr(home)].some((h) => tooBroad(workTree, h) || isInside(h, workTree))) return first;
+  const second = resolveReadableFile(workTree, requested, opts);
   return second.ok ? second : first;
 }
 
