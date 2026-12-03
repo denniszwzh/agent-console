@@ -1,14 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { Anchor } from '../../shared/types.js';
+import type { Anchor, FilePreview } from '../../shared/types.js';
 import type { CodexQueueRunner } from '../../agents/codex.js';
 import type { EventBus } from '../events.js';
 import { resolveUnitImage } from '../images.js';
+import { fileLinkScope } from '../link-scope.js';
 import { pathKey } from '../paths.js';
+import { readFilePreview, resolveReadableFile } from '../readable-file.js';
+import { parseFileHref } from '../../shared/file-links.js';
 import { takeSnapshot } from '../snapshot.js';
 import type { UnitStore } from '../store.js';
-import { ConflictError, NotFoundError, ValidationError, type ThreadEngine } from '../threads.js';
+import { realOr } from '../turn-files.js';
+import { ConflictError, DuplicateFileError, NotFoundError, ValidationError, type ThreadEngine } from '../threads.js';
+
+/** Answer for 'no-root': the session's own folder is too broad (or blocked) to serve as a root. */
+const NO_ROOT_MESSAGE = "Files can't be opened for a session started in the home folder or a drive root";
 
 function isAnchor(a: unknown): a is Anchor {
   if (!a || typeof a !== 'object') return false;
@@ -23,15 +30,6 @@ function isAnchor(a: unknown): a is Anchor {
   );
 }
 
-function isFile(p: string): boolean {
-  try {
-    return fs.statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-
 export function registerUnitRoutes(
   app: FastifyInstance,
   deps: { engine: ThreadEngine; store: UnitStore; bus: EventBus; codexQueue: CodexQueueRunner },
@@ -42,6 +40,7 @@ export function registerUnitRoutes(
     try {
       return await fn();
     } catch (e) {
+      if (e instanceof DuplicateFileError) return reply.code(409).send({ error: e.message, fileId: e.fileId });
       if (e instanceof ConflictError) return reply.code(409).send({ error: e.message });
       if (e instanceof NotFoundError) return reply.code(404).send({ error: e.message });
       if (e instanceof ValidationError) return reply.code(400).send({ error: e.message });
@@ -103,15 +102,19 @@ export function registerUnitRoutes(
       const unit = store.get(id);
       if (!unit) throw new NotFoundError('unit not found');
       if (unit.status !== 'open') throw new ConflictError(`unit is ${unit.status}`);
-      const absolute = path.resolve(unit.cwd, filePath.trim());
-      // Never touch network shares or device paths (e.g. \\host\share, \\?\...).
-      if (absolute.startsWith('\\\\') || absolute.startsWith('//')) throw new ValidationError('network paths are not allowed');
-      if (!isFile(absolute)) throw new ValidationError('file not found');
-      const key = pathKey(absolute);
-      if (unit.files.some((f) => f.path && pathKey(path.resolve(unit.cwd, f.path)) === key)) {
-        throw new ConflictError('file is already part of this review');
+      const requested = filePath.trim();
+      const result = resolveReadableFile(unit.cwd, unit.cwd, requested);
+      if (!result.ok) {
+        if (result.reason === 'no-root') return reply.code(403).send({ error: NO_ROOT_MESSAGE });
+        if (result.reason === 'outside') return reply.code(403).send({ error: "This file is outside the session's folder" });
+        if (result.reason === 'sensitive') return reply.code(403).send({ error: 'This file may hold secrets and is not shown' });
+        if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });
+        return reply.code(400).send({ error: 'file not found' });
       }
-      const source = takeSnapshot(filePath.trim(), unit.cwd);
+      const key = pathKey(result.file);
+      const existing = unit.files.find((f) => f.path && pathKey(realOr(path.resolve(unit.cwd, f.path))) === key);
+      if (existing) throw new DuplicateFileError(existing.id);
+      const source = takeSnapshot(requested, unit.cwd, result.file);
       unit.files.push(source);
       store.save(unit);
       bus.emit({ type: 'unit.updated', unitId: id, sessionId: unit.sessionId });
@@ -133,6 +136,42 @@ export function registerUnitRoutes(
       .header('Content-Security-Policy', 'sandbox')
       .header('Cache-Control', 'no-store')
       .send(fs.createReadStream(image.file));
+  });
+
+  // Residual risks accepted for this route: a hard link inside a root is not detected, and the file is
+  // reopened by path between the check and the read (TOCTOU). Both need local write access.
+  app.get('/api/units/:id/file', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const { id } = req.params as { id: string };
+    const { source, href } = req.query as { source?: unknown; href?: unknown };
+    const unit = store.get(id);
+    const scope = unit && typeof source === 'string' ? fileLinkScope(unit, source) : null;
+    if (!unit || !scope || typeof href !== 'string') return reply.code(404).send({ error: 'Not found' });
+    if (!scope.hrefs.includes(href)) return reply.code(403).send({ error: 'Not a file link in this source' });
+    const parsed = parseFileHref(href);
+    if (!parsed) return reply.code(400).send({ error: 'Not a file path' });
+    const result = resolveReadableFile(unit.cwd, scope.baseDir, parsed.path);
+    if (!result.ok) {
+      if (result.reason === 'no-root') return reply.code(403).send({ error: NO_ROOT_MESSAGE });
+      if (result.reason === 'outside') return reply.code(403).send({ error: "This file is outside the session's folder" });
+      if (result.reason === 'sensitive') return reply.code(403).send({ error: 'This file may hold secrets and is not shown' });
+      if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });
+      return reply.code(404).send({ error: 'File not found or not readable' });
+    }
+    const data = await readFilePreview(result.file);
+    if (!data) return reply.code(404).send({ error: 'File not found or not readable' });
+    const ext = path.extname(result.file).slice(1).toLowerCase();
+    const preview: FilePreview = {
+      path: parsed.path,
+      absolutePath: result.file,
+      key: pathKey(result.file),
+      ...(ext ? { language: ext } : {}),
+      content: data.content,
+      lineCount: data.lineCount,
+      ...(data.truncated ? { truncated: true } : {}),
+      ...(data.binary ? { binary: true } : {}),
+    };
+    return preview;
   });
 
   app.post('/api/units/:id/integrate', async (req, reply) =>

@@ -246,6 +246,21 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
   cookie leaked, run `agent-console logout-all`.
 - HTTPS protects the password in transit, but expose the port only to networks you trust (a home or office LAN, or a
   VPN). Do not forward it to the internet.
+- File previews and **+ Add file** (see "File links") are limited, locally and remotely alike, to a narrow set of
+  files: a file must lie inside the session's folder or its project root and must not be sensitive. A preview also
+  needs the clicked reply, message or file to actually link to it; **+ Add file** takes any path and needs no link.
+  The home folder, drive roots and folders above home never count as a session folder or project root; a session
+  started in one of them can open no files at all, and the panel says so. A folder inside a blocked folder (such as
+  `repo/.git`) never counts as a root either, though such a session can still open files under its project root
+  (`repo`), subject to the same rules. Wholly blocked
+  folders: `.git`, `.ssh`, `.aws`, `.gnupg` and Agent Console's own data folder. Blocked file names: `.env*`, keys (`*.pem`, `*.key`), `credential*`, `auth.json`,
+  `token.json` / `tokens.json`, `secret.json` / `secrets.json`, `id_rsa*`, `.npmrc`, `.netrc`, `.pypirc` and
+  `.claude.json*`. In a repository's `.claude` or `.codex` folder, transcripts, snapshots, settings and similar state
+  are blocked while `rules`, `skills`, `agents`, `commands` and the like stay readable. In the global `~/.claude` and
+  `~/.codex` (or `CLAUDE_CONFIG_DIR` / `CODEX_HOME`) only `rules`, `skills`, `agents`, `commands`, `hooks`,
+  `output-styles`, `prompts`, `worktrees`, `CLAUDE.md`, `AGENTS.md` and, of `plugins`, only `plugins/cache` and
+  `plugins/marketplaces` are readable (the rest of `plugins`, such as plugin data, is blocked). **+ Add file** applies
+  the same rules; older versions accepted any path.
 
 ## Hook time budget
 
@@ -322,6 +337,25 @@ The width is a maximum, not a share of the screen: on a screen narrower than the
 the screen. The wide layout and the portrait / narrow layout remember separate widths (the latter starts at full width),
 so tuning one never squeezes the other. The width is kept per browser and shared by all sessions; the local and the
 remote address keep their own. File tabs always use the full width.
+
+### File links
+
+Clicking a file link in a reply or a message opens a read-only preview tab beside the conversation's other tabs. The
+target line (or range) is highlighted and scrolled to the centre. Recognised forms: `path`, `path:42`, `path:42-50`,
+`path:42:7`, `path#L42`, `path#L42-L50`, absolute paths (Windows `C:\...` or `C:/...`, and POSIX) and `file://` URLs
+on the local host. Relative paths are resolved against the session folder; links inside a Markdown file tab are
+resolved against that file's folder. A `.md` link without a line shows the rendered document; with a line it shows
+the source. Ordinary web links still open in a new browser tab.
+
+- The preview shows the file as it is on disk now, not as it was when the reply was written. Only the first 1 MB of a
+  larger file is shown, files over 5000 lines are shown without syntax colouring, and binary files are not shown.
+- Links to the same file written in different ways reuse one tab. Links inside a preview are not clickable.
+- **Add to review** adds the previewed file to the latest turn's review and switches to its tab. It appears only while
+  the latest turn is open. If the file is already in the review, clicking it just switches to that tab; afterwards
+  the button reads **Open in review**.
+- A refused file shows the reason. A file that is missing or cannot be read shows "File not found or not readable".
+
+Which files can be opened is described under "Security notes" below.
 
 ## Files changed outside the edit tools
 
@@ -405,6 +439,8 @@ instruction with a copy button; paste it into Codex if the next turn did not pic
   `[A-Za-z0-9_-]` key (it could not be disabled).
 - Managed (policy) Claude settings outrank the fork's own settings; a managed `disableAllHooks` would turn the guard off.
 - Images are served from the live file (binary files are not snapshotted).
+- CommonMark treats `\` in a link target as an escape, so a Windows path such as `C:\repo\_build\x` can lose a
+  backslash and fail to open. Write the path with `/`, or wrap the target in `<...>`.
 - No CLI version check at startup.
 
 ## License

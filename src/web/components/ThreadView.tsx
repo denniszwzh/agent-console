@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { Thread } from '../../shared/types.js';
+import { OpenFileLinkContext } from '../file-link-context.js';
 import { THREAD_STATUS_LABELS, firstLine } from '../labels.js';
 import { fire, useReveal, useUnit } from '../unit-context.js';
 import { BlockView } from './BlockView.js';
@@ -17,7 +18,8 @@ export function StatusPill({ status }: { status: Thread['status'] }) {
 }
 
 export function ThreadView({ thread, blockText }: Props) {
-  const { readOnly, actions, imageUrl } = useUnit();
+  const { unit, readOnly, actions, imageUrl } = useUnit();
+  const openFileLink = useContext(OpenFileLinkContext);
   // History (earlier turns, submitted conclusions) starts folded; the turn under review starts open.
   const [open, setOpen] = useState(!readOnly && thread.status !== 'resolved' && thread.status !== 'expired');
   const [composing, setComposing] = useState(false);
@@ -55,7 +57,15 @@ export function ThreadView({ thread, blockText }: Props) {
                 {m.blocks?.length ? (
                   m.blocks.map((b) => <BlockView key={b.id} block={b} sourceId={`msg:${m.id}`} parentThreadId={thread.id} />)
                 ) : (
-                  <Markdown content={m.content} imageUrl={(p) => imageUrl(`msg:${m.id}`, p)} />
+                  <Markdown
+                    content={m.content}
+                    imageUrl={(p) => imageUrl(`msg:${m.id}`, p)}
+                    onFileLink={
+                      openFileLink
+                        ? (href, ref) => openFileLink({ unitId: unit.id, sourceId: `msg:${m.id}`, href, ref })
+                        : undefined
+                    }
+                  />
                 )}
               </div>
             ),

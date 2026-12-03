@@ -781,9 +781,27 @@ textarea {
 .markdown strong {
   font-weight: 700;
 }
-.markdown a {
+.markdown a,
+.markdown .file-link {
   color: var(--accent-strong);
   text-underline-offset: 2px;
+}
+/* A file link is a button (so middle or Ctrl+click cannot open a new tab) styled like a link. */
+.markdown .file-link {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.markdown .file-link-disabled {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: default;
 }
 .markdown hr {
   border: 0;
@@ -892,6 +910,35 @@ textarea {
   color: var(--muted);
   opacity: 0.7;
   user-select: none;
+}
+.code-block .line.hl {
+  background: var(--highlight-bg, rgba(255, 213, 0, 0.18));
+  box-shadow: inset 3px 0 0 var(--highlight-bar, #e0a800);
+}
+/* Stays in view while .file-pane (the scroll container) scrolls to the target line. */
+.file-preview-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.75rem;
+  padding: 0.4rem 0;
+  background: var(--bg);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.file-preview-path {
+  font-family: var(--font-mono);
+  color: var(--text);
+  word-break: break-all;
+}
+.file-preview-note {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 .source-code .code-block {
   margin-bottom: 0.75rem;

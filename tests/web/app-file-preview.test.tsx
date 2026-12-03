@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { splitBlocks } from '../../src/shared/blocks.js';
+import type { FilePreview, ReviewUnit, SessionSummary, Source } from '../../src/shared/types.js';
+import { makeUnit } from './fixtures.js';
+
+const { ApiError } = await import('../../src/web/api.js');
+
+const sessions: SessionSummary[] = [{ sessionId: 's1', agent: 'claude', cwd: 'C:/work', lastActivity: '2026-11-16T05:00:00.000Z', title: 'one' }];
+const content = 'See [a](src/a.ts:2)';
+const file: Source = { id: 'file-9', kind: 'file', path: 'src/a.ts', content: 'one\ntwo', blocks: [] };
+let unit: ReviewUnit;
+let addFile: (unitId: string, path: string) => Promise<Source>;
+
+vi.mock('../../src/web/api.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/web/api.js')>()),
+  api: {
+    sessions: async () => sessions,
+    activity: async () => [],
+    units: async () => [unit],
+    filePreview: async (): Promise<FilePreview> => ({ path: 'src/a.ts', absolutePath: 'C:/work/src/a.ts', key: 'c:/work/src/a.ts', content: 'one\ntwo', lineCount: 2 }),
+    addFile: (unitId: string, path: string) => addFile(unitId, path),
+  },
+  subscribeEvents: () => () => {},
+}));
+
+const { App } = await import('../../src/web/App.js');
+
+beforeAll(() => {
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+});
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  Element.prototype.scrollIntoView = vi.fn();
+  unit = makeUnit({ id: 'u1', sessionId: 's1', reply: { id: 'reply-1', kind: 'reply', content, blocks: splitBlocks(content, 'markdown') }, files: [file] });
+});
+afterEach(() => {
+  cleanup();
+  delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
+});
+
+describe('App "Add to review"', () => {
+  it('a file already in the review opens its tab without an error', async () => {
+    addFile = vi.fn(async () => {
+      throw new ApiError('file is already part of this review', 409, undefined, { error: 'file is already part of this review', fileId: 'file-9' });
+    });
+    render(<App />);
+    await waitFor(() => expect(document.querySelector('.stream button.file-link')).not.toBeNull());
+    await act(async () => {
+      fireEvent.click(document.querySelector('.stream button.file-link')!);
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Add to review' }));
+    });
+    expect(addFile).toHaveBeenCalledWith('u1', 'C:/work/src/a.ts');
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'a.ts' }).getAttribute('aria-selected')).toBe('true'));
+    expect(screen.queryByText(/already part of this review/)).toBeNull();
+  });
+
+  it('other failures are reported', async () => {
+    addFile = vi.fn(async () => {
+      throw new ApiError("This file is outside the session's folder", 403, undefined, { error: "This file is outside the session's folder" });
+    });
+    render(<App />);
+    await waitFor(() => expect(document.querySelector('.stream button.file-link')).not.toBeNull());
+    await act(async () => {
+      fireEvent.click(document.querySelector('.stream button.file-link')!);
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Add to review' }));
+    });
+    expect(await screen.findByText(/outside the session's folder/)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Add to review' })).toBeTruthy();
+  });
+});

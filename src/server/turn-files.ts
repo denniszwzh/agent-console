@@ -73,13 +73,17 @@ export function isSensitiveName(file: string): boolean {
   return SENSITIVE_NAME.test(path.basename(file));
 }
 
-/** Folders whose files are never scanned: the agents' own state and Agent Console's data. */
-export function defaultExcludedDirs(): string[] {
+/** The agents' global state folders: Claude Code's config folder and Codex's home. */
+export function agentHomeDirs(): string[] {
   return [
     process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'),
     process.env.CODEX_HOME || path.join(os.homedir(), '.codex'),
-    dataDir(),
   ];
+}
+
+/** Folders whose files are never scanned: the agents' own state and Agent Console's data. */
+export function defaultExcludedDirs(): string[] {
+  return [...agentHomeDirs(), dataDir()];
 }
 
 export interface ScanOptions {
@@ -88,7 +92,7 @@ export interface ScanOptions {
   excludeDirs?: string[];
 }
 
-function realOr(p: string): string {
+export function realOr(p: string): string {
   try {
     return fs.realpathSync.native(p);
   } catch {
@@ -96,14 +100,14 @@ function realOr(p: string): string {
   }
 }
 
-function isInside(child: string, parent: string): boolean {
+export function isInside(child: string, parent: string): boolean {
   const rel = path.relative(pathKey(parent), pathKey(child));
   return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 /** A folder too broad to walk: the home folder or a filesystem root (results would be noise). */
-function tooBroad(dir: string): boolean {
-  return pathKey(dir) === pathKey(os.homedir()) || pathKey(dir) === pathKey(path.parse(dir).root);
+export function tooBroad(dir: string, home = os.homedir()): boolean {
+  return pathKey(dir) === pathKey(home) || pathKey(dir) === pathKey(path.parse(dir).root);
 }
 
 function hasGitDir(dir: string): boolean {

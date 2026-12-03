@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { splitBlocks } from '../../src/shared/blocks.js';
+import { OpenFileLinkContext } from '../../src/web/file-link-context.js';
 import { TurnView } from '../../src/web/components/TurnView.js';
 import { fakeActions, makeUnit } from './fixtures.js';
 
@@ -70,5 +71,23 @@ describe('BlockView selection questions', () => {
     const lists = [...container.querySelectorAll('ol')];
     expect(lists.map((ol) => ol.getAttribute('start') ?? '1')).toEqual(['1', '2', '3']);
     expect(lists.map((ol) => ol.textContent?.trim())).toEqual(['one', 'two', 'three']);
+  });
+
+  it('BlockView passes unit id and source id', () => {
+    const content = 'See [a](src/a.ts:42)';
+    const unit = makeUnit({ reply: { id: 'reply-1', kind: 'reply', content, blocks: splitBlocks(content, 'markdown') } });
+    const open = vi.fn();
+    const { container } = render(
+      <OpenFileLinkContext.Provider value={open}>
+        <TurnView unit={unit} actions={fakeActions()} latest turnNumber={1} onOpenFile={() => {}} />
+      </OpenFileLinkContext.Provider>,
+    );
+    fireEvent.click(container.querySelector('button.file-link')!);
+    expect(open).toHaveBeenCalledWith({
+      unitId: unit.id,
+      sourceId: 'reply-1',
+      href: 'src/a.ts:42',
+      ref: { path: 'src/a.ts', line: 42 },
+    });
   });
 });

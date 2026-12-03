@@ -154,3 +154,18 @@ export type ServerEvent =
   | { type: 'activity.updated'; sessionId: string }
   /** Sent on the external entry only, to the streams of a session that was just signed out; the stream then ends. */
   | { type: 'auth.revoked' };
+
+/** A file opened from a link in a reply, for the preview tab. */
+export interface FilePreview {
+  /** The path as the link wrote it (after decoding). */
+  path: string;
+  /** Real path on disk (what "Add to review" sends). */
+  absolutePath: string;
+  /** pathKey(absolutePath) on the server: case-insensitive on a Windows server; the client dedupes tabs on it. */
+  key: string;
+  language?: string;
+  content: string;
+  lineCount: number;
+  truncated?: boolean;
+  binary?: boolean;
+}

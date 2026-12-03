@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mermaidMock = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -107,5 +107,54 @@ describe('Markdown', () => {
     const { container, rerender } = render(<Markdown content={'![x](img/a.png)'} imageUrl={(p) => `/a/${p}`} />);
     rerender(<Markdown content={'![x](img/a.png)'} imageUrl={(p) => `/b/${p}`} />);
     expect(container.querySelector('img')?.getAttribute('src')).toBe('/b/img/a.png');
+  });
+
+  it('file links call onFileLink instead of opening a tab', () => {
+    const onFileLink = vi.fn();
+    const { container } = render(<Markdown content="[a](src/a.ts:42)" onFileLink={onFileLink} />);
+    expect(container.querySelector('a')).toBeNull();
+    const btn = container.querySelector('button.file-link') as HTMLButtonElement;
+    fireEvent.click(btn);
+    expect(onFileLink).toHaveBeenCalledWith('src/a.ts:42', { path: 'src/a.ts', line: 42 });
+  });
+
+  it('Windows paths survive URL sanitising', () => {
+    const onFileLink = vi.fn();
+    const { container } = render(<Markdown content={'[w](<C:\\x\\a.ts>)'} onFileLink={onFileLink} />);
+    fireEvent.click(container.querySelector('button.file-link')!);
+    expect(onFileLink.mock.calls[0][0]).toBe('C:\\x\\a.ts');
+  });
+
+  it('reference-style file links in the same block work', () => {
+    const onFileLink = vi.fn();
+    const { container } = render(<Markdown content={'See [a][r].\n\n[r]: src/a.ts:7'} onFileLink={onFileLink} />);
+    fireEvent.click(container.querySelector('button.file-link')!);
+    expect(onFileLink).toHaveBeenCalledWith('src/a.ts:7', { path: 'src/a.ts', line: 7 });
+  });
+
+  it('a reference uses the first of two definitions with the same label', () => {
+    const onFileLink = vi.fn();
+    const { container } = render(
+      <Markdown content={'See [a][r].\n\n[r]: src/first.ts:1\n[R]: src/second.ts:2'} onFileLink={onFileLink} />,
+    );
+    fireEvent.click(container.querySelector('button.file-link')!);
+    expect(onFileLink).toHaveBeenCalledWith('src/first.ts:1', { path: 'src/first.ts', line: 1 });
+  });
+
+  it('web links still open in a new tab', () => {
+    const onFileLink = vi.fn();
+    const { container } = render(<Markdown content="[x](https://x.dev)" onFileLink={onFileLink} />);
+    const a = container.querySelector('a')!;
+    expect(a.getAttribute('target')).toBe('_blank');
+    fireEvent.click(a);
+    expect(onFileLink).not.toHaveBeenCalled();
+  });
+
+  it('without onFileLink a file link is plain text', () => {
+    const { container } = render(<Markdown content="[a](src/a.ts:42)" />);
+    const span = container.querySelector('span.file-link-disabled')!;
+    expect(span.textContent).toBe('a');
+    expect(span.getAttribute('title')).toBe("Links inside a preview can't be opened");
+    expect(container.querySelector('a')).toBeNull();
   });
 });
