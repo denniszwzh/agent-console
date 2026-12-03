@@ -246,22 +246,32 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
   cookie leaked, run `agent-console logout-all`.
 - HTTPS protects the password in transit, but expose the port only to networks you trust (a home or office LAN, or a
   VPN). Do not forward it to the internet.
-- File previews and **+ Add file** (see "File links") are limited, locally and remotely alike, to a narrow set of
-  files: a file must lie inside the session's folder, its project root or its git work tree root, and must not be
-  sensitive. A preview also
-  needs the clicked reply, message or file to actually link to it; **+ Add file** takes any path and needs no link.
-  The home folder, drive roots and folders above home never count as any of these roots; a session
-  started in one of them can open no files at all, and the panel says so. A folder inside a blocked folder (such as
-  `repo/.git`) never counts as a root either, though such a session can still open files under its project root
-  (`repo`), subject to the same rules. Wholly blocked
-  folders: `.git`, `.ssh`, `.aws`, `.gnupg` and Agent Console's own data folder. Blocked file names: `.env*`, keys (`*.pem`, `*.key`), `credential*`, `auth.json`,
-  `token.json` / `tokens.json`, `secret.json` / `secrets.json`, `id_rsa*`, `.npmrc`, `.netrc`, `.pypirc` and
-  `.claude.json*`. In a repository's `.claude` or `.codex` folder, transcripts, snapshots, settings and similar state
-  are blocked while `rules`, `skills`, `agents`, `commands` and the like stay readable. In the global `~/.claude` and
-  `~/.codex` (or `CLAUDE_CONFIG_DIR` / `CODEX_HOME`) only `rules`, `skills`, `agents`, `commands`, `hooks`,
-  `output-styles`, `prompts`, `worktrees`, `CLAUDE.md`, `AGENTS.md` and, of `plugins`, only `plugins/cache` and
-  `plugins/marketplaces` are readable (the rest of `plugins`, such as plugin data, is blocked). **+ Add file** applies
-  the same rules; older versions accepted any path.
+- Signing in is what protects your files. Anyone signed in (locally with the token, remotely with the password) can
+  preview any file on this computer that a reply, message or Markdown file links to, and add any file with
+  **+ Add file**, apart from the sensitive places listed below. That list is a second line of defence: it cannot
+  recognise every file that holds a secret. Give access only to yourself or to people you would trust with this
+  account's files.
+- File previews and **+ Add file** (see "File links") work the same locally and remotely. A file may lie in any folder,
+  not only the session's folder; a preview needs the clicked reply, message or file to actually link to it, while
+  **+ Add file** takes any path and needs no link. These places are blocked:
+  - Folders blocked anywhere in a path: `.git`, `.ssh`, `.aws` and `.gnupg`. Agent Console's own data folder is
+    blocked as well.
+  - In the home folder, every entry whose name starts with a dot (`.config`, `.docker`, `.kube`, `.git-credentials`,
+    `.gitconfig`, ...) and `AppData` / `Library`, where tools keep settings and credentials; also the folders named by
+    `APPDATA`, `LOCALAPPDATA` and `XDG_CONFIG_HOME` wherever they are. The system temp folder (`%TEMP%`, under
+    `AppData` on Windows) is exempt from these two rules only, so scratch files agents link to stay readable; the
+    other rules still apply inside it. A `TEMP` set to the home folder, a drive root or `~\AppData` earns no exemption.
+  - File names: `.env*`, keys (`*.pem`, `*.key`), `credential*`, `auth.json`, `token.json` / `tokens.json`,
+    `secret.json` / `secrets.json`, `id_rsa*`, `.npmrc`, `.netrc`, `_netrc`, `.pypirc` and `.claude.json*`.
+  - In a repository's `.claude` or `.codex` folder, transcripts, snapshots, settings and similar state, while `rules`,
+    `skills`, `agents`, `commands` and the like stay readable. In the global `~/.claude` and `~/.codex` (or
+    `CLAUDE_CONFIG_DIR` / `CODEX_HOME`) only `rules`, `skills`, `agents`, `commands`, `hooks`, `output-styles`,
+    `prompts`, `worktrees`, `CLAUDE.md`, `AGENTS.md` and, of `plugins`, only `plugins/cache` and
+    `plugins/marketplaces` are readable (the rest of `plugins`, such as plugin data, is blocked).
+
+  A path that leads into a blocked place through a junction or symbolic link is answered as if the file did not
+  exist ("File not found or not readable" in a preview, "file not found" for **+ Add file**). Older versions limited
+  both to the session's folder, its project root and its git work tree root.
 
 ## Hook time budget
 

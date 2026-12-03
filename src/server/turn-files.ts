@@ -67,7 +67,7 @@ export const WALK_SKIP_DIRS = new Set([
 
 /** File names that likely hold secrets; the scan never snapshots them. */
 const SENSITIVE_NAME =
-  /^\.env(\..*)?$|\.(pem|key|p12|pfx|jks|keystore)$|credential|^(auth|token|tokens|secret|secrets)\.json$|^id_(rsa|dsa|ecdsa|ed25519)|^\.(npmrc|netrc|pypirc)$/i;
+  /^\.env(\..*)?$|\.(pem|key|p12|pfx|jks|keystore)$|credential|^(auth|token|tokens|secret|secrets)\.json$|^id_(rsa|dsa|ecdsa|ed25519)|^\.(npmrc|netrc|pypirc)$|^_netrc$/i;
 
 export function isSensitiveName(file: string): boolean {
   return SENSITIVE_NAME.test(path.basename(file));

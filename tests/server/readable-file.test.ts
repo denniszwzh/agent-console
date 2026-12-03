@@ -2,8 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { projectOf } from '../../src/server/project.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   PREVIEW_MAX_BYTES,
   readFilePreview,
@@ -11,12 +10,6 @@ import {
   resolveReadableFile,
   type ReadableOptions,
 } from '../../src/server/readable-file.js';
-
-// Pass-through spy, so a test can check when projectOf (which reads the disk) is called.
-vi.mock('../../src/server/project.js', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('../../src/server/project.js')>();
-  return { ...orig, projectOf: vi.fn(orig.projectOf) };
-});
 
 const win = process.platform === 'win32';
 
@@ -55,12 +48,15 @@ const opts = (extra: Partial<ReadableOptions> = {}): ReadableOptions => ({
   home: dir,
   excludedDirs: [path.join(repo, 'data')],
   agentDirs: [agenthome],
-  projectRoot: null,
+  // The test folder itself lies in the real temp folder; point the exemption elsewhere.
+  tempDir: path.join(dir, 'tmp'),
+  // The real APPDATA / LOCALAPPDATA may hold the test folder; tests pass their own.
+  appDataDirs: [],
   workTree: null,
   ...extra,
 });
-const read = (cwd: string, requested: string, extra: Partial<ReadableOptions> = {}, baseDir = cwd) =>
-  resolveReadableFile(cwd, baseDir, requested, opts(extra));
+const read = (baseDir: string, requested: string, extra: Partial<ReadableOptions> = {}) =>
+  resolveReadableFile(baseDir, requested, opts(extra));
 const ok = (abs: string) => ({ ok: true, file: real(abs) });
 const denied = (reason: string) => ({ ok: false, reason });
 
@@ -144,18 +140,29 @@ describe('resolveReadableFile: allowed', () => {
   });
 
   it('resolves relative paths against baseDir', () => {
-    expect(read(repo, 'a.ts', {}, path.join(repo, 'src'))).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+    expect(read(path.join(repo, 'src'), 'a.ts')).toEqual(ok(path.join(repo, 'src', 'a.ts')));
   });
 
   it("allows a worktree's own files although its path contains .claude", () => {
     const wt = path.join(repo, '.claude', 'worktrees', 'w');
-    expect(read(wt, 'src/b.ts', { projectRoot: repo })).toEqual(ok(path.join(wt, 'src', 'b.ts')));
+    expect(read(wt, 'src/b.ts')).toEqual(ok(path.join(wt, 'src', 'b.ts')));
+    expect(read(wt, '../../rules/r.md')).toEqual(ok(path.join(repo, '.claude', 'rules', 'r.md')));
   });
 
-  it('derives the project root when none is given', () => {
-    const wt = path.join(repo, '.claude', 'worktrees', 'w');
-    // repo/.git is a folder, so projectOf(wt) finds repo; repo/.claude/rules is readable through it.
-    expect(read(wt, '../../rules/r.md', { projectRoot: undefined })).toEqual(ok(path.join(repo, '.claude', 'rules', 'r.md')));
+  it("reads files outside the session's folder", () => {
+    expect(read(repo, '../outside.txt')).toEqual(ok(path.join(dir, 'outside.txt')));
+    expect(read(path.join(repo, 'src'), path.join(dir, 'outside.txt'))).toEqual(ok(path.join(dir, 'outside.txt')));
+  });
+
+  it('reads from a session started in the home folder or a drive root', () => {
+    expect(read(dir, 'outside.txt')).toEqual(ok(path.join(dir, 'outside.txt')));
+    expect(read(dir, 'repo/src/a.ts')).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+    expect(read(path.parse(dir).root, path.join(dir, 'outside.txt'))).toEqual(ok(path.join(dir, 'outside.txt')));
+    expect(read(dir, 'repo/.env')).toEqual(denied('sensitive'));
+  });
+
+  it('takes an absolute path whatever the base folder', () => {
+    expect(read('\\\\server\\share\\repo', path.join(repo, 'src', 'a.ts'))).toEqual(ok(path.join(repo, 'src', 'a.ts')));
   });
 
   it.skipIf(!canDirLink)('accepts the real path of a file under a junctioned cwd', () => {
@@ -167,9 +174,9 @@ describe('resolveReadableFile: allowed', () => {
 });
 
 describe('resolveReadableFile: sensitive paths', () => {
-  it('blocks sensitive folders relative to the root', () => {
+  it('blocks sensitive folders', () => {
     const wt = path.join(repo, '.claude', 'worktrees', 'w');
-    expect(read(wt, '../../settings.json', { projectRoot: repo })).toEqual(denied('sensitive'));
+    expect(read(wt, '../../settings.json')).toEqual(denied('sensitive'));
     expect(read(repo, '.git/config')).toEqual(denied('sensitive'));
     expect(read(repo, '.GIT/config')).toEqual(denied('sensitive'));
     expect(read(repo, '.git./config')).toEqual(denied('sensitive'));
@@ -180,7 +187,7 @@ describe('resolveReadableFile: sensitive paths', () => {
     for (const p of ['.env', 'secrets.json', 'secrets.json.', '.env ']) expect(read(repo, p)).toEqual(denied('sensitive'));
   });
 
-  it('blocks excluded dirs inside a root', () => {
+  it('blocks excluded dirs', () => {
     expect(read(repo, 'data/x.txt')).toEqual(denied('sensitive'));
     // Windows compares paths case-insensitively, so the text check catches it. Elsewhere the text check
     // misses it: a case-sensitive file system has no such file, and on a case-insensitive one (macOS)
@@ -214,8 +221,8 @@ describe('resolveReadableFile: sensitive paths', () => {
     expect(read(agenthome, 'projects/a.jsonl')).toEqual(denied('sensitive'));
     expect(read(agenthome, 'history.jsonl')).toEqual(denied('sensitive'));
     const projects = path.join(agenthome, 'projects');
-    expect(read(projects, 'a.jsonl')).toEqual(denied('no-root'));
-    expect(read(projects, '../rules/x.md')).toEqual(denied('no-root'));
+    expect(read(projects, 'a.jsonl')).toEqual(denied('sensitive'));
+    expect(read(projects, '../rules/x.md')).toEqual(ok(path.join(agenthome, 'rules', 'x.md')));
   });
 
   it('blocks secret copies, state and databases in a repo-local .claude and .codex', () => {
@@ -288,14 +295,14 @@ describe('resolveReadableFile: sensitive paths', () => {
     expect(read(repo, '.claude/plugins/data/x.md')).toEqual(ok(path.join(repo, '.claude', 'plugins', 'data', 'x.md')));
   });
 
-  it('keeps roots inside the public parts of plugins and drops the others', () => {
+  it('judges the plugins parts by location, wherever the session started', () => {
     write(path.join(agenthome, 'plugins', 'cache', 'p', 'SKILL.md'));
     write(path.join(agenthome, 'plugins', 'data', 'p', 'token.txt'));
     expect(read(path.join(agenthome, 'plugins', 'cache', 'p'), 'SKILL.md')).toEqual(
       ok(path.join(agenthome, 'plugins', 'cache', 'p', 'SKILL.md')),
     );
-    expect(read(path.join(agenthome, 'plugins', 'data', 'p'), 'token.txt')).toEqual(denied('no-root'));
-    expect(read(path.join(agenthome, 'plugins', 'data'), 'p/token.txt')).toEqual(denied('no-root'));
+    expect(read(path.join(agenthome, 'plugins', 'data', 'p'), 'token.txt')).toEqual(denied('sensitive'));
+    expect(read(path.join(agenthome, 'plugins', 'data'), 'p/token.txt')).toEqual(denied('sensitive'));
     expect(read(path.join(agenthome, 'plugins'), 'data/p/token.txt')).toEqual(denied('sensitive'));
   });
 
@@ -305,11 +312,11 @@ describe('resolveReadableFile: sensitive paths', () => {
     expect(read(agenthome, 'plugins/cache/p/token.txt')).toEqual(denied('unavailable'));
   });
 
-  it('keeps roots inside public agent-home entries and drops the others', () => {
+  it('judges agent-home entries by location, wherever the session started', () => {
     write(path.join(agenthome, 'worktrees', 'w', 'src', 'b.ts'));
     write(path.join(agenthome, 'state', 'x'));
     expect(read(path.join(agenthome, 'worktrees', 'w'), 'src/b.ts')).toEqual(ok(path.join(agenthome, 'worktrees', 'w', 'src', 'b.ts')));
-    expect(read(path.join(agenthome, 'state'), 'x')).toEqual(denied('no-root'));
+    expect(read(path.join(agenthome, 'state'), 'x')).toEqual(denied('sensitive'));
   });
 
   it.skipIf(!canDirLink)('a public agent-home entry linked to a private one is unavailable', () => {
@@ -317,7 +324,7 @@ describe('resolveReadableFile: sensitive paths', () => {
     expect(read(agenthome, 'skills/a.jsonl')).toEqual(denied('unavailable'));
   });
 
-  it('applies the folder rules to the root path too', () => {
+  it('applies the folder rules to the whole path', () => {
     write(path.join(repo, '.git', 'hooks', 'pre-commit'));
     expect(read(path.join(repo, '.git', 'hooks'), 'pre-commit')).toEqual(denied('sensitive'));
     expect(read(path.join(repo, '.claude', 'projects'), 'p/t.jsonl')).toEqual(denied('sensitive'));
@@ -356,53 +363,102 @@ describe('resolveReadableFile: malformed paths', () => {
   });
 });
 
-describe('resolveReadableFile: outside the roots', () => {
-  it('rejects paths outside the roots', () => {
-    expect(read(repo, '../outside.txt')).toEqual(denied('outside'));
-    expect(read(repo, path.join(dir, 'outside.txt'))).toEqual(denied('outside'));
+describe("resolveReadableFile: the home folder's settings", () => {
+  it('blocks dot entries and app data folders of the home folder', () => {
+    for (const rel of [
+      '.config/gh/hosts.yml',
+      '.docker/config.json',
+      '.kube/config',
+      '.git-credentials',
+      '.gitconfig',
+      '.Config./x',
+      'AppData/Roaming/app/settings.json',
+      'appdata/Local/x.txt',
+      'Library/Application Support/x.txt',
+    ]) {
+      write(path.join(dir, rel));
+      expect(read(repo, path.join(dir, rel)), rel).toEqual(denied('sensitive'));
+    }
+    expect(read(dir, '.config/gh/hosts.yml')).toEqual(denied('sensitive'));
   });
 
-  it('drops the home folder and drive roots as roots', () => {
-    expect(read(dir, 'outside.txt')).toEqual(denied('no-root'));
-    expect(read(dir, 'repo/src/a.ts')).toEqual(denied('no-root'));
-    expect(read(path.parse(dir).root, path.join(dir, 'outside.txt'))).toEqual(denied('no-root'));
-    // A folder above home is broader still.
-    expect(read(path.dirname(dir), path.join(dir, 'outside.txt'))).toEqual(denied('no-root'));
-    // Decided before the requested path is looked at, so it says nothing about that path.
-    expect(read(dir, 'repo/.env')).toEqual(denied('no-root'));
-    expect(read(dir, 'NUL')).toEqual(denied('invalid'));
-    // A path outside the surviving roots stays 'outside'.
-    expect(read(repo, path.join(dir, 'outside.txt'), { projectRoot: dir })).toEqual(denied('outside'));
-    expect(read(repo, 'src/a.ts', { projectRoot: dir })).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+  it('allows dot entries and app data folders elsewhere', () => {
+    for (const rel of ['repo/.github/workflows/ci.yml', 'repo/AppData/x.txt', 'Documents/.notes/x.md']) {
+      write(path.join(dir, rel));
+      expect(read(repo, path.join(dir, rel)), rel).toEqual(ok(path.join(dir, rel)));
+    }
   });
 
-  it('refuses everything when cwd is inside an excluded dir', () => {
+  it('exempts the temp folder, even under AppData', () => {
+    const temp = path.join(dir, 'AppData', 'Local', 'Temp');
+    write(path.join(temp, 'scratch', 'notes.md'));
+    write(path.join(temp, 'scratch', '.env'));
+    write(path.join(dir, 'AppData', 'Local', 'x.txt'));
+    expect(read(repo, path.join(temp, 'scratch', 'notes.md'), { tempDir: temp })).toEqual(ok(path.join(temp, 'scratch', 'notes.md')));
+    expect(read(repo, path.join(temp, 'scratch', '.env'), { tempDir: temp })).toEqual(denied('sensitive'));
+    expect(read(repo, path.join(dir, 'AppData', 'Local', 'x.txt'), { tempDir: temp })).toEqual(denied('sensitive'));
+  });
+
+  it('ignores a temp folder that would cover the home folder rule', () => {
+    write(path.join(dir, '.config', 'x'));
+    write(path.join(dir, 'AppData', 'Local', 'x.txt'));
+    const cfg = path.join(dir, '.config', 'x');
+    const local = path.join(dir, 'AppData', 'Local', 'x.txt');
+    for (const tempDir of [dir, path.dirname(dir), path.parse(dir).root, path.join(dir, '.config')]) {
+      expect(read(repo, cfg, { tempDir }), tempDir).toEqual(denied('sensitive'));
+    }
+    for (const tempDir of [path.join(dir, 'AppData'), path.join(dir, 'AppData', 'Local')]) {
+      expect(read(repo, local, { tempDir }), tempDir).toEqual(denied('sensitive'));
+    }
+  });
+
+  it('blocks app data folders moved out of the home folder', () => {
+    const moved = path.join(dir, 'profiles', 'Roaming');
+    write(path.join(moved, 'tool', 'settings.json'));
+    write(path.join(moved, 'Temp', 'x.md'));
+    expect(read(repo, path.join(moved, 'tool', 'settings.json'), { appDataDirs: [moved] })).toEqual(denied('sensitive'));
+    expect(read(repo, path.join(moved, 'Temp', 'x.md'), { appDataDirs: [moved], tempDir: path.join(moved, 'Temp') })).toEqual(
+      ok(path.join(moved, 'Temp', 'x.md')),
+    );
+  });
+
+  it('blocks _netrc', () => {
+    write(path.join(repo, '_netrc'));
+    expect(read(repo, '_netrc')).toEqual(denied('sensitive'));
+  });
+
+  it('keeps a global agent home under the home folder to its public entries', () => {
+    const claude = path.join(dir, '.claude');
+    write(path.join(claude, 'rules', 'x.md'));
+    write(path.join(claude, 'projects', 'p.jsonl'));
+    expect(read(repo, path.join(claude, 'rules', 'x.md'), { agentDirs: [claude] })).toEqual(ok(path.join(claude, 'rules', 'x.md')));
+    expect(read(repo, path.join(claude, 'projects', 'p.jsonl'), { agentDirs: [claude] })).toEqual(denied('sensitive'));
+    // Not the configured agent home: the home folder rule blocks it whole.
+    expect(read(repo, path.join(claude, 'rules', 'x.md'))).toEqual(denied('sensitive'));
+  });
+
+  it('blocks everything in an excluded dir, wherever the session started', () => {
     const data = path.join(repo, 'data');
-    expect(read(data, 'x.txt')).toEqual(denied('no-root'));
-    expect(read(data, '../.env')).toEqual(denied('no-root'));
-    expect(read(repo, 'src/a.ts', { projectRoot: data })).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+    expect(read(data, 'x.txt')).toEqual(denied('sensitive'));
   });
 
-  it('refuses network and relative folders as roots', () => {
-    expect(read('\\\\server\\share\\repo', 'a.ts')).toEqual(denied('no-root'));
-    expect(read('repo', 'src/a.ts', {}, repo)).toEqual(denied('no-root'));
-  });
-
-  it('never derives a project root from a network folder', () => {
-    vi.mocked(projectOf).mockClear();
-    expect(read('\\\\server\\share\\repo', 'a.ts', { projectRoot: undefined })).toEqual(denied('no-root'));
-    expect(read('repo', 'src/a.ts', { projectRoot: undefined }, repo)).toEqual(denied('no-root'));
-    expect(projectOf).not.toHaveBeenCalled();
-    read(repo, 'src/a.ts', { projectRoot: undefined });
-    expect(projectOf).toHaveBeenCalledWith(repo);
+  it('refuses a relative path against a network or relative base folder', () => {
+    expect(read('\\\\server\\share\\repo', 'a.ts')).toEqual(denied('invalid'));
+    expect(read('repo', 'src/a.ts')).toEqual(denied('invalid'));
   });
 });
 
 describe('resolveReadableFile: failures that need the disk', () => {
-  it.skipIf(!canDirLink)('a junction that leads outside is unavailable', () => {
+  it.skipIf(!canDirLink)('a junction is followed to its real file', () => {
     expect(tryLink(dir, path.join(repo, 'link'), dirLinkType)).toBe(true);
-    expect(read(repo, 'link/outside.txt')).toEqual(denied('unavailable'));
+    expect(read(repo, 'link/outside.txt')).toEqual(ok(path.join(dir, 'outside.txt')));
     expect(read(repo, 'link/missing.txt')).toEqual(denied('unavailable'));
+  });
+
+  it.skipIf(!canDirLink)("a junction into the home folder's settings is unavailable", () => {
+    write(path.join(dir, '.config', 'gh', 'hosts.yml'));
+    expect(tryLink(path.join(dir, '.config'), path.join(repo, 'cfg'), dirLinkType)).toBe(true);
+    expect(read(repo, 'cfg/gh/hosts.yml')).toEqual(denied('unavailable'));
   });
 
   it.skipIf(!canDirLink)('a junction into a sensitive folder is unavailable', () => {
@@ -414,7 +470,7 @@ describe('resolveReadableFile: failures that need the disk', () => {
 
   it.skipIf(!canDirLink)('a cwd junctioned into an excluded dir is refused', () => {
     expect(tryLink(path.join(repo, 'data'), path.join(dir, 'dalias'), dirLinkType)).toBe(true);
-    expect(read(path.join(dir, 'dalias'), 'x.txt')).toEqual(denied('no-root'));
+    expect(read(path.join(dir, 'dalias'), 'x.txt')).toEqual(denied('unavailable'));
   });
 
   it.skipIf(!canFileLink)('a link to a sensitive file is unavailable, not sensitive', () => {
@@ -501,11 +557,11 @@ describe('resolveLinkedFile: paths written from the work tree root', () => {
     fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'w')}\n`);
     const cwd = path.join(wt, 'scripts', 'deep');
     fs.mkdirSync(cwd);
-    const result = link(cwd, 'scripts/x.css', { workTree: undefined, projectRoot: undefined });
+    const result = link(cwd, 'scripts/x.css', { workTree: undefined });
     expect(result).toEqual(ok(path.join(wt, 'scripts', 'x.css')));
   });
 
-  it('accepts a linked worktree outside its main repository as a root', () => {
+  it('falls back to a linked worktree outside its main repository', () => {
     const main = path.join(dir, 'main2');
     const wt = path.join(dir, 'outer-wt');
     fs.mkdirSync(path.join(main, '.git', 'worktrees', 'o'), { recursive: true });
@@ -513,14 +569,20 @@ describe('resolveLinkedFile: paths written from the work tree root', () => {
     fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'o')}\n`);
     const cwd = path.join(wt, 'sub');
     fs.mkdirSync(cwd);
-    const auto = { workTree: undefined, projectRoot: undefined };
+    const auto = { workTree: undefined };
     expect(link(cwd, 'a.ts', auto)).toEqual(ok(path.join(wt, 'a.ts')));
     // "Add to review" sends the real path back; it must pass the guard on its own.
-    expect(read(cwd, path.join(wt, 'a.ts'), auto)).toEqual(ok(path.join(wt, 'a.ts')));
+    expect(read(cwd, path.join(wt, 'a.ts'))).toEqual(ok(path.join(wt, 'a.ts')));
+  });
+
+  it('never takes a folder above the home folder as a work tree', () => {
+    const cwd = path.join(repo, 'src');
+    expect(link(cwd, 'outside.txt', { workTree: path.dirname(dir) })).toEqual(denied('unavailable'));
+    expect(link(cwd, 'outside.txt', { workTree: path.parse(dir).root })).toEqual(denied('unavailable'));
   });
 
   it('never takes the home folder as a work tree', () => {
-    // A dotfiles repository in the home folder must not open the whole home folder.
+    // A dotfiles repository in the home folder must not turn every relative link into a home folder path.
     fs.mkdirSync(path.join(dir, '.git'));
     const cwd = path.join(dir, 'proj');
     fs.mkdirSync(cwd);
