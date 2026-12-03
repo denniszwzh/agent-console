@@ -797,6 +797,19 @@ textarea {
   text-align: inherit;
   text-decoration: underline;
   cursor: pointer;
+  /* Long link text (paths) wraps with the sentence instead of overflowing it. */
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.markdown a:hover,
+.markdown .file-link:hover {
+  text-decoration-thickness: 2px;
+}
+.markdown .file-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
 }
 .markdown .file-link-disabled {
   text-decoration: underline dotted;
@@ -915,17 +928,22 @@ textarea {
   background: var(--highlight-bg, rgba(255, 213, 0, 0.18));
   box-shadow: inset 3px 0 0 var(--highlight-bar, #e0a800);
 }
-/* Stays in view while .file-pane (the scroll container) scrolls to the target line. */
+/*
+ * Stays in view while .file-pane (the scroll container) scrolls to the target line. It reaches up
+ * over the pane's top padding (and sticks that far up), so no strip of scrolled code shows above it.
+ * z-index 3 keeps it above a rendered diagram's toolbar (z-index 2, later in the page).
+ */
 .file-preview-bar {
   position: sticky;
-  top: 0;
-  z-index: 2;
+  top: calc(-1 * var(--pane-pad-top, 0px));
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.75rem;
+  margin-top: calc(-1 * var(--pane-pad-top, 0px));
   margin-bottom: 0.75rem;
-  padding: 0.4rem 0;
+  padding: calc(0.4rem + var(--pane-pad-top, 0px)) 0 0.4rem;
   background: var(--bg);
   font-size: 0.8rem;
   color: var(--muted);
@@ -1799,7 +1817,9 @@ body.reading-resizing {
   margin: 0 0 0.35rem;
 }
 .file-pane {
-  padding: 1rem 1.25rem 3rem;
+  /* Read by .file-preview-bar, which covers this padding when stuck. */
+  --pane-pad-top: 1rem;
+  padding: var(--pane-pad-top) 1.25rem 3rem;
 }
 .new-turn {
   position: sticky;

@@ -92,6 +92,18 @@ const dirLinkType = win ? 'junction' : 'dir';
 const canDirLink = canLink(dirLinkType);
 const canFileLink = canLink('file');
 
+/** Whether the temp folder's file system ignores letter case (Windows, macOS APFS by default). */
+function ignoresCase(): boolean {
+  const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-case-'));
+  try {
+    fs.writeFileSync(path.join(probe, 'a'), 'x');
+    return fs.existsSync(path.join(probe, 'A'));
+  } finally {
+    fs.rmSync(probe, { recursive: true, force: true });
+  }
+}
+const caseInsensitiveFs = ignoresCase();
+
 /** 8.3 short form of an existing path (win32 only); equals the input when 8.3 names are off. */
 function shortPath(p: string): string {
   const r = spawnSync('cmd', ['/d', '/c', `for %I in ("${p}") do @echo %~sI`], {
@@ -168,6 +180,9 @@ describe('resolveReadableFile: sensitive paths', () => {
 
   it('blocks excluded dirs inside a root', () => {
     expect(read(repo, 'data/x.txt')).toEqual(denied('sensitive'));
+    // Windows compares paths case-insensitively, so the text check catches it. Elsewhere the text check
+    // misses it: a case-sensitive file system has no such file, and on a case-insensitive one (macOS)
+    // the real path comes back in the on-disk case and is caught by the second check. Neither says why.
     expect(read(repo, path.join(repo, 'DATA', 'x.txt'))).toEqual(win ? denied('sensitive') : denied('unavailable'));
   });
 
@@ -257,7 +272,10 @@ describe('resolveReadableFile: sensitive paths', () => {
       expect(read(agenthome, rel), rel).toEqual(ok(path.join(agenthome, rel)));
     }
     // Names are compared case-insensitively, with trailing dots and spaces dropped.
-    expect(read(agenthome, 'PLUGINS/Cache/p/SKILL.md')).toEqual(win ? ok(path.join(agenthome, 'plugins/cache/p/SKILL.md')) : denied('unavailable'));
+    // Allowed; whether the file is found under another case depends on the file system, not the platform.
+    expect(read(agenthome, 'PLUGINS/Cache/p/SKILL.md')).toEqual(
+      caseInsensitiveFs ? ok(path.join(agenthome, 'PLUGINS', 'Cache', 'p', 'SKILL.md')) : denied('unavailable'),
+    );
     expect(read(agenthome, 'Plugins/Data. /x')).toEqual(denied('sensitive'));
     for (const rel of ['plugins/data/p/token.txt', 'plugins/store/x', 'plugins/synced/x', 'plugins/installed.json']) {
       write(path.join(agenthome, rel));

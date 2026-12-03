@@ -15,6 +15,12 @@ interface Props {
   onFileLink?: (href: string, ref: FileHref) => void;
 }
 
+/** Records a definition's url under its label; CommonMark uses the first definition of a label. */
+function addDefinition(definitions: Map<string, string>, node: any) {
+  const id = String(node.identifier).toLowerCase();
+  if (!definitions.has(id)) definitions.set(id, node.url);
+}
+
 /**
  * Keeps each image's original Markdown URL (before URL normalisation) on the
  * element as data-raw-src, so the image endpoint gets exactly the path the text references.
@@ -24,7 +30,7 @@ function remarkRawImageSrc() {
     const definitions = new Map<string, string>();
     const refs: any[] = [];
     const walk = (node: any) => {
-      if (node.type === 'definition') definitions.set(String(node.identifier).toLowerCase(), node.url);
+      if (node.type === 'definition') addDefinition(definitions, node);
       if (node.type === 'image') setRawSrc(node, node.url);
       if (node.type === 'imageReference') refs.push(node);
       if (Array.isArray(node.children)) node.children.forEach(walk);
@@ -51,11 +57,7 @@ function remarkRawLinkHref() {
     const definitions = new Map<string, string>();
     const refs: any[] = [];
     const walk = (node: any) => {
-      // CommonMark uses the first definition of a label.
-      if (node.type === 'definition') {
-        const id = String(node.identifier).toLowerCase();
-        if (!definitions.has(id)) definitions.set(id, node.url);
-      }
+      if (node.type === 'definition') addDefinition(definitions, node);
       if (node.type === 'link') setRawHref(node, node.url);
       if (node.type === 'linkReference') refs.push(node);
       if (Array.isArray(node.children)) node.children.forEach(walk);

@@ -14,8 +14,12 @@ import type { UnitStore } from '../store.js';
 import { realOr } from '../turn-files.js';
 import { ConflictError, DuplicateFileError, NotFoundError, ValidationError, type ThreadEngine } from '../threads.js';
 
-/** Answer for 'no-root': the session's own folder is too broad (or blocked) to serve as a root. */
-const NO_ROOT_MESSAGE = "Files can't be opened for a session started in the home folder or a drive root";
+/**
+ * Answer for 'no-root': neither the session's folder nor its project root can serve as a root (the home
+ * folder or above, a drive root, a network or relative path, or inside a blocked place). Worded for all
+ * of these, and it names nothing about the requested path, which is never examined.
+ */
+const NO_ROOT_MESSAGE = "Files can't be opened for this session's folder";
 
 function isAnchor(a: unknown): a is Anchor {
   if (!a || typeof a !== 'object') return false;

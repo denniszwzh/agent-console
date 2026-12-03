@@ -2,7 +2,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { FilePreview } from '../../src/shared/types.js';
-import { FilePreviewView } from '../../src/web/components/FilePreview.js';
+import {
+  FilePreviewView,
+  PREVIEW_HIGHLIGHT_MAX_CHARS,
+  PREVIEW_HIGHLIGHT_MAX_LINE_CHARS,
+  PREVIEW_HIGHLIGHT_MAX_LINES,
+  highlightable,
+} from '../../src/web/components/FilePreview.js';
 
 afterEach(() => {
   cleanup();
@@ -109,6 +115,34 @@ describe('FilePreviewView', () => {
     );
     expect(screen.getByText('File not found or not readable').className).toBe('note error');
     expect(container.querySelector('.code-block')).toBeNull();
+  });
+
+  it('a binary preview shows neither the past-end nor the 1 MB note', () => {
+    render(
+      <FilePreviewView preview={preview({ binary: true, truncated: true, content: '', lineCount: 0 })} target={{ path: 'src/a.bin', line: 9 }} />,
+    );
+    expect(screen.getByText('Binary file; the content is not shown.')).toBeTruthy();
+    expect(screen.queryByText(/Line 9/)).toBeNull();
+    expect(screen.queryByText(/first 1 MB/)).toBeNull();
+  });
+
+  it('colours a small file but not one with a very long line (minified code)', () => {
+    const lang = (content: string) => {
+      const { container } = render(<FilePreviewView preview={preview({ language: 'js', content })} target={{ path: 'src/a.js' }} />);
+      const shown = container.querySelector('.code-lang')?.textContent;
+      cleanup();
+      return shown;
+    };
+    expect(lang('const a = 1;\n')).toBe('js');
+    expect(lang('x'.repeat(PREVIEW_HIGHLIGHT_MAX_LINE_CHARS + 1))).toBeUndefined();
+  });
+
+  it('highlightable refuses many lines, many characters, or one very long line anywhere', () => {
+    expect(highlightable('a\nb', 2)).toBe(true);
+    expect(highlightable('a', PREVIEW_HIGHLIGHT_MAX_LINES + 1)).toBe(false);
+    expect(highlightable('ab\n'.repeat(PREVIEW_HIGHLIGHT_MAX_CHARS / 3 + 1), PREVIEW_HIGHLIGHT_MAX_LINES)).toBe(false);
+    expect(highlightable(`a\n${'x'.repeat(PREVIEW_HIGHLIGHT_MAX_LINE_CHARS + 1)}`, 2)).toBe(false);
+    expect(highlightable(`${'x'.repeat(PREVIEW_HIGHLIGHT_MAX_LINE_CHARS)}\nb`, 2)).toBe(true);
   });
 
   it('CRLF content counts lines like the server', () => {
