@@ -129,7 +129,11 @@ export function Sidebar({
                 className={`project-row${dropMark?.key === g.key ? ` drop-${dropMark.place}` : ''}`}
                 onDragEnter={(e) => overRow(e, g.key)}
                 onDragOver={(e) => overRow(e, g.key)}
-                onDragLeave={() => setDropMark((m) => (m?.key === g.key ? null : m))}
+                onDragLeave={(e) => {
+                  // Moving onto a child element (grip, buttons) still counts as over this row.
+                  if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+                  setDropMark((m) => (m?.key === g.key ? null : m));
+                }}
                 onDrop={(e) => {
                   const key = dragKey.current;
                   if (key === null) return;

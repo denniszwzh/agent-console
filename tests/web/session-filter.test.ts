@@ -6,7 +6,7 @@ const now = Date.parse('2026-12-04T12:00:00.000Z');
 const s = (sessionId: string, lastActivity: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
   sessionId,
   agent: 'claude',
-  cwd: 'C:\p\repo',
+  cwd: 'C:/p/repo',
   lastActivity,
   ...over,
 });

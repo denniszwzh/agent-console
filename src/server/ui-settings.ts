@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -10,6 +9,7 @@ import {
   type UiSettingsPatch,
 } from '../shared/ui-settings.js';
 import { dataDir } from './paths.js';
+import { writeFileAtomic } from './remote/fs-atomic.js';
 
 function copy(s: UiSettings): UiSettings {
   return { revision: s.revision, projectOrder: [...s.projectOrder], recentDays: s.recentDays };
@@ -78,25 +78,11 @@ export class UiSettingsStore {
     }
   }
 
-  /** Atomic write: temp file in the same directory, then rename. */
   private write(s: UiSettings): void {
-    const dir = path.dirname(this.file);
-    fs.mkdirSync(dir, { recursive: true });
-    const tmp = path.join(dir, `.ui-settings.${crypto.randomUUID()}.tmp`);
-    fs.writeFileSync(tmp, JSON.stringify({ version: 1, revision: s.revision, projectOrder: s.projectOrder, recentDays: s.recentDays }));
-    for (let attempt = 0; ; attempt++) {
-      try {
-        fs.renameSync(tmp, this.file);
-        return;
-      } catch (e) {
-        const code = (e as NodeJS.ErrnoException).code;
-        if ((code === 'EPERM' || code === 'EBUSY') && attempt < 5) {
-          sleep(20 * (attempt + 1));
-          continue;
-        }
-        try { fs.unlinkSync(tmp); } catch { /* ignore */ }
-        throw e;
-      }
-    }
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    writeFileAtomic(
+      this.file,
+      JSON.stringify({ version: 1, revision: s.revision, projectOrder: s.projectOrder, recentDays: s.recentDays }),
+    );
   }
 }

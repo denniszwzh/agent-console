@@ -297,9 +297,9 @@ first prompt in a lighter style, or the folder name if there is none. The server
 the path the hooks report, else by searching `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`) and `~/.codex/sessions`
 (or `CODEX_HOME`). It reads only the first 256 KB and the last 4 MB of a transcript, then only what is appended.
 
-Hold **Alt** and press **S** to open the quick switcher. It lists every session, the most recently changed first, with
-its name, folder, start time, last change (e.g. "3 min ago"), and live status: Responding (with elapsed time), review
-threads being answered, and the state of the latest reply. While still holding Alt, click a session to
+Hold **Alt** and press **S** to open the quick switcher. It lists the sessions the sidebar's day filter shows, the most
+recently changed first, with its name, folder, start time, last change (e.g. "3 min ago"), and live status: Responding
+(with elapsed time), review threads being answered, and the state of the latest reply. While still holding Alt, click a session to
 open it. Releasing Alt, pressing Esc, or switching away from the window closes the switcher. The shortcut
 works only while the panel's browser tab has focus.
 
@@ -308,7 +308,8 @@ works only while the panel's browser tab has focus.
 The sidebar groups sessions by project. A session's project is the folder holding its `.git`; a git worktree (including
 Claude Code's `.claude/worktrees/<name>`, even after it was deleted) is listed under its main repository with the
 worktree name on its second line. Groups are ordered the way you arranged them; projects you have not placed yet
-sit on top, newest reply first. Each group can be collapsed (the panel remembers it). Claude sessions are marked in orange, Codex sessions in green.
+sit on top, newest reply first. Each group can be collapsed (the panel remembers it). Claude sessions are marked in
+orange, Codex sessions in green.
 
 The toolbar above the list has a day menu (1, 3, 7, 14 or 30 days, or all time) that hides conversations with no
 change in that period, together with projects left empty by it. A conversation that is responding, selected, or

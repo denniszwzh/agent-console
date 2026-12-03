@@ -68,10 +68,14 @@ describe('UiSettingsStore', () => {
   });
 
   it('leaves state unchanged when the write fails', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const blocker = join(dir, 'blocker');
-    fs.writeFileSync(blocker, 'x');
     const store = new UiSettingsStore(join(blocker, 'ui-settings.json'));
+    // Created after loading, so only the write fails (loading from under a plain file would warn on POSIX).
+    fs.writeFileSync(blocker, 'x');
     expect(() => store.update({ revision: 0, recentDays: 3 })).toThrow();
+    expect(warn).not.toHaveBeenCalled();
+    expect(fs.readdirSync(dir)).toEqual(['blocker']);
     expect(store.get()).toEqual(DEFAULT_UI_SETTINGS);
     expect(store.get().revision).toBe(0);
   });
