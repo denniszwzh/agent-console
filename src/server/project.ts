@@ -81,3 +81,42 @@ export function projectOf(cwd: string): ProjectInfo | undefined {
   cache.set(k, result);
   return result;
 }
+
+const workTreeCache = new Map<string, string | undefined>();
+
+function resolveWorkTree(cwd: string): string | undefined {
+  if (!cwd || cwd.startsWith('\\\\') || cwd.startsWith('//') || !path.isAbsolute(cwd)) return undefined;
+  const start = path.resolve(cwd);
+  for (let dir = start; ; ) {
+    const git = path.join(dir, '.git');
+    const kind = statKind(git);
+    // Only a linked worktree's `.git` file counts. A submodule belongs to the repository above it, and
+    // a malformed or unreadable file is skipped, as projectOf does.
+    if (kind === 'file' && mainRepoOf(git)) return dir;
+    if (kind === 'dir') {
+      // A deleted Claude worktree must not fall through to its main repository: that is another checkout.
+      const deleted = WORKTREE_PATH.exec(`${path.sep}${path.relative(dir, start)}`);
+      return deleted && deleted.index === 0 ? path.join(dir, deleted[0]) : dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+/**
+ * The root of the git work tree that holds `cwd`: a linked worktree's own folder, never its main
+ * repository. Undefined outside a work tree. Cached per folder. Never throws.
+ */
+export function workTreeOf(cwd: string): string | undefined {
+  const k = pathKey(cwd || '.');
+  if (workTreeCache.has(k)) return workTreeCache.get(k);
+  let result: string | undefined;
+  try {
+    result = resolveWorkTree(cwd);
+  } catch {
+    result = undefined;
+  }
+  workTreeCache.set(k, result);
+  return result;
+}

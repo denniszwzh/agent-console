@@ -247,9 +247,10 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
 - HTTPS protects the password in transit, but expose the port only to networks you trust (a home or office LAN, or a
   VPN). Do not forward it to the internet.
 - File previews and **+ Add file** (see "File links") are limited, locally and remotely alike, to a narrow set of
-  files: a file must lie inside the session's folder or its project root and must not be sensitive. A preview also
+  files: a file must lie inside the session's folder, its project root or its git work tree root, and must not be
+  sensitive. A preview also
   needs the clicked reply, message or file to actually link to it; **+ Add file** takes any path and needs no link.
-  The home folder, drive roots and folders above home never count as a session folder or project root; a session
+  The home folder, drive roots and folders above home never count as any of these roots; a session
   started in one of them can open no files at all, and the panel says so. A folder inside a blocked folder (such as
   `repo/.git`) never counts as a root either, though such a session can still open files under its project root
   (`repo`), subject to the same rules. Wholly blocked
@@ -343,8 +344,11 @@ remote address keep their own. File tabs always use the full width.
 Clicking a file link in a reply or a message opens a read-only preview tab beside the conversation's other tabs. The
 target line (or range) is highlighted and scrolled to the centre. Recognised forms: `path`, `path:42`, `path:42-50`,
 `path:42:7`, `path#L42`, `path#L42-L50`, absolute paths (Windows `C:\...` or `C:/...`, and POSIX) and `file://` URLs
-on the local host. Relative paths are resolved against the session folder; links inside a Markdown file tab are
-resolved against that file's folder. A `.md` link without a line shows the rendered document; with a line it shows
+on the local host. Relative paths are resolved against the session folder. The session folder is wherever the
+agent's shell was when the turn ended, so after a `cd` a path written from the repository root may not exist there;
+such a path in a reply or message (link or image) is then looked up once more from the root of the git work tree
+(for a git worktree, the worktree itself, never its main repository). Links inside a Markdown file tab are resolved
+against that file's folder only. A `.md` link without a line shows the rendered document; with a line it shows
 the source. Ordinary web links still open in a new browser tab.
 
 - The preview shows the file as it is on disk now, not as it was when the reply was written. Only the first 1 MB of a

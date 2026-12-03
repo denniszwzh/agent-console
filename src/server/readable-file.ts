@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { IMAGE_EXTENSIONS } from '../shared/images.js';
 import { dataDir, pathKey } from './paths.js';
-import { projectOf } from './project.js';
+import { projectOf, workTreeOf } from './project.js';
 import { agentHomeDirs, isInside, isSensitiveName, realOr, tooBroad } from './turn-files.js';
 
 /** 'no-root': no root survived the root checks; decided before the requested path is examined. */
@@ -22,6 +22,8 @@ export interface ReadableOptions {
   agentDirs?: string[];
   /** The project root; undefined derives it from cwd, null means there is none. */
   projectRoot?: string | null;
+  /** The git work tree root holding cwd; undefined derives it from cwd, null means there is none. */
+  workTree?: string | null;
 }
 
 /** Most bytes a preview reads. */
@@ -162,7 +164,7 @@ const deny = (reason: ReadableDenied): ReadableResult => ({ ok: false, reason })
 
 /**
  * Decides whether the panel may read `requested`, and returns its real path when it may.
- * Roots are cwd and the project root (each as given and resolved), minus the home folder, drive
+ * Roots are cwd, the project root and the work tree root (each as given and resolved), minus the home folder, drive
  * roots, network paths and anything inside a blocked place; when none is left the answer is
  * 'no-root', whatever was requested. A path is first checked as text ('invalid', 'outside',
  * 'sensitive'); then its real path is checked again, and any failure from that point on is
@@ -187,11 +189,13 @@ export function resolveReadableFile(cwd: string, baseDir: string, requested: str
     // projectOf reads the disk, so it only runs for a cwd that passed the checks above.
     const projectRoot =
       opts.projectRoot === undefined ? (usable(cwd) ? (projectOf(cwd)?.root ?? null) : null) : opts.projectRoot;
+    // A linked worktree may sit outside its main repository; its own checkout is in scope too.
+    const workTree = opts.workTree === undefined ? (usable(cwd) ? (workTreeOf(cwd) ?? null) : null) : opts.workTree;
     // The home folder, any folder above it, and drive roots are too broad to serve as roots.
     const unsafeRoot = (r: string) =>
       homes.some((h) => tooBroad(r, h) || isInside(h, r)) || inBlockedPlace(r, g);
     const roots: { literal: string; real: string }[] = [];
-    for (const r of uniqueByKey([cwd, projectRoot].filter(usable).flatMap((r) => [path.resolve(r), realOr(r)]))) {
+    for (const r of uniqueByKey([cwd, projectRoot, workTree].filter(usable).flatMap((r) => [path.resolve(r), realOr(r)]))) {
       const real = realOr(r);
       if (!/^[\\/]{2}/.test(real) && !unsafeRoot(r) && !unsafeRoot(real)) roots.push({ literal: r, real });
     }
@@ -217,6 +221,22 @@ export function resolveReadableFile(cwd: string, baseDir: string, requested: str
   } catch {
     return deny('unavailable');
   }
+}
+
+/**
+ * resolveReadableFile for a path written in a reply or answer. Agents write paths relative to the
+ * work tree root, but cwd is wherever the session's shell was when the turn ended (after a `cd`).
+ * So a relative path that cannot be read under baseDir is tried once more from the work tree root.
+ * The first answer stands unless that second try finds the file; both tries pass the same guard.
+ */
+export function resolveLinkedFile(cwd: string, baseDir: string, requested: string, opts: ReadableOptions = {}): ReadableResult {
+  const first = resolveReadableFile(cwd, baseDir, requested, opts);
+  if (first.ok || first.reason !== 'unavailable' || typeof requested !== 'string' || path.isAbsolute(requested)) return first;
+  // workTreeOf skips relative and network folders and never throws.
+  const workTree = opts.workTree === undefined ? workTreeOf(cwd) : opts.workTree;
+  if (!workTree || pathKey(path.resolve(workTree)) === pathKey(path.resolve(baseDir))) return first;
+  const second = resolveReadableFile(cwd, workTree, requested, { ...opts, workTree });
+  return second.ok ? second : first;
 }
 
 export interface PreviewRead {

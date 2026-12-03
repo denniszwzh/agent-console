@@ -1,10 +1,14 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { IMAGE_CONTENT_TYPES, imageExtension, isLocalImagePath } from '../shared/images.js';
 import type { ReviewUnit } from '../shared/types.js';
+import { pathKey } from './paths.js';
+import { workTreeOf } from './project.js';
+import { isInside, tooBroad } from './turn-files.js';
 
 /** URLs used with image syntax (inline or by reference) in a Markdown document. */
 export function markdownImageRefs(content: string): string[] {
@@ -38,6 +42,8 @@ function isMarkdownFile(language: string | undefined): boolean {
 interface ImageScope {
   refs: string[];
   baseDir: string;
+  /** Text the agent wrote (the reply or an answer): its paths are relative to the work tree root. */
+  agentText: boolean;
 }
 
 /**
@@ -45,22 +51,26 @@ interface ImageScope {
  * answer ('msg:<messageId>'). Null when the source does not exist.
  */
 function imageScope(unit: ReviewUnit, sourceId: string, requested: string): ImageScope | null {
-  if (sourceId === unit.reply.id) return { refs: markdownImageRefs(unit.reply.content), baseDir: unit.cwd };
+  if (sourceId === unit.reply.id) return { refs: markdownImageRefs(unit.reply.content), baseDir: unit.cwd, agentText: true };
   if (sourceId.startsWith('msg:')) {
     const messageId = sourceId.slice('msg:'.length);
     for (const t of unit.threads) {
       const m = t.messages.find((x) => x.id === messageId && x.role === 'assistant');
-      if (m) return { refs: markdownImageRefs(m.content), baseDir: unit.cwd };
+      if (m) return { refs: markdownImageRefs(m.content), baseDir: unit.cwd, agentText: true };
     }
     return null;
   }
   const file = unit.files.find((f) => f.id === sourceId);
   if (!file?.path) return null;
   // An image file shows itself; its path is relative to the unit cwd.
-  if (file.image && requested === file.path) return { refs: [file.path], baseDir: unit.cwd };
+  if (file.image && requested === file.path) return { refs: [file.path], baseDir: unit.cwd, agentText: false };
   if (!isMarkdownFile(file.language)) return null;
   // A Markdown file's relative images resolve against the file's own directory.
-  return { refs: markdownImageRefs(file.content), baseDir: path.dirname(path.resolve(unit.cwd, file.path)) };
+  return {
+    refs: markdownImageRefs(file.content),
+    baseDir: path.dirname(path.resolve(unit.cwd, file.path)),
+    agentText: false,
+  };
 }
 
 export interface ResolvedImage {
@@ -86,14 +96,22 @@ export function resolveUnitImage(unit: ReviewUnit, sourceId: string, requested: 
   } catch {
     /* keep the literal path only */
   }
-  for (const c of candidates) {
-    const file = path.resolve(scope.baseDir, c);
-    // Never touch network shares or device paths (e.g. \\host\share, \\?\...).
-    if (file.startsWith('\\\\') || file.startsWith('//')) return null;
-    try {
-      if (fs.statSync(file).isFile()) return { file, contentType };
-    } catch {
-      /* try the next candidate */
+  // Agents write paths relative to the work tree root, while cwd follows the session's last `cd`.
+  const bases = [scope.baseDir];
+  const workTree = scope.agentText ? workTreeOf(unit.cwd) : undefined;
+  // A repository in the home folder (dotfiles) or above it is never a base, as in the file guard.
+  const broad = (d: string) => tooBroad(d) || isInside(os.homedir(), d);
+  if (workTree && !broad(workTree) && pathKey(workTree) !== pathKey(path.resolve(scope.baseDir))) bases.push(workTree);
+  for (const base of bases) {
+    for (const c of candidates) {
+      const file = path.resolve(base, c);
+      // Never touch network shares or device paths (e.g. \\host\share, \\?\...).
+      if (file.startsWith('\\\\') || file.startsWith('//')) return null;
+      try {
+        if (fs.statSync(file).isFile()) return { file, contentType };
+      } catch {
+        /* try the next candidate */
+      }
     }
   }
   return null;

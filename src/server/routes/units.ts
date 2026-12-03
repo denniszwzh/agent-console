@@ -7,7 +7,7 @@ import type { EventBus } from '../events.js';
 import { resolveUnitImage } from '../images.js';
 import { fileLinkScope } from '../link-scope.js';
 import { pathKey } from '../paths.js';
-import { readFilePreview, resolveReadableFile } from '../readable-file.js';
+import { readFilePreview, resolveLinkedFile, resolveReadableFile } from '../readable-file.js';
 import { parseFileHref } from '../../shared/file-links.js';
 import { takeSnapshot } from '../snapshot.js';
 import type { UnitStore } from '../store.js';
@@ -154,7 +154,9 @@ export function registerUnitRoutes(
     if (!scope.hrefs.includes(href)) return reply.code(403).send({ error: 'Not a file link in this source' });
     const parsed = parseFileHref(href);
     if (!parsed) return reply.code(400).send({ error: 'Not a file path' });
-    const result = resolveReadableFile(unit.cwd, scope.baseDir, parsed.path);
+    // Only the agent's own text gets the work tree fallback; a Markdown file's links follow CommonMark.
+    const resolve = scope.agentText ? resolveLinkedFile : resolveReadableFile;
+    const result = resolve(unit.cwd, scope.baseDir, parsed.path);
     if (!result.ok) {
       if (result.reason === 'no-root') return reply.code(403).send({ error: NO_ROOT_MESSAGE });
       if (result.reason === 'outside') return reply.code(403).send({ error: "This file is outside the session's folder" });

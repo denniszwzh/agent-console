@@ -7,6 +7,7 @@ import { projectOf } from '../../src/server/project.js';
 import {
   PREVIEW_MAX_BYTES,
   readFilePreview,
+  resolveLinkedFile,
   resolveReadableFile,
   type ReadableOptions,
 } from '../../src/server/readable-file.js';
@@ -55,6 +56,7 @@ const opts = (extra: Partial<ReadableOptions> = {}): ReadableOptions => ({
   excludedDirs: [path.join(repo, 'data')],
   agentDirs: [agenthome],
   projectRoot: null,
+  workTree: null,
   ...extra,
 });
 const read = (cwd: string, requested: string, extra: Partial<ReadableOptions> = {}, baseDir = cwd) =>
@@ -453,6 +455,76 @@ describe('resolveReadableFile: failures that need the disk', () => {
   it.skipIf(!win)('trailing dots in a folder name do not slip past excluded dirs', () => {
     expect(read(repo, 'data./x.txt')).toEqual(denied('unavailable'));
     expect(read(repo, 'data /x.txt')).toEqual(denied('unavailable'));
+  });
+});
+
+describe('resolveLinkedFile: paths written from the work tree root', () => {
+  // The session ran `cd src`, so the hook reported repo/src as cwd while links stay relative to repo.
+  const link = (cwd: string, requested: string, extra: Partial<ReadableOptions> = {}, baseDir = cwd) =>
+    resolveLinkedFile(cwd, baseDir, requested, opts(extra));
+
+  it('falls back to the work tree root when the path is missing under cwd', () => {
+    const cwd = path.join(repo, 'src');
+    expect(read(cwd, 'src/a.ts', { workTree: repo })).toEqual(denied('unavailable'));
+    expect(link(cwd, 'src/a.ts', { workTree: repo })).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+  });
+
+  it('finds the work tree on its own when none is given', () => {
+    expect(link(path.join(repo, 'src'), 'src/a.ts', { workTree: undefined })).toEqual(ok(path.join(repo, 'src', 'a.ts')));
+  });
+
+  it('prefers the file under cwd when both exist', () => {
+    const cwd = path.join(repo, 'src');
+    write(path.join(cwd, 'src', 'a.ts'));
+    expect(link(cwd, 'src/a.ts', { workTree: repo })).toEqual(ok(path.join(cwd, 'src', 'a.ts')));
+  });
+
+  it('keeps the first answer when the fallback fails too', () => {
+    const cwd = path.join(repo, 'src');
+    expect(link(cwd, 'src/missing.ts', { workTree: repo })).toEqual(denied('unavailable'));
+    // The fallback would hit repo/.env, but the answer stays the one for repo/src/.env.
+    expect(link(cwd, 'x/../.env', { workTree: repo })).toEqual(denied('sensitive'));
+  });
+
+  it('never falls back for an absolute path', () => {
+    const cwd = path.join(repo, 'src');
+    expect(link(cwd, path.join(cwd, 'src', 'a.ts'), { workTree: repo })).toEqual(denied('unavailable'));
+  });
+
+  it("serves a worktree's own copy, not the main repository's", () => {
+    // main/.claude/worktrees/w is a linked worktree of main; both hold scripts/x.css.
+    const main = path.join(dir, 'main');
+    const wt = path.join(main, '.claude', 'worktrees', 'w');
+    fs.mkdirSync(path.join(main, '.git', 'worktrees', 'w'), { recursive: true });
+    write(path.join(main, 'scripts', 'x.css'));
+    write(path.join(wt, 'scripts', 'x.css'));
+    fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'w')}\n`);
+    const cwd = path.join(wt, 'scripts', 'deep');
+    fs.mkdirSync(cwd);
+    const result = link(cwd, 'scripts/x.css', { workTree: undefined, projectRoot: undefined });
+    expect(result).toEqual(ok(path.join(wt, 'scripts', 'x.css')));
+  });
+
+  it('accepts a linked worktree outside its main repository as a root', () => {
+    const main = path.join(dir, 'main2');
+    const wt = path.join(dir, 'outer-wt');
+    fs.mkdirSync(path.join(main, '.git', 'worktrees', 'o'), { recursive: true });
+    write(path.join(wt, 'a.ts'));
+    fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'o')}\n`);
+    const cwd = path.join(wt, 'sub');
+    fs.mkdirSync(cwd);
+    const auto = { workTree: undefined, projectRoot: undefined };
+    expect(link(cwd, 'a.ts', auto)).toEqual(ok(path.join(wt, 'a.ts')));
+    // "Add to review" sends the real path back; it must pass the guard on its own.
+    expect(read(cwd, path.join(wt, 'a.ts'), auto)).toEqual(ok(path.join(wt, 'a.ts')));
+  });
+
+  it('never takes the home folder as a work tree', () => {
+    // A dotfiles repository in the home folder must not open the whole home folder.
+    fs.mkdirSync(path.join(dir, '.git'));
+    const cwd = path.join(dir, 'proj');
+    fs.mkdirSync(cwd);
+    expect(link(cwd, 'outside.txt', { workTree: undefined })).toEqual(denied('unavailable'));
   });
 });
 

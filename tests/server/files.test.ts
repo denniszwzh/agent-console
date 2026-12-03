@@ -123,6 +123,39 @@ describe('GET /api/units/:id/image', () => {
     expect(res.rawPayload.equals(PNG)).toBe(true);
   });
 
+  it('resolves an image from the work tree root after the session changed folder', async () => {
+    mkdirSync(join(work, '.git'));
+    mkdirSync(join(work, 'sub'));
+    writeFileSync(join(work, 'img', 'ok.png'), PNG);
+    const { app } = setup({ cwd: join(work, 'sub') });
+    const res = await app.inject({ method: 'GET', url: imageUrl('img/ok.png'), headers });
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.equals(PNG)).toBe(true);
+  });
+
+  it('prefers the image under cwd when the work tree root has one too', async () => {
+    const GIF = Buffer.from('GIF89a');
+    mkdirSync(join(work, '.git'));
+    mkdirSync(join(work, 'sub', 'img'), { recursive: true });
+    writeFileSync(join(work, 'img', 'ok.png'), PNG);
+    writeFileSync(join(work, 'sub', 'img', 'ok.png'), GIF);
+    const { app } = setup({ cwd: join(work, 'sub') });
+    const res = await app.inject({ method: 'GET', url: imageUrl('img/ok.png'), headers });
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.equals(GIF)).toBe(true);
+  });
+
+  it("keeps a Markdown file's images relative to the file, without the fallback", async () => {
+    mkdirSync(join(work, '.git'));
+    mkdirSync(join(work, 'docs'));
+    writeFileSync(join(work, 'img', 'flow.png'), PNG);
+    const { app } = setup({
+      files: [{ id: 'f1', kind: 'file', path: 'docs/spec.md', content: '![flow](img/flow.png)', blocks: [], language: 'md' }],
+    });
+    const res = await app.inject({ method: 'GET', url: imageUrl('img/flow.png', 'f1'), headers });
+    expect(res.statusCode).toBe(404);
+  });
+
   it('serves a reference only under the source that makes it', async () => {
     writeFileSync(join(work, 'img', 'ok.png'), PNG);
     writeFileSync(join(work, 'img', 'b.gif'), 'GIF89a');
