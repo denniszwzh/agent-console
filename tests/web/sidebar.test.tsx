@@ -84,18 +84,10 @@ describe('Sidebar toolbar and project ordering', () => {
     expect(JSON.parse(localStorage.getItem('agent-console.groups-collapsed')!)).toEqual([]);
   });
 
-  it('moves a project with the arrow buttons', () => {
-    const { onMoveProject } = renderSidebar();
-    fireEvent.click(screen.getByRole('button', { name: 'Move b up' }));
-    expect(onMoveProject).toHaveBeenCalledWith({ key: 'b', target: 'a', place: 'swap' }, ['a', 'b', 'c']);
-    expect((screen.getByRole('button', { name: 'Move a up' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Move c down' }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('arrow moves skip hidden projects', () => {
-    const { onMoveProject } = renderSidebar({ shownSessions: [SESSIONS[0], SESSIONS[2]] });
-    fireEvent.click(screen.getByRole('button', { name: 'Move c up' }));
-    expect(onMoveProject).toHaveBeenCalledWith({ key: 'c', target: 'a', place: 'swap' }, ['a', 'c', 'b']);
+  it('has no up or down buttons: projects are reordered by dragging', () => {
+    renderSidebar();
+    expect(screen.queryByRole('button', { name: /Move .* (up|down)/ })).toBeNull();
+    expect(document.querySelectorAll('.project-grip')).toHaveLength(3);
   });
 
   describe('dragging a group', () => {
@@ -285,13 +277,13 @@ describe('Sidebar toolbar and project ordering', () => {
         delete (HTMLElement.prototype as { offsetTop?: number }).offsetTop;
       });
 
-      /** Sidebar whose order follows its own moves, the way the panel's settings hook does. */
-      function Harness() {
+      /** Sidebar whose order follows its own moves, the way the panel's settings hook does; `projectOrder` overrides it. */
+      function Harness({ projectOrder }: { projectOrder?: string[] }) {
         const [order, setOrder] = useState(['a', 'b', 'c']);
         return (
           <Sidebar
             sessions={SESSIONS}
-            projectOrder={order}
+            projectOrder={projectOrder ?? order}
             unitsBySession={UNITS}
             selectedSession={null}
             onSelect={() => {}}
@@ -300,15 +292,15 @@ describe('Sidebar toolbar and project ordering', () => {
         );
       }
 
-      it('slides the groups after an arrow move', () => {
-        const { container } = render(<Harness />);
-        fireEvent.click(screen.getByRole('button', { name: 'Move c up' }));
+      it('slides the groups when the order changes elsewhere', () => {
+        const { container, rerender } = render(<Harness />);
+        rerender(<Harness projectOrder={['a', 'c', 'b']} />);
         expect(names(container)).toEqual(['a', 'c', 'b']);
         expect(animate).toHaveBeenCalledTimes(2);
       });
 
       it('does not slide again after a drag lands', () => {
-        const { container } = render(<Harness />);
+        const { container, rerender } = render(<Harness />);
         const [, , c] = layOut(container);
         press(c, 100);
         fireEvent.pointerMove(window, { pointerId: 1, clientY: 0 });
@@ -316,7 +308,8 @@ describe('Sidebar toolbar and project ordering', () => {
         act(() => vi.advanceTimersByTime(200));
         expect(names(container)).toEqual(['c', 'a', 'b']);
         expect(animate).not.toHaveBeenCalled();
-        fireEvent.click(screen.getByRole('button', { name: 'Move a up' }));
+        // The skip covers only the render that completed the drag.
+        rerender(<Harness projectOrder={['a', 'b', 'c']} />);
         expect(animate).toHaveBeenCalled();
       });
     });
@@ -336,8 +329,8 @@ describe('Sidebar toolbar and project ordering', () => {
   });
 
   it('hides reorder controls and the day menu without handlers', () => {
-    renderSidebar({ onMoveProject: undefined, onRecentDaysChange: undefined });
-    expect(screen.queryByRole('button', { name: /Move .* up/ })).toBeNull();
+    const { container } = renderSidebar({ onMoveProject: undefined, onRecentDaysChange: undefined });
+    expect(container.querySelector('.project-grip')).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
   });
 

@@ -28,10 +28,6 @@ describe('applyMove', () => {
     expect(applyMove(['a', 'b', 'c'], ['a', 'b', 'c'], { key: 'a', target: 'c', place: 'after' })).toEqual(['b', 'c', 'a']);
   });
 
-  it('swaps with a visible neighbour and leaves hidden keys in place', () => {
-    expect(applyMove(['a', 'h', 'b'], ['a', 'h', 'b'], { key: 'b', target: 'a', place: 'swap' })).toEqual(['b', 'h', 'a']);
-  });
-
   it('writes new projects into the order', () => {
     expect(applyMove(['a'], ['n', 'a'], { key: 'a', target: 'n', place: 'before' })).toEqual(['a', 'n']);
   });
@@ -48,7 +44,7 @@ describe('applyMove', () => {
   it('is a no-op for unknown keys or self moves', () => {
     expect(applyMove(['a', 'b'], ['a', 'b'], { key: 'x', target: 'a', place: 'before' })).toEqual(['a', 'b']);
     expect(applyMove(['a', 'b'], ['a', 'b'], { key: 'a', target: 'x', place: 'after' })).toEqual(['a', 'b']);
-    expect(applyMove(['a', 'b'], ['a', 'b'], { key: 'a', target: 'a', place: 'swap' })).toEqual(['a', 'b']);
+    expect(applyMove(['a', 'b'], ['a', 'b'], { key: 'a', target: 'a', place: 'before' })).toEqual(['a', 'b']);
   });
 
   it('drops stale keys from the end past the cap', () => {

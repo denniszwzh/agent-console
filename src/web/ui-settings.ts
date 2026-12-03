@@ -101,7 +101,8 @@ interface Deferred {
  *
  * While a PUT is in flight, settings from events and reloads are held back: the server emits its event (and may
  * answer a GET) after the write but before the PUT answer, so taking them at once would apply the in-flight intent
- * twice, which undoes a swap on screen. Once the PUT settles its answer is taken first, then the held-back value.
+ * twice, and taking a forced reload read before the write would undo it. Once the PUT settles its answer is taken
+ * first, then the held-back value.
  */
 export function useUiSettings(client: UiSettingsClient, onError: (e: unknown) => void): UiSettingsSync {
   const clientRef = useRef(client);

@@ -149,7 +149,7 @@ export function Sidebar({
     if (drag && !drag.settling && drag.keys.join('\n') !== orderKey) dragRef.current?.cancel();
   }, [drag, orderKey]);
 
-  // FLIP: when the order changes (arrow buttons, another tab), slide each group from where it was. A finished drag
+  // FLIP: when the order changes (another tab, the remote entry), slide each group from where it was. A finished drag
   // is skipped: its groups already sit in their new places on screen.
   useLayoutEffect(() => {
     const order = groups.map((g) => g.key).join('\n');
@@ -354,34 +354,6 @@ export function Sidebar({
                   <span className="project-name">{g.name}</span>
                   {open > 0 && <span className="open-count">{open} answering</span>}
                 </button>
-                {onMoveProject && (
-                  <span className="project-moves">
-                    <button
-                      type="button"
-                      className="project-move"
-                      aria-label={`Move ${g.name} up`}
-                      title="Move up"
-                      disabled={i === 0}
-                      onClick={() => move({ key: g.key, target: groups[i - 1].key, place: 'swap' })}
-                    >
-                      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
-                        <path d="m6 15 6-6 6 6" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      className="project-move"
-                      aria-label={`Move ${g.name} down`}
-                      title="Move down"
-                      disabled={i === groups.length - 1}
-                      onClick={() => move({ key: g.key, target: groups[i + 1].key, place: 'swap' })}
-                    >
-                      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    </button>
-                  </span>
-                )}
               </div>
               {isOpen && (
                 <ul className="session-list">

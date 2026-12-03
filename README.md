@@ -324,8 +324,8 @@ orange, Codex sessions in green.
 The toolbar above the list has a day menu (1, 3, 7, 14 or 30 days, or all time) that hides conversations with no
 change in that period, together with projects left empty by it. A conversation that is responding, selected, or
 has a thread answering stays listed regardless. **Collapse all** / **Expand all** folds every group at once.
-Drag a project onto another, or use its up and down buttons, to reorder projects. The order and the day setting are
-stored in `~/.agent-console/ui-settings.json`, shared by the local and the remote entry, and synced live between open
+Drag a project by its handle (the dots left of its name; touch works too) to reorder projects: it lifts, the others
+make room, and it settles where you let go. The order and the day setting are stored in `~/.agent-console/ui-settings.json`, shared by the local and the remote entry, and synced live between open
 panels.
 
 Selecting a session shows the whole session as one conversation, like the terminal: each turn's prompts, then the

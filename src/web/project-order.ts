@@ -4,7 +4,7 @@ import type { ProjectGroup } from './grouping.js';
 export interface ProjectMove {
   key: string;
   target: string;
-  place: 'before' | 'after' | 'swap';
+  place: 'before' | 'after';
 }
 
 /** Groups missing from `projectOrder` come first (auto order), then the ordered ones; unknown order keys are ignored. */
@@ -40,14 +40,9 @@ export function applyMove(projectOrder: readonly string[], presentKeys: readonly
   const to = full.indexOf(move.target);
   if (from < 0 || to < 0 || move.key === move.target) return full;
 
-  if (move.place === 'swap') {
-    full[from] = move.target;
-    full[to] = move.key;
-  } else {
-    full.splice(from, 1);
-    const at = full.indexOf(move.target);
-    full.splice(move.place === 'before' ? at : at + 1, 0, move.key);
-  }
+  full.splice(from, 1);
+  const at = full.indexOf(move.target);
+  full.splice(move.place === 'before' ? at : at + 1, 0, move.key);
 
   const present = new Set(presentKeys);
   while (full.length > MAX_PROJECT_ORDER) {

@@ -263,46 +263,46 @@ describe('useUiSettings', () => {
     expect(s.hook.result.current.settings).toEqual(settings(3, ['a'], 7));
   });
 
-  // Swap is not idempotent: applying it to settings that already contain it undoes it.
-  const swap = {
+  const moveB = {
     kind: 'move' as const,
-    move: { key: 'b', target: 'a', place: 'swap' as const },
+    move: { key: 'b', target: 'a', place: 'before' as const },
     presentKeys: ['a', 'b'],
   };
 
-  it("keeps an in-flight swap shown when the server's own event arrives before the PUT answer", async () => {
+  // Every intent is idempotent now, so these tests show the holding through a second change (someone else's
+  // recentDays) that must not appear before the in-flight PUT settles.
+  it('holds back an event that arrives while a PUT is in flight', async () => {
     const s = setup();
     await seed(s, settings(3, ['a', 'b']));
-    act(() => s.hook.result.current.change(swap));
+    act(() => s.hook.result.current.change(moveB));
     expect(s.hook.result.current.settings.projectOrder).toEqual(['b', 'a']);
-    // The server emits the event before it answers the PUT.
-    act(() => s.hook.result.current.receive(settings(4, ['b', 'a'])));
-    expect(s.hook.result.current.settings.projectOrder).toEqual(['b', 'a']);
+    act(() => s.hook.result.current.receive(settings(5, ['b', 'a'], 7)));
+    expect(s.hook.result.current.settings).toEqual(settings(3, ['b', 'a']));
     await act(async () => s.puts[0].resolve(settings(4, ['b', 'a'])));
-    expect(s.hook.result.current.settings).toEqual(settings(4, ['b', 'a']));
+    expect(s.hook.result.current.settings).toEqual(settings(5, ['b', 'a'], 7));
   });
 
-  it("keeps a replayed swap shown when the server's own event arrives before the replay's answer", async () => {
+  it("holds back an event that arrives before a replay's answer", async () => {
     const s = setup();
     await seed(s, settings(3, ['a', 'b']));
-    act(() => s.hook.result.current.change(swap));
+    act(() => s.hook.result.current.change(moveB));
     await act(async () => s.puts[0].reject(conflict(settings(9, ['x', 'a', 'b']))));
     expect(s.puts[1].patch).toEqual({ revision: 9, projectOrder: ['x', 'b', 'a'] });
     expect(s.hook.result.current.settings.projectOrder).toEqual(['x', 'b', 'a']);
-    act(() => s.hook.result.current.receive(settings(10, ['x', 'b', 'a'])));
-    expect(s.hook.result.current.settings.projectOrder).toEqual(['x', 'b', 'a']);
+    act(() => s.hook.result.current.receive(settings(11, ['x', 'b', 'a'], 7)));
+    expect(s.hook.result.current.settings.recentDays).toBeNull();
     await act(async () => s.puts[1].resolve(settings(10, ['x', 'b', 'a'])));
-    expect(s.hook.result.current.settings).toEqual(settings(10, ['x', 'b', 'a']));
+    expect(s.hook.result.current.settings).toEqual(settings(11, ['x', 'b', 'a'], 7));
     expect(s.onError).not.toHaveBeenCalled();
   });
 
   it('applies a forced reload that lands during an in-flight PUT only after the PUT settles', async () => {
     const s = setup();
     await seed(s, settings(3, ['a', 'b']));
-    act(() => s.hook.result.current.change(swap));
+    act(() => s.hook.result.current.change(moveB));
     await act(async () => {
       const done = s.hook.result.current.reload(true);
-      // Read after the write and after someone else's change: it already contains the swap.
+      // Read after the write and after someone else's change: it already contains the move.
       s.gets[s.gets.length - 1].resolve(settings(5, ['b', 'a'], 7));
       await done;
     });
@@ -314,7 +314,7 @@ describe('useUiSettings', () => {
   it('does not let a forced reload read before an in-flight PUT undo that PUT', async () => {
     const s = setup();
     await seed(s, settings(3, ['a', 'b']));
-    act(() => s.hook.result.current.change(swap));
+    act(() => s.hook.result.current.change(moveB));
     await act(async () => {
       const done = s.hook.result.current.reload(true);
       s.gets[s.gets.length - 1].resolve(settings(3, ['a', 'b']));
