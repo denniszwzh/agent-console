@@ -1,0 +1,25 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll } from 'vitest';
+
+// Every test file gets its own throwaway home, so no test can touch the real one.
+// Created synchronously at module load so the variables are set before test files import code.
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-console-test-home-'));
+const sub = (name: string): string => {
+  const dir = path.join(root, name);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+const home = sub('home');
+process.env.HOME = home;
+process.env.USERPROFILE = home;
+process.env.APPDATA = sub('appdata');
+process.env.XDG_CONFIG_HOME = sub('xdg-config');
+process.env.AGENT_CONSOLE_HOME = sub('agent-console');
+process.env.CODEX_HOME = sub('codex');
+
+afterAll(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});

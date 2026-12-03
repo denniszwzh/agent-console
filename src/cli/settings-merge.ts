@@ -44,15 +44,15 @@ function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-/** Removes our entries from a group list; groups left empty by that are dropped. */
-function stripOurs(groups: Group[]): Group[] {
+/** Removes our entries from a group list (except commands `keep` accepts); groups left empty by that are dropped. */
+function stripOurs(groups: Group[], keep: (command: string) => boolean = () => false): Group[] {
   const out: Group[] = [];
   for (const g of groups) {
     if (!g || !Array.isArray(g.hooks)) {
       out.push(g);
       continue;
     }
-    const kept = g.hooks.filter((h) => !isOurs(h?.command));
+    const kept = g.hooks.filter((h) => !isOurs(h?.command) || keep(h.command as string));
     if (kept.length === g.hooks.length) out.push(g);
     else if (kept.length > 0) out.push({ ...g, hooks: kept });
   }
@@ -108,14 +108,33 @@ function addEvents<K extends string>(
   timeouts: Partial<Record<K, number>> = {},
 ): object {
   assertHooksShape(settings);
-  // Strip first so repeated calls (and stale paths) never duplicate our entries.
-  const out = removeHooks(settings) as Json;
+  // Drop our entries from events we do not manage; managed events are handled one by one below.
+  const out = clone(settings) as Json;
   const hooks = (out.hooks && typeof out.hooks === 'object' ? out.hooks : {}) as Json;
+  for (const event of Object.keys(hooks)) {
+    if ((events as string[]).includes(event) || !Array.isArray(hooks[event])) continue;
+    const after = stripOurs(hooks[event] as Group[]);
+    if (after.length > 0) hooks[event] = after;
+    else delete hooks[event];
+  }
   for (const event of events) {
+    const wanted = hookCmds[event];
     const groups = Array.isArray(hooks[event]) ? (hooks[event] as Group[]) : [];
-    const timeout = timeouts[event];
-    groups.push({ hooks: [{ type: 'command', command: hookCmds[event], ...(timeout ? { timeout } : {}) }] });
-    hooks[event] = groups;
+    // An identical command of ours stays where it is (so re-running never reorders other tools' hooks).
+    // Any other command of ours is stale and is removed; a missing one is appended.
+    let found = false;
+    const kept = stripOurs(groups, (c) => {
+      if (c === wanted && !found) {
+        found = true;
+        return true;
+      }
+      return false;
+    });
+    if (!found) {
+      const timeout = timeouts[event];
+      kept.push({ hooks: [{ type: 'command', command: wanted, ...(timeout ? { timeout } : {}) }] });
+    }
+    hooks[event] = kept;
   }
   out.hooks = hooks;
   return out;
