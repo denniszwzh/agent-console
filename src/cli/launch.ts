@@ -24,10 +24,12 @@ export async function probeRunningConsole(): Promise<boolean> {
 }
 
 export interface LaunchDeps {
-  start: () => Promise<void>;
+  start: (opts: { showToken: boolean }) => Promise<void>;
   probe: () => Promise<boolean>;
   openBrowser: (url: string) => void;
   log: (s: string) => void;
+  /** Open the browser (default true). When false, nothing signed in is opened or printed. */
+  open: boolean;
   error: (s: string) => void;
 }
 
@@ -36,16 +38,20 @@ export interface LaunchDeps {
  * exit code when there is nothing more to do (a second launch while one already runs).
  */
 export async function launch(deps: Partial<LaunchDeps> = {}): Promise<number | null> {
-  const d: LaunchDeps = { start, probe: probeRunningConsole, openBrowser, log: console.log, error: console.error, ...deps };
+  const d: LaunchDeps = { start, probe: probeRunningConsole, openBrowser, log: console.log, open: true, error: console.error, ...deps };
   const port = readConfig().port;
   try {
-    await d.start();
+    await d.start({ showToken: d.open });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
     const info = readServerInfo();
     if (info && (await d.probe())) {
-      d.log(`Agent Console is already running on port ${info.port}; opening it.`);
-      d.openBrowser(`http://127.0.0.1:${info.port}/auth?token=${ensureToken()}`);
+      if (d.open) {
+        d.log(`Agent Console is already running on port ${info.port}; opening it.`);
+        d.openBrowser(`http://127.0.0.1:${info.port}/auth?token=${ensureToken()}`);
+      } else {
+        d.log(`Agent Console is already running on port ${info.port}.`);
+      }
       return 0;
     }
     d.error(
@@ -54,6 +60,6 @@ export async function launch(deps: Partial<LaunchDeps> = {}): Promise<number | n
     );
     return 1;
   }
-  d.openBrowser(`http://127.0.0.1:${port}/auth?token=${ensureToken()}`);
+  if (d.open) d.openBrowser(`http://127.0.0.1:${port}/auth?token=${ensureToken()}`);
   return null;
 }

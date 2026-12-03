@@ -1,49 +1,86 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parseCliArgs, UsageError, type CliArgs } from './args.js';
 import { defaultTargets, runInstall, runUninstall } from './install.js';
 import { launch } from './launch.js';
 import { runLogoutAll, runSetPassword } from './password-cli.js';
 import { closePipedInput } from './prompt.js';
 
+export * from './args.js';
 export * from './install.js';
 export * from './launch.js';
 export * from './password-cli.js';
 export * from './prompt.js';
 
-const USAGE = `Usage: agent-console [install | uninstall | set-password | logout-all]
+export const USAGE = `Usage: agent-console [command] [options]
 
   (no command)  start the server and open the browser
+  setup         check this machine and configure Agent Console
+  doctor        check the installation and print a report
+  client-kit    write the files a remote client needs
   install       add the Stop / UserPromptSubmit hooks to ~/.claude/settings.json
                 and the Stop / UserPromptSubmit / Interrupt hooks to ~/.codex/hooks.json
                 (if ~/.codex exists)
   uninstall     remove the hooks added by install
   set-password  set the username and password for the external (remote) entry;
                 signs out existing remote sessions
-  logout-all    sign out every remote session without changing the password`;
+  logout-all    sign out every remote session without changing the password
+
+Options:
+  --no-open           start without opening the browser (no token is printed)
+  --yes               answer yes to every confirmation
+  --no-hooks          setup: do not install the hooks
+  --remote / --no-remote            setup: enable or skip remote access
+  --host <name>       setup: a name clients use to reach this machine (repeatable)
+  --remote-port <n>   setup: port of the remote entry (1-65535)
+  --autostart / --no-autostart      setup: start at sign-in, or not
+  --json              doctor: print the report as JSON
+  --out <dir>         client-kit: output directory
+  -h, --help          show this help`;
 
 async function main(): Promise<void> {
-  const sub = process.argv[2];
-  if (sub === 'install') {
-    await runInstall(defaultTargets());
-  } else if (sub === 'uninstall') {
-    await runUninstall(defaultTargets());
-  } else if (sub === 'set-password') {
-    let ok = false;
-    try {
-      ok = await runSetPassword();
-    } finally {
-      closePipedInput();
-    }
-    if (!ok) process.exit(1);
-  } else if (sub === 'logout-all') {
-    if (!(await runLogoutAll())) process.exit(1);
-  } else if (sub === undefined) {
-    const code = await launch();
-    if (code !== null) process.exit(code);
-  } else {
-    console.error(USAGE);
+  let args: CliArgs;
+  try {
+    args = parseCliArgs(process.argv.slice(2));
+  } catch (e) {
+    if (!(e instanceof UsageError)) throw e;
+    console.error(`${e.message}
+
+${USAGE}`);
     process.exit(1);
+  }
+  switch (args.command) {
+    case 'help':
+      console.log(USAGE);
+      return;
+    case 'install':
+      await runInstall(defaultTargets());
+      return;
+    case 'uninstall':
+      await runUninstall(defaultTargets());
+      return;
+    case 'set-password': {
+      let ok = false;
+      try {
+        ok = await runSetPassword();
+      } finally {
+        closePipedInput();
+      }
+      if (!ok) process.exit(1);
+      return;
+    }
+    case 'logout-all':
+      if (!(await runLogoutAll())) process.exit(1);
+      return;
+    case 'setup':
+    case 'doctor':
+    case 'client-kit':
+      throw new Error('not implemented');
+    case 'start': {
+      const code = await launch({ open: args.open });
+      if (code !== null) process.exit(code);
+    }
   }
 }
 

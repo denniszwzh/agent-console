@@ -24,6 +24,7 @@ export async function applyChange(
   transform: (s: object) => object,
   confirm: (q: string) => Promise<boolean> = askYesNo,
   log: (s: string) => void = console.log,
+  view: { label: string; select: (s: object) => unknown } = { label: 'hooks', select: hooksOf },
 ): Promise<boolean> {
   const before = readSettings(settingsPath);
   let after: object;
@@ -33,13 +34,13 @@ export async function applyChange(
     if (e instanceof HooksShapeError) throw new Error(`"hooks" in ${path.basename(settingsPath)} is not an object; refusing to modify it`);
     throw e;
   }
-  const b = JSON.stringify(hooksOf(before), null, 2);
-  const a = JSON.stringify(hooksOf(after), null, 2);
+  const b = JSON.stringify(view.select(before), null, 2);
+  const a = JSON.stringify(view.select(after), null, 2);
   if (a === b) {
     log('Nothing to change.');
     return false;
   }
-  log(`File: ${settingsPath}\n--- hooks (before)\n${b}\n+++ hooks (after)\n${a}`);
+  log(`File: ${settingsPath}\n--- ${view.label} (before)\n${b}\n+++ ${view.label} (after)\n${a}`);
   if (!(await confirm('Apply? (y/N) '))) {
     log('Aborted. No changes written.');
     return false;
