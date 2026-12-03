@@ -2,11 +2,14 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseCliArgs, UsageError, type CliArgs } from './args.js';
+import { defaultAutostartEnv } from './autostart.js';
 import { defaultDoctorDeps, doctorExitCode, formatChecks, runDoctor } from './doctor.js';
 import { defaultTargets, runInstall, runUninstall } from './install.js';
 import { launch } from './launch.js';
 import { runLogoutAll, runSetPassword } from './password-cli.js';
+import { detectPlatform, realExec } from './platform.js';
 import { closePipedInput } from './prompt.js';
+import { defaultSetupDeps, formatSummary, runSetup } from './setup.js';
 
 export * from './args.js';
 export * from './install.js';
@@ -17,20 +20,20 @@ export * from './prompt.js';
 export const USAGE = `Usage: agent-console [command] [options]
 
   (no command)  start the server and open the browser
-  setup         check this machine and configure Agent Console
+  setup         set up hooks, remote access and start at login; safe to re-run
   doctor        check the installation and print a report
   client-kit    write the files a remote client needs
   install       add the Stop / UserPromptSubmit hooks to ~/.claude/settings.json
                 and the Stop / UserPromptSubmit / Interrupt hooks to ~/.codex/hooks.json
                 (if ~/.codex exists)
-  uninstall     remove the hooks added by install
+  uninstall     remove the hooks added by install, and start at login
   set-password  set the username and password for the external (remote) entry;
                 signs out existing remote sessions
   logout-all    sign out every remote session without changing the password
 
 Options:
   --no-open           start without opening the browser (no token is printed)
-  --yes               answer yes to every confirmation
+  --yes               answer yes to every confirmation (never sets a password)
   --no-hooks          setup: do not install the hooks
   --remote / --no-remote            setup: enable or skip remote access
   --host <name>       setup: a name clients use to reach this machine (repeatable)
@@ -59,7 +62,7 @@ ${USAGE}`);
       await runInstall(defaultTargets());
       return;
     case 'uninstall':
-      await runUninstall(defaultTargets());
+      await runUninstall(defaultTargets(), undefined, undefined, defaultAutostartEnv(realExec, detectPlatform()));
       return;
     case 'set-password': {
       let ok = false;
@@ -80,7 +83,12 @@ ${USAGE}`);
       process.exitCode = doctorExitCode(checks);
       return;
     }
-    case 'setup':
+    case 'setup': {
+      const r = await runSetup(args, defaultSetupDeps());
+      console.log(formatSummary(r));
+      // Exit explicitly so a leftover readline handle cannot keep the process alive.
+      process.exit(r.errors.length > 0 ? 1 : 0);
+    }
     case 'client-kit':
       throw new Error('not implemented');
     case 'start': {

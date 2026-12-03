@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { autostartFile, enableAutostart, type AutostartEnv } from '../../src/cli/autostart.js';
 import { CODEX_TRUST_NOTICE, codexHookCommands, runInstall, runUninstall } from '../../src/cli/main.js';
+import type { Exec } from '../../src/cli/platform.js';
 import { addCodexHooks, assertRecognisable, removeHooks } from '../../src/cli/settings-merge.js';
 
 const cmd = {
@@ -124,5 +126,42 @@ describe('runInstall / runUninstall (temp dirs only)', () => {
     const logs: string[] = [];
     await runUninstall({ claudeSettings: claude, codexDir: path.join(dir, 'nope') }, async () => true, (s) => logs.push(s));
     expect(logs.some((l) => l.startsWith('Skipping Codex'))).toBe(true);
+  });
+
+  describe('start at login', () => {
+    const exec: Exec = vi.fn(async () => ({ code: 0, stdout: '', stderr: '' }));
+    const env = (): AutostartEnv => ({
+      platform: 'linux',
+      nodePath: '/usr/bin/node',
+      mainJs: '/opt/agent-console/dist/cli/main.js',
+      startupDir: path.join(dir, 'startup'),
+      systemdUserDir: path.join(dir, 'systemd'),
+      serviceEnv: { PATH: '/usr/bin' },
+      exec,
+    });
+
+    it('uninstall also removes start-at-login after confirming', async () => {
+      const a = env();
+      await enableAutostart(a);
+      const unit = autostartFile(a)!;
+      expect(fs.existsSync(unit)).toBe(true);
+      const questions: string[] = [];
+      await runUninstall({ claudeSettings: claude, codexDir }, async (q) => (questions.push(q), true), quiet, a);
+      expect(fs.existsSync(unit)).toBe(false);
+      expect(questions.some((q) => /start at login/i.test(q))).toBe(true);
+    });
+
+    it('declining keeps start-at-login, and a missing Codex folder does not skip it', async () => {
+      const a = env();
+      await enableAutostart(a);
+      await runUninstall({ claudeSettings: claude, codexDir: path.join(dir, 'nope') }, async (q) => !/start at login/i.test(q), quiet, a);
+      expect(fs.existsSync(autostartFile(a)!)).toBe(true);
+    });
+
+    it('does not ask when start-at-login is not set up', async () => {
+      const questions: string[] = [];
+      await runUninstall({ claudeSettings: claude, codexDir }, async (q) => (questions.push(q), true), quiet, env());
+      expect(questions.some((q) => /start at login/i.test(q))).toBe(false);
+    });
   });
 });

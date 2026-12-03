@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { autostartFile, disableAutostart, type AutostartEnv } from './autostart.js';
 import { askYesNo } from './prompt.js';
 import { addCodexHooks, addHooks, assertRecognisable, HOOK_MARKER, HooksShapeError, removeHooks } from './settings-merge.js';
 
@@ -107,15 +108,26 @@ export async function runInstall(
   if (JSON.stringify(readSettings(hooksFile)).includes('codex-stop.js')) log(CODEX_TRUST_NOTICE);
 }
 
+/** Removes our hooks, then start at login (when `autostart` is given and it is set up), each after confirming. */
 export async function runUninstall(
   t: InstallTargets,
   confirm: (q: string) => Promise<boolean> = askYesNo,
   log: (s: string) => void = console.log,
+  autostart?: AutostartEnv,
 ): Promise<void> {
   await applyChange(t.claudeSettings, removeHooks, confirm, log);
-  if (!fs.existsSync(t.codexDir)) {
+  if (fs.existsSync(t.codexDir)) {
+    await applyChange(path.join(t.codexDir, 'hooks.json'), removeHooks, confirm, log);
+  } else {
     log(`Skipping Codex: ${t.codexDir} does not exist.`);
+  }
+  const file = autostart ? autostartFile(autostart) : null;
+  if (!autostart || !file || !fs.existsSync(file)) return;
+  log(`Start at login: ${file}`);
+  if (!(await confirm('Remove start at login? (y/N) '))) {
+    log('Kept start at login.');
     return;
   }
-  await applyChange(path.join(t.codexDir, 'hooks.json'), removeHooks, confirm, log);
+  await disableAutostart(autostart);
+  log('Start at login removed.');
 }
