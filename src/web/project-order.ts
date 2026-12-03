@@ -59,7 +59,41 @@ export function applyMove(projectOrder: readonly string[], presentKeys: readonly
   return full;
 }
 
-/** Whether a drop at `clientY` lands before or after the target row. */
-export function dropPlace(clientY: number, rect: { top: number; height: number }): 'before' | 'after' {
-  return clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+/** Vertical extent of one project group, measured when a drag starts. */
+export interface Span {
+  top: number;
+  bottom: number;
+}
+
+const middle = (s: Span) => (s.top + s.bottom) / 2;
+
+/**
+ * Where the group at `index`, dragged by `dy` pixels, would land. It takes a neighbour's slot once its leading edge
+ * (bottom when moving down, top when moving up) passes that neighbour's middle, so tall groups move as easily as
+ * short ones.
+ */
+export function dragTargetIndex(spans: readonly Span[], index: number, dy: number): number {
+  let target = index;
+  if (dy > 0) {
+    const edge = spans[index].bottom + dy;
+    for (let j = index + 1; j < spans.length && edge > middle(spans[j]); j++) target = j;
+  } else if (dy < 0) {
+    const edge = spans[index].top + dy;
+    for (let j = index - 1; j >= 0 && edge < middle(spans[j]); j--) target = j;
+  }
+  return target;
+}
+
+/** How far group `j` slides to make room while the group at `index` hovers over slot `target`. */
+export function dragShift(spans: readonly Span[], index: number, target: number, j: number): number {
+  if (target > index && j > index && j <= target) return spans[index].top - spans[index + 1].top;
+  if (target < index && j >= target && j < index) return spans[index].bottom - spans[index - 1].bottom;
+  return 0;
+}
+
+/** The offset that puts the dragged group exactly into slot `target`. */
+export function settleOffset(spans: readonly Span[], index: number, target: number): number {
+  if (target > index) return spans[target].bottom - spans[index].bottom;
+  if (target < index) return spans[target].top - spans[index].top;
+  return 0;
 }

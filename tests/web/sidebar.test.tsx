@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Sidebar } from '../../src/web/components/Sidebar.js';
 import type { SessionSummary } from '../../src/web/api.js';
 import type { ReviewUnit } from '../../src/shared/types.js';
@@ -83,17 +83,83 @@ describe('Sidebar toolbar and project ordering', () => {
     expect(onMoveProject).toHaveBeenCalledWith({ key: 'c', target: 'a', place: 'swap' }, ['a', 'c', 'b']);
   });
 
-  it('moves a project by drag and drop', () => {
-    const { container, onMoveProject } = renderSidebar();
-    const rows = container.querySelectorAll('.project-row');
-    const cGrip = rows[2].querySelector('.project-grip')!;
-    fireEvent.dragStart(cGrip, { dataTransfer: { setData() {} } });
-    const notPrevented = fireEvent.dragOver(rows[0], { clientY: 0 });
-    expect(notPrevented).toBe(false);
-    expect(rows[0].classList.contains('drop-after')).toBe(true);
-    fireEvent.drop(rows[0], { clientY: 0 });
-    expect(onMoveProject).toHaveBeenCalledWith({ key: 'c', target: 'a', place: 'after' }, ['a', 'b', 'c']);
-    expect(rows[0].classList.contains('drop-after')).toBe(false);
+  describe('dragging a group', () => {
+    // a 0-40, b 46-86, c 92-132 on screen.
+    function layOut(container: HTMLElement) {
+      const items = [...container.querySelectorAll<HTMLLIElement>('.project-group')];
+      items.forEach((el, i) => {
+        el.getBoundingClientRect = () => ({ top: i * 46, bottom: i * 46 + 40, height: 40 }) as DOMRect;
+      });
+      return items;
+    }
+    const grip = (li: HTMLElement) => li.querySelector('.project-grip')!;
+    const press = (li: HTMLElement, clientY: number, button = 0) =>
+      fireEvent.pointerDown(grip(li), { pointerId: 1, button, clientY });
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('lifts the group, makes room live, then saves the new order', () => {
+      const { container, onMoveProject } = renderSidebar();
+      const [a, b, c] = layOut(container);
+      press(c, 100);
+      expect(c.classList.contains('is-lifted')).toBe(true);
+
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: 40 }); // c's top at 32: past b's middle
+      expect(c.style.transform).toContain('translateY(-60px)');
+      expect(b.style.transform).toBe('translateY(46px)');
+      expect(a.style.transform).toBe('');
+
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: 0 }); // c's top at -8: past a's middle
+      expect(a.style.transform).toBe('translateY(46px)');
+
+      fireEvent.pointerUp(window, { pointerId: 1, clientY: 0 });
+      expect(c.classList.contains('is-settling')).toBe(true);
+      expect(c.style.transform).toContain('translateY(-92px)');
+      expect(onMoveProject).not.toHaveBeenCalled();
+
+      act(() => vi.advanceTimersByTime(200));
+      expect(onMoveProject).toHaveBeenCalledWith({ key: 'c', target: 'a', place: 'before' }, ['a', 'b', 'c']);
+      expect(c.classList.contains('is-lifted')).toBe(false);
+      expect(a.style.transform).toBe('');
+    });
+
+    it('moving down drops after the target', () => {
+      const { container, onMoveProject } = renderSidebar();
+      const [a] = layOut(container);
+      press(a, 10);
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: 40 }); // a's bottom at 70: past b's middle
+      fireEvent.pointerUp(window, { pointerId: 1, clientY: 40 });
+      act(() => vi.advanceTimersByTime(200));
+      expect(onMoveProject).toHaveBeenCalledWith({ key: 'a', target: 'b', place: 'after' }, ['a', 'b', 'c']);
+    });
+
+    it('a cancelled or unmoved drag saves nothing', () => {
+      const { container, onMoveProject } = renderSidebar();
+      const [a, , c] = layOut(container);
+      press(c, 100);
+      fireEvent.pointerMove(window, { pointerId: 1, clientY: 0 });
+      fireEvent.pointerCancel(window, { pointerId: 1 });
+      act(() => vi.advanceTimersByTime(200));
+      press(a, 10);
+      fireEvent.pointerUp(window, { pointerId: 1, clientY: 12 });
+      act(() => vi.advanceTimersByTime(200));
+      expect(onMoveProject).not.toHaveBeenCalled();
+      expect(container.querySelector('.is-lifted')).toBeNull();
+    });
+
+    it('ignores other buttons and other pointers', () => {
+      const { container, onMoveProject } = renderSidebar();
+      const [a, , c] = layOut(container);
+      press(c, 100, 2);
+      expect(c.classList.contains('is-lifted')).toBe(false);
+      press(a, 10);
+      fireEvent.pointerUp(window, { pointerId: 7, clientY: 200 }); // another finger
+      expect(a.classList.contains('is-settling')).toBe(false);
+      fireEvent.pointerUp(window, { pointerId: 1, clientY: 10 });
+      act(() => vi.advanceTimersByTime(200));
+      expect(onMoveProject).not.toHaveBeenCalled();
+    });
   });
 
   it('hides reorder controls and the day menu without handlers', () => {

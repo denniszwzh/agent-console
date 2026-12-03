@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMove, dropPlace, orderGroups, presentProjectKeys } from '../../src/web/project-order.js';
+import { applyMove, dragShift, dragTargetIndex, orderGroups, presentProjectKeys, settleOffset } from '../../src/web/project-order.js';
 import type { ProjectGroup } from '../../src/web/grouping.js';
 
 const g = (key: string): ProjectGroup => ({ key, root: key, name: key, sessions: [] });
@@ -62,11 +62,54 @@ describe('applyMove', () => {
   });
 });
 
-describe('dropPlace', () => {
-  it('splits the target rectangle at its middle', () => {
-    const rect = { top: 0, height: 40 };
-    expect(dropPlace(10, rect)).toBe('before');
-    expect(dropPlace(20, rect)).toBe('after');
-    expect(dropPlace(30, rect)).toBe('after');
+// Three groups 40px tall with 6px gaps: a 0-40, b 46-86, c 92-132.
+const SPANS = [
+  { top: 0, bottom: 40 },
+  { top: 46, bottom: 86 },
+  { top: 92, bottom: 132 },
+];
+
+describe('dragTargetIndex', () => {
+  it("stays put until the leading edge passes a neighbour's middle", () => {
+    expect(dragTargetIndex(SPANS, 0, 0)).toBe(0);
+    expect(dragTargetIndex(SPANS, 0, 25)).toBe(0); // bottom at 65, b's middle is 66
+    expect(dragTargetIndex(SPANS, 0, 27)).toBe(1);
+    expect(dragTargetIndex(SPANS, 0, 73)).toBe(2); // bottom at 113, c's middle is 112
+  });
+
+  it('moves up by the top edge', () => {
+    expect(dragTargetIndex(SPANS, 2, -25)).toBe(2); // top at 67
+    expect(dragTargetIndex(SPANS, 2, -27)).toBe(1); // top at 65
+    expect(dragTargetIndex(SPANS, 2, -73)).toBe(0); // top at 19, a's middle is 20
+  });
+
+  it('clamps past either end', () => {
+    expect(dragTargetIndex(SPANS, 1, 1000)).toBe(2);
+    expect(dragTargetIndex(SPANS, 1, -1000)).toBe(0);
+  });
+
+  it('lets a tall group pass a short neighbour quickly', () => {
+    const spans = [
+      { top: 0, bottom: 400 },
+      { top: 406, bottom: 446 },
+    ];
+    expect(dragTargetIndex(spans, 0, 27)).toBe(1);
+  });
+});
+
+describe('dragShift and settleOffset', () => {
+  it('slides the passed groups up by one slot when dragging down', () => {
+    expect([0, 1, 2].map((j) => dragShift(SPANS, 0, 2, j))).toEqual([0, -46, -46]);
+    expect(settleOffset(SPANS, 0, 2)).toBe(92);
+  });
+
+  it('slides the passed groups down by one slot when dragging up', () => {
+    expect([0, 1, 2].map((j) => dragShift(SPANS, 2, 0, j))).toEqual([46, 46, 0]);
+    expect(settleOffset(SPANS, 2, 0)).toBe(-92);
+  });
+
+  it('moves nothing while over its own slot', () => {
+    expect([0, 1, 2].map((j) => dragShift(SPANS, 1, 1, j))).toEqual([0, 0, 0]);
+    expect(settleOffset(SPANS, 1, 1)).toBe(0);
   });
 });
