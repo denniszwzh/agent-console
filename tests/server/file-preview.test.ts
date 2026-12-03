@@ -112,25 +112,25 @@ describe('GET /api/units/:id/file', () => {
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
-  it('refuses sensitive and outside links', async () => {
+  it('refuses sensitive links and serves links outside the session folder', async () => {
     const app = setup();
     const env = await app.inject({ method: 'GET', url: url('.env'), headers });
     expect(env.statusCode).toBe(403);
     expect(env.json()).toEqual({ error: 'This file may hold secrets and is not shown' });
     const out = await app.inject({ method: 'GET', url: url('../x.txt'), headers });
-    expect(out.statusCode).toBe(403);
-    expect(out.json()).toEqual({ error: "This file is outside the session's folder" });
+    expect(out.statusCode).toBe(200);
+    expect((out.json() as FilePreview).content).toBe('x');
   });
 
-  it('refuses every link when the session folder cannot serve as a root', async () => {
-    // AGENT_CONSOLE_HOME is blocked whole, so a session started in it has no usable root.
+  it('refuses links into the console data folder, also for a session started there', async () => {
+    // AGENT_CONSOLE_HOME is blocked whole, wherever the session started.
     const cwd = join(home, 'w');
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'a.ts'), 'x');
     const app = setup({ cwd, reply: { id: 'reply-1', kind: 'reply', content: 'See [a](a.ts).', blocks: [] } });
     const res = await app.inject({ method: 'GET', url: url('a.ts'), headers });
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: "Files can't be opened for this session's folder" });
+    expect(res.json()).toEqual({ error: 'This file may hold secrets and is not shown' });
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
@@ -168,9 +168,10 @@ describe('GET /api/units/:id/file', () => {
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
-  it('a missing file and a junction escape answer identically', async (ctx) => {
+  it('a missing file and a junction into a blocked folder answer identically', async (ctx) => {
+    writeFileSync(join(home, 'x.txt'), 'x');
     try {
-      symlinkSync(outside, join(work, 'link'), 'junction');
+      symlinkSync(home, join(work, 'link'), 'junction');
     } catch {
       ctx.skip();
       return;

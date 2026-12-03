@@ -227,25 +227,24 @@ describe('POST /api/units/:id/files', () => {
     expect(store.get('unit-1')!.files).toHaveLength(1);
   });
 
-  it('refuses files outside the session folder', async () => {
+  it('adds files outside the session folder', async () => {
     const elsewhere = join(outside, 'elsewhere.txt');
     writeFileSync(elsewhere, 'x');
     const { app, store } = setup();
     const res = await app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: elsewhere } });
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error).toBe("This file is outside the session's folder");
-    expect(store.get('unit-1')!.files).toHaveLength(0);
+    expect(res.statusCode).toBe(200);
+    expect(store.get('unit-1')!.files).toHaveLength(1);
   });
 
-  it('refuses every file when the session folder cannot serve as a root', async () => {
-    // AGENT_CONSOLE_HOME is blocked whole, so a session started in it has no usable root.
+  it('refuses files in the console data folder, also for a session started there', async () => {
+    // AGENT_CONSOLE_HOME is blocked whole, wherever the session started.
     const cwd = join(home, 'w');
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'a.md'), '# A');
     const { app, store } = setup({ cwd });
     const res = await app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: 'a.md' } });
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: "Files can't be opened for this session's folder" });
+    expect(res.json()).toEqual({ error: 'This file may hold secrets and is not shown' });
     expect(store.get('unit-1')!.files).toHaveLength(0);
   });
 
@@ -290,16 +289,20 @@ describe('POST /api/units/:id/files', () => {
     expect(store.get('unit-1')!.files).toHaveLength(0);
   });
 
-  it('answers file not found for a junction that leaves the session folder', async (ctx) => {
+  it('answers file not found for a junction into the console data folder', async (ctx) => {
     writeFileSync(join(outside, 'x.txt'), 'x');
+    writeFileSync(join(home, 'x.txt'), 'x');
     try {
       symlinkSync(outside, join(work, 'link'), 'junction');
+      symlinkSync(home, join(work, 'datalink'), 'junction');
     } catch {
       ctx.skip();
       return;
     }
     const { app } = setup();
-    const res = await app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: 'link/x.txt' } });
+    const post = (p: string) => app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: p } });
+    expect((await post('link/x.txt')).statusCode).toBe(200);
+    const res = await post('datalink/x.txt');
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toBe('file not found');
   });

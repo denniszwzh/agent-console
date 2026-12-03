@@ -696,12 +696,12 @@ describe('ConversationView file previews', () => {
 
   it('load errors show in the tab', async () => {
     const loadPreview = vi.fn(async (): Promise<FilePreview> => {
-      throw new ApiError("This file is outside the session's folder", 403);
+      throw new ApiError("This file may hold secrets and is not shown", 403);
     });
     view([linked('See [a](src/a.ts:2)')], { loadPreview });
     await clickLink();
     expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByText("This file is outside the session's folder")).toBeTruthy();
+    expect(screen.getByText("This file may hold secrets and is not shown")).toBeTruthy();
     expect(stream().hidden).toBe(true);
   });
 });

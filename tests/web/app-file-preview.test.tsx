@@ -63,7 +63,7 @@ describe('App "Add to review"', () => {
 
   it('other failures are reported', async () => {
     addFile = vi.fn(async () => {
-      throw new ApiError("This file is outside the session's folder", 403, undefined, { error: "This file is outside the session's folder" });
+      throw new ApiError("This file may hold secrets and is not shown", 403, undefined, { error: "This file may hold secrets and is not shown" });
     });
     render(<App />);
     await waitFor(() => expect(document.querySelector('.stream button.file-link')).not.toBeNull());
@@ -73,7 +73,7 @@ describe('App "Add to review"', () => {
     await act(async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Add to review' }));
     });
-    expect(await screen.findByText(/outside the session's folder/)).toBeTruthy();
+    expect(await screen.findByText(/may hold secrets and is not shown/)).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: 'Add to review' })).toBeTruthy();
   });
