@@ -221,6 +221,32 @@ describe('GET /api/units/:id/file', () => {
     }
   });
 
+  it('resolves a link from the work tree root after the session changed folder', async () => {
+    // The session ran `cd src/deep`; its links stay relative to the work tree root.
+    mkdirSync(join(work, '.git'));
+    const cwd = join(work, 'src', 'deep');
+    mkdirSync(cwd);
+    const app = setup({ cwd, reply: { id: 'reply-1', kind: 'reply', content: 'See [a](src/a.ts:2).', blocks: [] } });
+    const res = await app.inject({ method: 'GET', url: url('src/a.ts:2'), headers });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as FilePreview;
+    expect(body.content).toBe('one\ntwo\nthree\n');
+    expect(body.absolutePath).toBe(realpathSync.native(join(work, 'src', 'a.ts')));
+  });
+
+  it("keeps a Markdown file's links relative to the file, without the fallback", async () => {
+    mkdirSync(join(work, '.git'));
+    const cwd = join(work, 'src', 'deep');
+    mkdirSync(cwd);
+    // docs/b.md links src/a.ts, which means docs/src/a.ts; work/src/a.ts must not stand in for it.
+    const app = setup({
+      cwd,
+      files: [{ id: 'f1', kind: 'file', path: '../../docs/b.md', content: 'See [a](src/a.ts).', blocks: [], language: 'md' }],
+    });
+    const res = await app.inject({ method: 'GET', url: url('src/a.ts', 'f1'), headers });
+    expect(res.statusCode).toBe(404);
+  });
+
   it('works for units that are no longer open', async () => {
     const app = setup({ status: 'stale' });
     const res = await app.inject({ method: 'GET', url: url('src/a.ts:2'), headers });

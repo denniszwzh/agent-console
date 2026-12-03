@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { projectOf } from '../../src/server/project.js';
+import { projectOf, workTreeOf } from '../../src/server/project.js';
 import { pathKey } from '../../src/server/paths.js';
 
 let root: string;
@@ -68,5 +68,52 @@ describe('projectOf', () => {
     expect(projectOf('relative/dir')).toBeUndefined();
     expect(projectOf('\\\\server\\share\\x')).toBeUndefined();
     expect(projectOf('//server/share/x')).toBeUndefined();
+  });
+});
+
+describe('workTreeOf', () => {
+  it('uses the folder holding a .git folder', () => {
+    const cwd = join(repo, 'src', 'web');
+    mkdirSync(cwd, { recursive: true });
+    expect(workTreeOf(cwd)).toBe(repo);
+  });
+
+  it('stops at a linked worktree instead of returning its main repository', () => {
+    const wt = join(repo, '.claude', 'worktrees', 'feat-x');
+    mkdirSync(join(wt, 'scripts', 'web'), { recursive: true });
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'feat-x').replace(/\\/g, '/')}\n`);
+    expect(workTreeOf(join(wt, 'scripts', 'web'))).toBe(wt);
+  });
+
+  it('walks past a submodule to the repository that holds it', () => {
+    const sub = join(repo, 'packages', 'lib');
+    mkdirSync(join(sub, 'test'), { recursive: true });
+    writeFileSync(join(sub, '.git'), 'gitdir: ../../.git/modules/lib\n');
+    expect(workTreeOf(join(sub, 'test'))).toBe(repo);
+  });
+
+  it('walks past an unreadable or malformed .git file', () => {
+    const odd = join(repo, 'odd');
+    mkdirSync(odd);
+    writeFileSync(join(odd, '.git'), '\u0000garbage');
+    expect(workTreeOf(odd)).toBe(repo);
+  });
+
+  it('keeps a deleted Claude worktree apart from its main repository', () => {
+    const gone = join(repo, '.claude', 'worktrees', 'abc');
+    expect(workTreeOf(join(gone, 'deeper'))).toBe(gone);
+  });
+
+  it('is undefined outside any git work tree', () => {
+    const lone = join(root, 'lone');
+    mkdirSync(lone);
+    expect(workTreeOf(lone)).toBeUndefined();
+  });
+
+  it('returns undefined for empty, relative and UNC paths', () => {
+    expect(workTreeOf('')).toBeUndefined();
+    expect(workTreeOf('relative/dir')).toBeUndefined();
+    expect(workTreeOf('\\\\server\\share\\x')).toBeUndefined();
+    expect(workTreeOf('//server/share/x')).toBeUndefined();
   });
 });
