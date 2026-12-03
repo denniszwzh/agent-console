@@ -186,6 +186,7 @@ export function App() {
           void markUnauthorized();
           return;
         }
+        if (e.type === 'ui-settings.updated') return;
         if (e.type === 'activity.updated') {
           schedule('activity', loadActivity);
           // Names and last-change times come with the session list.
