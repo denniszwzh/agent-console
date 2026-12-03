@@ -170,6 +170,21 @@ describe('sign-in screen', () => {
     expect(source.closed).toBe(true);
   });
 
+  it('signing back in after a revoke does not bring the settings back', async () => {
+    server.signedIn = true;
+    render(<App />);
+    await waitFor(() => expect(firstSession()).toBe('one'));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    server.signedIn = false;
+    FakeEventSource.all.find((s) => !s.closed)!.onmessage?.({ data: JSON.stringify({ type: 'auth.revoked' }) });
+    await screen.findByRole('heading', { name: 'Sign in' });
+    typeCredentials('me', 'correct horse battery');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(firstSession()).toBe('one'));
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+  });
+
   it('keeps the password mode it knew when /auth/mode fails after a revoke', async () => {
     server.signedIn = true;
     const base = passwordEntry();

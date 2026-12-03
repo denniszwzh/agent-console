@@ -8,9 +8,13 @@ import { formatElapsed, useNow } from './Responding.js';
  * Hold-to-show switcher state: Alt+S opens it, and it stays open while Alt is held.
  * Releasing Alt, Escape, or the window losing focus (e.g. Alt+Tab away) closes it. So does any later
  * key or mouse event that shows Alt is no longer held, in case the Alt release itself was missed.
+ * While `disabled` (another dialog is open), Alt+S does nothing.
  */
-export function useHoldSwitcher(): { open: boolean; close(): void } {
+export function useHoldSwitcher(disabled = false): { open: boolean; close(): void } {
   const [open, setOpen] = useState(false);
+  // Read through a ref so the listeners below are not re-added when it changes.
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
   const openRef = useRef(false);
   const set = useCallback((v: boolean) => {
     openRef.current = v;
@@ -23,6 +27,7 @@ export function useHoldSwitcher(): { open: boolean; close(): void } {
         e.preventDefault();
         set(false);
       } else if (e.altKey && e.code === 'KeyS' && !e.ctrlKey && !e.metaKey) {
+        if (disabledRef.current) return;
         e.preventDefault();
         set(true);
       } else if (openRef.current && !e.altKey) {

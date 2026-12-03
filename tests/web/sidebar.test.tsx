@@ -328,6 +328,16 @@ describe('Sidebar toolbar and project ordering', () => {
     });
   });
 
+  it('offers a Settings button when it can open the settings', () => {
+    const onOpenSettings = vi.fn();
+    renderSidebar({ onOpenSettings });
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(onOpenSettings).toHaveBeenCalled();
+    cleanup();
+    renderSidebar();
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+  });
+
   it('hides reorder controls and the day menu without handlers', () => {
     const { container } = renderSidebar({ onMoveProject: undefined, onRecentDaysChange: undefined });
     expect(container.querySelector('.project-grip')).toBeNull();

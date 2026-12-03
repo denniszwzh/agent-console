@@ -321,12 +321,14 @@ worktree name on its second line. Groups are ordered the way you arranged them; 
 sit on top, newest reply first. Each group can be collapsed (the panel remembers it). Claude sessions are marked in
 orange, Codex sessions in green.
 
-The toolbar above the list has a day menu (1, 3, 7, 14 or 30 days, or all time) that hides conversations with no
-change in that period, together with projects left empty by it. A conversation that is responding, selected, or
-has a thread answering stays listed regardless. **Collapse all** / **Expand all** folds every group at once.
-Drag a project by its handle (the dots left of its name; touch works too) to reorder projects: it lifts, the others
-make room, and it settles where you let go. The order and the day setting are stored in `~/.agent-console/ui-settings.json`, shared by the local and the remote entry, and synced live between open
-panels.
+The toolbar above the list has a day menu (by default 1, 3, 7, 14 or 30 days, or all time) that hides conversations
+with no change in that period, together with projects left empty by it. A conversation that is responding, selected,
+or has a thread answering stays listed regardless. **Collapse all** / **Expand all** folds every group at once. Drag a
+project by its handle (the dots left of its name; touch works too) to reorder projects: it lifts, the others make
+room, and it settles where you let go. The **Settings** button (next to the sidebar's title) edits the day menu's
+options: up to 10 whole numbers of days from 1 to 365, or back to the defaults; all time is always offered. The order,
+the day setting and the day options are stored in `~/.agent-console/ui-settings.json`, shared by the local and the
+remote entry, and synced live between open panels.
 
 Selecting a session shows the whole session as one conversation, like the terminal: each turn's prompts, then the
 agent's reply, oldest first, opened at the bottom. Scrolling up loads earlier turns. A new reply is followed when the

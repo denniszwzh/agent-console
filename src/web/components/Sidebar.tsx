@@ -40,6 +40,8 @@ interface Props {
   onHide?(): void;
   /** Rendered as an overlay drawer (portrait / narrow layout). */
   drawer?: boolean;
+  /** Opens the settings; without it the Settings button is not shown. */
+  onOpenSettings?(): void;
   /** Present on the password-protected entry: shows a Sign out button at the bottom. */
   onSignOut?(): void;
 }
@@ -94,6 +96,7 @@ export function Sidebar({
   onSelect,
   onHide,
   drawer,
+  onOpenSettings,
   onSignOut,
 }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsedGroups);
@@ -291,11 +294,21 @@ export function Sidebar({
     <aside ref={asideRef} className={`sidebar${drawer ? ' sidebar-drawer' : ''}${drag ? ' is-dragging' : ''}`}>
       <div className="sidebar-title">
         <span>Agent Console</span>
-        {onHide && (
-          <button type="button" className="btn ghost small sidebar-hide" aria-label="Hide sidebar" title="Hide sidebar" onClick={onHide}>
-            «
-          </button>
-        )}
+        <span className="sidebar-title-actions">
+          {onOpenSettings && (
+            <button type="button" className="btn ghost small sidebar-settings" aria-label="Settings" title="Settings" onClick={onOpenSettings}>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                <path d="M4 7h9M19 7h1M4 17h3M13 17h7" />
+                <path d="M16 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M10 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5" />
+              </svg>
+            </button>
+          )}
+          {onHide && (
+            <button type="button" className="btn ghost small sidebar-hide" aria-label="Hide sidebar" title="Hide sidebar" onClick={onHide}>
+              «
+            </button>
+          )}
+        </span>
       </div>
       <SidebarToolbar
         recentDays={recentDays}

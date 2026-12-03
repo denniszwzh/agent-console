@@ -7,6 +7,7 @@ import { Login } from './components/Login.js';
 import { Notifications } from './components/Notifications.js';
 import { RespondingBanner, useNow } from './components/Responding.js';
 import { SessionSwitcher, useHoldSwitcher } from './components/SessionSwitcher.js';
+import { SettingsDialog } from './components/SettingsDialog.js';
 import { Sidebar } from './components/Sidebar.js';
 import { sessionTitle } from './labels.js';
 import { filterRecent } from './session-filter.js';
@@ -65,7 +66,13 @@ export function App() {
   const [initialAnchor, setInitialAnchor] = useState(restored.anchor);
   const layout = useSidebarLayout();
   const reading = useReadingWidth(layout.compact);
-  const switcher = useHoldSwitcher();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Alt+S must not open the switcher over the settings.
+  const switcher = useHoldSwitcher(settingsOpen);
+  // Signed out (or the token was revoked): the settings must not reopen after signing back in.
+  useEffect(() => {
+    if (unauthorized) setSettingsOpen(false);
+  }, [unauthorized]);
   // Request counters so a slow, older response never overwrites a newer one.
   const seq = useRef(new Map<string, number>());
 
@@ -431,6 +438,7 @@ export function App() {
           drawer={layout.compact}
           onHide={layout.hide}
           onSignOut={authMode?.mode === 'password' ? () => void signOut() : undefined}
+          onOpenSettings={() => setSettingsOpen(true)}
           onSelect={(session) => {
             selectSession(session);
             // In the drawer, picking a session returns the full screen to the content.
@@ -455,6 +463,15 @@ export function App() {
             switcher.close();
             if (layout.compact) layout.hide();
           }}
+        />
+      )}
+      {settingsOpen && (
+        <SettingsDialog
+          recentDaysOptions={ui.settings.recentDaysOptions}
+          onAddDays={(days) => ui.change({ kind: 'dayOptions', op: 'add', days })}
+          onRemoveDays={(days) => ui.change({ kind: 'dayOptions', op: 'remove', days })}
+          onReset={() => ui.change({ kind: 'dayOptions', op: 'reset' })}
+          onClose={() => setSettingsOpen(false)}
         />
       )}
       <Notifications
