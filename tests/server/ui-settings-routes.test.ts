@@ -47,7 +47,7 @@ describe('ui settings routes', () => {
   it('returns defaults', async () => {
     const res = await mk().app.inject({ method: 'GET', url: '/api/ui-settings', headers: AUTH });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ revision: 0, projectOrder: [], recentDays: null });
+    expect(res.json()).toEqual({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] });
   });
 
   it('saves a patch and emits the new settings', async () => {
@@ -59,6 +59,21 @@ describe('ui settings routes', () => {
     const get = await app.inject({ method: 'GET', url: '/api/ui-settings', headers: AUTH });
     expect(get.json()).toEqual(res.json());
     expect(existsSync(join(home, 'ui-settings.json'))).toBe(true);
+  });
+
+  it('saves day options and emits them', async () => {
+    const { app, events } = mk();
+    const res = await put(app, { revision: 0, recentDaysOptions: [5] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().recentDaysOptions).toEqual([5]);
+    expect(events).toEqual([{ type: 'ui-settings.updated', settings: res.json() }]);
+  });
+
+  it('rejects an empty day options list', async () => {
+    const { app, events } = mk();
+    const res = await put(app, { revision: 0, recentDaysOptions: [] });
+    expect(res.statusCode).toBe(400);
+    expect(events).toEqual([]);
   });
 
   it('answers 409 with the current settings on a stale revision', async () => {

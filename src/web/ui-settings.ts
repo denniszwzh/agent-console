@@ -72,7 +72,11 @@ export function useUiSettings(client: UiSettingsClient, onError: (e: unknown) =>
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
-  const confirmedRef = useRef<UiSettings>({ ...DEFAULT_UI_SETTINGS, projectOrder: [] });
+  const confirmedRef = useRef<UiSettings>({
+    ...DEFAULT_UI_SETTINGS,
+    projectOrder: [],
+    recentDaysOptions: [...DEFAULT_UI_SETTINGS.recentDaysOptions],
+  });
   const queueRef = useRef<UiIntent[]>([]);
   const sendingRef = useRef(false);
   const deferredRef = useRef<Deferred | null>(null);

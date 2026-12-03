@@ -6,17 +6,27 @@ export interface UiSettings {
   projectOrder: string[];
   /** Only show sessions changed within this many days; null shows all. */
   recentDays: number | null;
+  /** The day counts offered in the sidebar's day menu, ascending; "All time" is always offered on top of them. */
+  recentDaysOptions: number[];
 }
 
 export interface UiSettingsPatch {
   revision: number;
   projectOrder?: string[];
   recentDays?: number | null;
+  recentDaysOptions?: number[];
 }
 
-export const DEFAULT_UI_SETTINGS: UiSettings = { revision: 0, projectOrder: [], recentDays: null };
+export const DEFAULT_RECENT_DAYS_OPTIONS: readonly number[] = Object.freeze([1, 3, 7, 14, 30]);
+export const MAX_RECENT_DAYS_OPTIONS = 10;
 
-export const RECENT_DAYS_OPTIONS = [1, 3, 7, 14, 30] as const;
+export const DEFAULT_UI_SETTINGS: UiSettings = {
+  revision: 0,
+  projectOrder: [],
+  recentDays: null,
+  recentDaysOptions: [...DEFAULT_RECENT_DAYS_OPTIONS],
+};
+
 export const MAX_RECENT_DAYS = 365;
 export const MAX_PROJECT_ORDER = 1000;
 export const MAX_PROJECT_KEY_LENGTH = 1024;
@@ -27,6 +37,17 @@ export function isValidRevision(v: unknown): v is number {
 
 export function isValidRecentDays(v: unknown): v is number | null {
   return v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_RECENT_DAYS);
+}
+
+/** 1 to MAX_RECENT_DAYS_OPTIONS distinct whole day counts, each a valid `recentDays`; any order. */
+export function isValidRecentDaysOptions(v: unknown): v is number[] {
+  if (!Array.isArray(v) || v.length < 1 || v.length > MAX_RECENT_DAYS_OPTIONS) return false;
+  return v.every((d) => d !== null && isValidRecentDays(d)) && new Set(v).size === v.length;
+}
+
+/** Day options in ascending order, as a new array. */
+export function sortDayOptions(options: readonly number[]): number[] {
+  return [...options].sort((a, b) => a - b);
 }
 
 export function isValidProjectOrder(v: unknown): v is string[] {
@@ -44,7 +65,13 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 export function isUiSettings(v: unknown): v is UiSettings {
-  return isRecord(v) && isValidRevision(v.revision) && isValidProjectOrder(v.projectOrder) && isValidRecentDays(v.recentDays);
+  return (
+    isRecord(v) &&
+    isValidRevision(v.revision) &&
+    isValidProjectOrder(v.projectOrder) &&
+    isValidRecentDays(v.recentDays) &&
+    isValidRecentDaysOptions(v.recentDaysOptions)
+  );
 }
 
 /** Validate a PUT body; unknown fields are dropped and at least one setting must be present. */
@@ -60,6 +87,12 @@ export function parseUiSettingsPatch(body: unknown): { ok: true; patch: UiSettin
     if (!isValidRecentDays(body.recentDays)) return { ok: false, error: 'recentDays is invalid' };
     patch.recentDays = body.recentDays;
   }
-  if (patch.projectOrder === undefined && patch.recentDays === undefined) return { ok: false, error: 'Nothing to change' };
+  if ('recentDaysOptions' in body && body.recentDaysOptions !== undefined) {
+    if (!isValidRecentDaysOptions(body.recentDaysOptions)) return { ok: false, error: 'recentDaysOptions is invalid' };
+    patch.recentDaysOptions = sortDayOptions(body.recentDaysOptions);
+  }
+  if (patch.projectOrder === undefined && patch.recentDays === undefined && patch.recentDaysOptions === undefined) {
+    return { ok: false, error: 'Nothing to change' };
+  }
   return { ok: true, patch };
 }

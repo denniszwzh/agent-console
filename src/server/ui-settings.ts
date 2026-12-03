@@ -4,7 +4,9 @@ import {
   DEFAULT_UI_SETTINGS,
   isValidProjectOrder,
   isValidRecentDays,
+  isValidRecentDaysOptions,
   isValidRevision,
+  sortDayOptions,
   type UiSettings,
   type UiSettingsPatch,
 } from '../shared/ui-settings.js';
@@ -12,7 +14,7 @@ import { dataDir } from './paths.js';
 import { writeFileAtomic } from './remote/fs-atomic.js';
 
 function copy(s: UiSettings): UiSettings {
-  return { revision: s.revision, projectOrder: [...s.projectOrder], recentDays: s.recentDays };
+  return { revision: s.revision, projectOrder: [...s.projectOrder], recentDays: s.recentDays, recentDaysOptions: [...s.recentDaysOptions] };
 }
 
 function sleep(ms: number): void {
@@ -40,6 +42,8 @@ export class UiSettingsStore {
       revision: this.settings.revision + 1,
       projectOrder: patch.projectOrder !== undefined ? [...patch.projectOrder] : [...this.settings.projectOrder],
       recentDays: patch.recentDays !== undefined ? patch.recentDays : this.settings.recentDays,
+      recentDaysOptions:
+        patch.recentDaysOptions !== undefined ? sortDayOptions(patch.recentDaysOptions) : [...this.settings.recentDaysOptions],
     };
     this.write(next);
     this.settings = next;
@@ -71,6 +75,10 @@ export class UiSettingsStore {
         revision: isValidRevision(o.revision) ? o.revision : 0,
         projectOrder: isValidProjectOrder(o.projectOrder) ? [...o.projectOrder] : [],
         recentDays: isValidRecentDays(o.recentDays) ? o.recentDays : null,
+        // Files written before day options existed get the defaults.
+        recentDaysOptions: isValidRecentDaysOptions(o.recentDaysOptions)
+          ? sortDayOptions(o.recentDaysOptions)
+          : [...DEFAULT_UI_SETTINGS.recentDaysOptions],
       };
     } catch (e) {
       console.warn(`[ui-settings] using defaults, cannot load ${this.file}: ${(e as Error).message}`);
@@ -82,7 +90,13 @@ export class UiSettingsStore {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     writeFileAtomic(
       this.file,
-      JSON.stringify({ version: 1, revision: s.revision, projectOrder: s.projectOrder, recentDays: s.recentDays }),
+      JSON.stringify({
+        version: 1,
+        revision: s.revision,
+        projectOrder: s.projectOrder,
+        recentDays: s.recentDays,
+        recentDaysOptions: s.recentDaysOptions,
+      }),
     );
   }
 }

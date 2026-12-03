@@ -1,4 +1,4 @@
-import { RECENT_DAYS_OPTIONS } from '../../shared/ui-settings.js';
+import { DEFAULT_RECENT_DAYS_OPTIONS } from '../../shared/ui-settings.js';
 
 interface Props {
   recentDays: number | null;
@@ -29,7 +29,7 @@ const FOLD = ['m7 4 5 5 5-5', 'm7 20 5-5 5 5'];
 const UNFOLD = ['m7 9 5-5 5 5', 'm7 15 5 5 5-5'];
 
 export function SidebarToolbar({ recentDays, onRecentDaysChange, onCollapseAll, onExpandAll }: Props) {
-  const options: number[] = [...RECENT_DAYS_OPTIONS];
+  const options: number[] = [...DEFAULT_RECENT_DAYS_OPTIONS];
   if (recentDays !== null && !options.includes(recentDays)) options.push(recentDays);
   options.sort((a, b) => a - b);
   return (

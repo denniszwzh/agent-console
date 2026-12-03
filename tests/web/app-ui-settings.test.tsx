@@ -46,8 +46,8 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  h.uiSettings.mockReset().mockResolvedValue({ revision: 1, projectOrder: [], recentDays: 3 });
-  h.saveUiSettings.mockReset().mockResolvedValue({ revision: 2, projectOrder: [], recentDays: null });
+  h.uiSettings.mockReset().mockResolvedValue({ revision: 1, projectOrder: [], recentDays: 3, recentDaysOptions: [1, 3, 7, 14, 30] });
+  h.saveUiSettings.mockReset().mockResolvedValue({ revision: 2, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] });
 });
 afterEach(cleanup);
 
@@ -73,7 +73,7 @@ describe('App ui settings', () => {
     // Sessions loaded and filtered, so the absence below is not just "nothing loaded yet".
     await waitFor(() => expect(groupNames()).toContain('fresh-project'));
     await waitFor(() => expect(groupNames()).not.toContain('old-project'));
-    h.onEvent!({ type: 'ui-settings.updated', settings: { revision: 2, projectOrder: [], recentDays: null } });
+    h.onEvent!({ type: 'ui-settings.updated', settings: { revision: 2, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] } });
     await waitFor(() => expect(groupNames()).toContain('old-project'));
     expect(groupNames()).toContain('fresh-project');
   });
@@ -82,8 +82,8 @@ describe('App ui settings', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('Show conversations from').value).toBe('3'));
     // Were the malformed event taken, its higher revision would make the valid one below look stale.
-    h.onEvent!({ type: 'ui-settings.updated', settings: { revision: 5, projectOrder: [], recentDays: -1 } });
-    h.onEvent!({ type: 'ui-settings.updated', settings: { revision: 3, projectOrder: [], recentDays: 7 } });
+    h.onEvent!({ type: 'ui-settings.updated', settings: { revision: 5, projectOrder: [], recentDays: -1, recentDaysOptions: [1, 3, 7, 14, 30] } });
+    h.onEvent!({ type: 'ui-settings.updated', settings: { revision: 3, projectOrder: [], recentDays: 7, recentDaysOptions: [1, 3, 7, 14, 30] } });
     await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('Show conversations from').value).toBe('7'));
   });
 
@@ -100,7 +100,7 @@ describe('App ui settings', () => {
     h.onOpen!();
     await waitFor(() => expect(h.uiSettings).toHaveBeenCalledTimes(1));
     // The server's revisions restarted while disconnected: the reload is forced, so the lower revision is taken.
-    h.uiSettings.mockResolvedValueOnce({ revision: 0, projectOrder: [], recentDays: null });
+    h.uiSettings.mockResolvedValueOnce({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] });
     h.onOpen!();
     await waitFor(() => expect(h.uiSettings).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('Show conversations from').value).toBe('all'));

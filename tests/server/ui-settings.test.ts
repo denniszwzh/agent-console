@@ -28,8 +28,8 @@ describe('UiSettingsStore', () => {
   it('applies a patch, bumps the revision and persists it', () => {
     const store = new UiSettingsStore(file);
     const res = store.update({ revision: 0, recentDays: 3 });
-    expect(res).toEqual({ ok: true, settings: { revision: 1, projectOrder: [], recentDays: 3 } });
-    expect(new UiSettingsStore(file).get()).toEqual({ revision: 1, projectOrder: [], recentDays: 3 });
+    expect(res).toEqual({ ok: true, settings: { revision: 1, projectOrder: [], recentDays: 3, recentDaysOptions: [1, 3, 7, 14, 30] } });
+    expect(new UiSettingsStore(file).get()).toEqual({ revision: 1, projectOrder: [], recentDays: 3, recentDaysOptions: [1, 3, 7, 14, 30] });
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).version).toBe(1);
   });
 
@@ -37,7 +37,7 @@ describe('UiSettingsStore', () => {
     const store = new UiSettingsStore(file);
     store.update({ revision: 0, projectOrder: ['a'] });
     store.update({ revision: 1, recentDays: 7 });
-    expect(store.get()).toEqual({ revision: 2, projectOrder: ['a'], recentDays: 7 });
+    expect(store.get()).toEqual({ revision: 2, projectOrder: ['a'], recentDays: 7, recentDaysOptions: [1, 3, 7, 14, 30] });
   });
 
   it('rejects a stale revision without writing', () => {
@@ -64,7 +64,7 @@ describe('UiSettingsStore', () => {
 
   it('drops invalid fields', () => {
     fs.writeFileSync(file, '{"version":1,"revision":4,"recentDays":"3","projectOrder":[1]}');
-    expect(new UiSettingsStore(file).get()).toEqual({ revision: 4, projectOrder: [], recentDays: null });
+    expect(new UiSettingsStore(file).get()).toEqual({ revision: 4, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] });
   });
 
   it('leaves state unchanged when the write fails', () => {
@@ -85,5 +85,26 @@ describe('UiSettingsStore', () => {
     store.get().projectOrder.push('x');
     expect(store.get().projectOrder).toEqual([]);
     expect(DEFAULT_UI_SETTINGS.projectOrder).toEqual([]);
+    store.get().recentDaysOptions.push(99);
+    expect(store.get().recentDaysOptions).toEqual([1, 3, 7, 14, 30]);
+    expect(DEFAULT_UI_SETTINGS.recentDaysOptions).toEqual([1, 3, 7, 14, 30]);
+  });
+
+  it('gives an older file without day options the defaults and keeps the rest', () => {
+    fs.writeFileSync(file, '{"version":1,"revision":4,"projectOrder":["a"],"recentDays":7}');
+    expect(new UiSettingsStore(file).get()).toEqual({ revision: 4, projectOrder: ['a'], recentDays: 7, recentDaysOptions: [1, 3, 7, 14, 30] });
+  });
+
+  it('sorts day options read from the file', () => {
+    fs.writeFileSync(file, '{"version":1,"revision":1,"projectOrder":[],"recentDays":null,"recentDaysOptions":[30,2]}');
+    expect(new UiSettingsStore(file).get().recentDaysOptions).toEqual([2, 30]);
+  });
+
+  it('saves day options sorted and leaves the other fields alone', () => {
+    fs.writeFileSync(file, '{"version":1,"revision":4,"projectOrder":["a"],"recentDays":7}');
+    const store = new UiSettingsStore(file);
+    store.update({ revision: 4, recentDaysOptions: [9, 2] });
+    expect(store.get()).toEqual({ revision: 5, projectOrder: ['a'], recentDays: 7, recentDaysOptions: [2, 9] });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).recentDaysOptions).toEqual([2, 9]);
   });
 });
