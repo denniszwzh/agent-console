@@ -8,6 +8,7 @@ import { resolveUnitImage } from '../images.js';
 import { fileLinkScope } from '../link-scope.js';
 import { pathKey } from '../paths.js';
 import { readFilePreview, resolveLinkedFile, resolveReadableFile } from '../readable-file.js';
+import { fileLanguage } from '../../shared/file-language.js';
 import { parseFileHref } from '../../shared/file-links.js';
 import { takeSnapshot } from '../snapshot.js';
 import type { UnitStore } from '../store.js';
@@ -156,12 +157,12 @@ export function registerUnitRoutes(
     }
     const data = await readFilePreview(result.file);
     if (!data) return reply.code(404).send({ error: 'File not found or not readable' });
-    const ext = path.extname(result.file).slice(1).toLowerCase();
+    const language = fileLanguage(result.file);
     const preview: FilePreview = {
       path: parsed.path,
       absolutePath: result.file,
       key: pathKey(result.file),
-      ...(ext ? { language: ext } : {}),
+      ...(language ? { language } : {}),
       content: data.content,
       lineCount: data.lineCount,
       ...(data.truncated ? { truncated: true } : {}),
