@@ -212,7 +212,7 @@ describe('POST /api/units/:id/files', () => {
     const { app, store } = setup({ cwd });
     const res = await app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: 'a.md' } });
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: "Files can't be opened for a session started in the home folder or a drive root" });
+    expect(res.json()).toEqual({ error: "Files can't be opened for this session's folder" });
     expect(store.get('unit-1')!.files).toHaveLength(0);
   });
 

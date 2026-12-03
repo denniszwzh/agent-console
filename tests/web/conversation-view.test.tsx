@@ -637,6 +637,55 @@ describe('ConversationView file previews', () => {
     expect(screen.getByRole('tab', { name: 'a.ts (turn 1)' }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('gives up switching to the review tab after an update that does not list the file', async () => {
+    // "Add to review" succeeded but refreshing the turns failed: the turns did not change.
+    const local = fakeActions();
+    const loadPreview = vi.fn(async () => previewOf('C:/work/src/a.ts'));
+    const units = [linked('See [a](src/a.ts:2)')];
+    const { rerender } = view(units, { loadPreview, actionsFor: () => local });
+    await clickLink();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add to review' }));
+    });
+    // An unrelated update without the file, then a new turn whose earlier turn lists it.
+    rerender(<ConversationView session={session} units={[{ ...units[0] }]} actionsFor={() => local} loadPreview={loadPreview} />);
+    const earlier = { ...units[0], status: 'stale' as const, files: [{ id: 'file-1', kind: 'file' as const, path: 'src/a.ts', content: CONTENT, blocks: [] }] };
+    rerender(<ConversationView session={session} units={[earlier, turn(1, { status: 'open' })]} actionsFor={() => local} loadPreview={loadPreview} />);
+    expect(screen.queryByRole('tab', { name: 'a.ts (turn 1)' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('clicking a link again reuses its loading tab', async () => {
+    let finish: (p: FilePreview) => void = () => {};
+    const loadPreview = vi.fn(() => new Promise<FilePreview>((resolve) => (finish = resolve)));
+    view([linked('See [a](src/a.ts:2)')], { loadPreview });
+    await clickLink();
+    fireEvent.click(conversationTab());
+    await clickLink();
+    expect(loadPreview).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('tab', { name: 'a.ts:2' })).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
+    await act(async () => finish(previewOf('C:/work/src/a.ts')));
+    expect(document.querySelector('.line.hl .ln')!.textContent).toBe('2');
+  });
+
+  it('clicking a failed link again retries in the same tab', async () => {
+    const loadPreview = vi
+      .fn<(unitId: string, sourceId: string, href: string) => Promise<FilePreview>>()
+      .mockRejectedValueOnce(new ApiError('File not found or not readable', 404))
+      .mockResolvedValueOnce(previewOf('C:/work/src/a.ts'));
+    view([linked('See [a](src/a.ts:2)')], { loadPreview });
+    await clickLink();
+    expect(screen.getByText('File not found or not readable')).toBeTruthy();
+    fireEvent.click(conversationTab());
+    await clickLink();
+    expect(loadPreview).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByRole('tab', { name: 'a.ts:2' })).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByText('File not found or not readable')).toBeNull();
+    expect(document.querySelector('.line.hl .ln')!.textContent).toBe('2');
+  });
+
   it('no review button when the latest turn is not open', async () => {
     const loadPreview = vi.fn(async () => previewOf('C:/work/src/a.ts'));
     view([linked('See [a](src/a.ts:2)', { status: 'stale' })], { loadPreview });

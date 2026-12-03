@@ -93,6 +93,13 @@ describe('Markdown', () => {
     expect(container.textContent).toContain('remote');
   });
 
+  it('an image reference uses the first of two definitions with the same label, like a link', () => {
+    const { container } = render(
+      <Markdown content={'![pic][r]\n\n[r]: img/first.png\n[R]: img/second.png'} imageUrl={(p) => `/img?path=${encodeURIComponent(p)}`} />,
+    );
+    expect(container.querySelector('img')!.getAttribute('src')).toBe('/img?path=img%2Ffirst.png');
+  });
+
   it('keeps the rendered code block and link DOM across re-renders (a text selection survives)', () => {
     const content = '```ts\nconst a = 1;\n```\n\n[link](https://example.com)';
     const { container, rerender } = render(<Markdown content={content} imageUrl={(p) => `/a/${p}`} />);

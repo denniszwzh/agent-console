@@ -6,6 +6,25 @@ import { Markdown } from './Markdown.js';
 
 /** Files with more lines than this are shown without syntax colouring. */
 export const PREVIEW_HIGHLIGHT_MAX_LINES = 5000;
+/** Files with more characters than this are shown without syntax colouring. */
+export const PREVIEW_HIGHLIGHT_MAX_CHARS = 200_000;
+/** Files with a longer line than this (minified code) are shown without syntax colouring. */
+export const PREVIEW_HIGHLIGHT_MAX_LINE_CHARS = 10_000;
+
+/**
+ * Whether syntax colouring is cheap enough for this text (LF line ends, `lines` lines): the
+ * highlighter would freeze the tab on a very large file or a very long line.
+ */
+export function highlightable(text: string, lines: number): boolean {
+  if (lines > PREVIEW_HIGHLIGHT_MAX_LINES || text.length > PREVIEW_HIGHLIGHT_MAX_CHARS) return false;
+  for (let start = 0; start <= text.length; ) {
+    const nl = text.indexOf('\n', start);
+    const end = nl === -1 ? text.length : nl;
+    if (end - start > PREVIEW_HIGHLIGHT_MAX_LINE_CHARS) return false;
+    start = end + 1;
+  }
+  return true;
+}
 
 export interface FilePreviewProps {
   preview: FilePreview | null; // null while loading
@@ -21,10 +40,12 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
   // Same line rules as the server: CR/CRLF become LF and one trailing newline is ignored.
   const text = useMemo(() => (preview ? preview.content.replace(/\r\n?/g, '\n').replace(/\n$/, '') : ''), [preview]);
   const total = useMemo(() => (preview ? text.split('\n').length : 0), [preview, text]);
+  const colour = useMemo(() => highlightable(text, total), [text, total]);
 
   const line = target.line;
   const end = Math.max(target.endLine ?? line ?? 0, line ?? 0);
-  const past = line !== undefined && preview !== null && line > total;
+  // A binary preview shows no lines, so no line is past its end.
+  const past = line !== undefined && preview !== null && !preview.binary && line > total;
   const asDocument = !!preview && (preview.language === 'md' || preview.language === 'markdown') && line === undefined;
 
   useLayoutEffect(() => {
@@ -64,14 +85,14 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
           ) : (
             <CodeBlock
               code={text}
-              lang={total > PREVIEW_HIGHLIGHT_MAX_LINES ? undefined : preview.language}
+              lang={colour ? preview.language : undefined}
               startLine={1}
               highlight={line !== undefined && !past ? { start: line, end } : undefined}
             />
           )}
         </div>
       )}
-      {preview.truncated && !past && <p className="file-preview-note">Only the first 1 MB is shown.</p>}
+      {preview.truncated && !past && !preview.binary && <p className="file-preview-note">Only the first 1 MB is shown.</p>}
     </div>
   );
 }
