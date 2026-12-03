@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { Thread } from '../../shared/types.js';
 import { OpenFileLinkContext } from '../file-link-context.js';
 import { THREAD_STATUS_LABELS, firstLine } from '../labels.js';
@@ -23,6 +23,10 @@ export function ThreadView({ thread, blockText }: Props) {
   // History (earlier turns, submitted conclusions) starts folded; the turn under review starts open.
   const [open, setOpen] = useState(!readOnly && thread.status !== 'resolved' && thread.status !== 'expired');
   const [composing, setComposing] = useState(false);
+  const composingRef = useRef(false);
+  composingRef.current = composing;
+  // A follow-up whose sending failed, put back in the reopened composer.
+  const [draft, setDraft] = useState<string | undefined>(undefined);
   const question = thread.messages.find((m) => m.role === 'user')?.content ?? '';
   const { status } = thread;
 
@@ -96,7 +100,14 @@ export function ThreadView({ thread, blockText }: Props) {
                 </button>
               )}
               {(status === 'awaiting' || status === 'resolved') && !composing && (
-                <button type="button" className="btn" onClick={() => setComposing(true)}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setDraft(undefined);
+                    setComposing(true);
+                  }}
+                >
                   Follow up
                 </button>
               )}
@@ -104,11 +115,20 @@ export function ThreadView({ thread, blockText }: Props) {
           )}
           {!readOnly && composing && (
             <Composer
+              key={draft ?? ''}
+              initialText={draft}
               placeholder="Follow up in this thread…"
               submitLabel="Send"
-              onSubmit={async (text) => {
-                await actions.followUp(thread.id, text);
+              onSubmit={(text) => {
+                // The follow-up shows up at once; the composer comes back with it only if sending fails.
                 setComposing(false);
+                setDraft(undefined);
+                actions.followUp(thread.id, text).catch(() => {
+                  // Never overwrite another follow-up the user has started typing meanwhile.
+                  if (composingRef.current) return;
+                  setDraft(text);
+                  setComposing(true);
+                });
               }}
               onCancel={() => setComposing(false)}
             />
