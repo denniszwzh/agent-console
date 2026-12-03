@@ -27,7 +27,39 @@ Nothing else is needed: every dependency comes from the public npm registry, and
 
 ## Getting started
 
-### 1. Clone and build
+Run the install script from a clone. It checks Node.js, npm and Git, builds the project, puts the `agent-console`
+command on your PATH and runs `agent-console setup`, which installs the hooks and (when you ask for it) turns on
+remote access and start at login. It asks before it changes anything.
+
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/denniszwzh/agent-console.git
+cd agent-console
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+```
+
+Ubuntu:
+
+```bash
+git clone https://github.com/denniszwzh/agent-console.git
+cd agent-console
+./scripts/install.sh
+```
+
+`-ExecutionPolicy Bypass` applies to this one run only. If PowerShell refuses to run `agent-console`, use
+`agent-console.cmd`. Keep the clone outside OneDrive. Run `agent-console doctor` at any time to check the
+installation. See [docs/install.md](docs/install.md) for all options, the doctor checks, client setup and notes for
+agents that install it on your behalf.
+
+Keep the folder: the hooks run the scripts in its `dist/hooks/`, so moving or deleting it breaks them (see "Update"
+and "Uninstall" below).
+
+### Manual setup
+
+The same thing without the scripts.
+
+#### 1. Clone and build
 
 ```
 git clone https://github.com/denniszwzh/agent-console.git
@@ -35,13 +67,11 @@ cd agent-console
 npm install
 ```
 
-`npm install` also builds the server, hooks and panel into `dist/` (the `prepare` script). Keep this folder: the
-hooks you install in step 3 run the scripts in its `dist/hooks/`, so moving or deleting the folder breaks them (see
-"Update" and "Uninstall" below).
+`npm install` also builds the server, hooks and panel into `dist/` (the `prepare` script).
 
 Optional check: `npm test` runs the test suite (a few tests call the real `git`).
 
-### 2. Put the `agent-console` command on your PATH
+#### 2. Put the `agent-console` command on your PATH
 
 ```
 npm install -g .
@@ -51,7 +81,7 @@ This links the global command to this folder. If your npm prefix needs administr
 macOS with a system Node), use a Node version manager instead, or skip this step and run `node dist/cli/main.js`
 wherever this README says `agent-console`.
 
-### 3. Install the hooks
+#### 3. Install the hooks
 
 ```
 agent-console install
@@ -72,7 +102,9 @@ TUI once and run `/hooks` to review and trust the Agent Console hooks (`Stop`, `
 Until then Codex turns will not appear in the panel. Hooks added or changed by a later `install` need the same
 trust step.
 
-### 4. Start the panel
+`agent-console setup` does this step (and the others) in one go.
+
+### Start the panel
 
 ```
 agent-console
@@ -84,17 +116,23 @@ browser profile signs the browser in (it sets a cookie); after that `http://127.
 `agent-console` again while it is already running just opens the browser on the running instance. If the port is
 taken by another program you get an `EADDRINUSE` message; change `port` in the config.
 
-Keep it running while you work. There is no start-at-login option; start it once per login.
+Keep it running while you work. Start it once per login, or let `agent-console setup --autostart` start it at
+sign-in (a Startup shortcut on Windows, a systemd user service on Ubuntu). Add `--no-open` to start it without
+opening the browser; no token is printed then.
 
 Other commands:
 
 | Command | What it does |
 | --- | --- |
-| `agent-console install` / `uninstall` | Add / remove the hooks (step 3 and "Uninstall"). |
+| `agent-console setup` | Install the hooks and, if you want, remote access and start at login. Safe to re-run; `--yes`, `--no-hooks`, `--remote` / `--no-remote`, `--host`, `--remote-port`, `--autostart` / `--no-autostart` (see [docs/install.md](docs/install.md)). |
+| `agent-console doctor` | Check the installation and print a report; `--json` for machines. |
+| `agent-console client-kit` | Write the files a remote client needs to trust the certificate; `--out <dir>`. |
+| `agent-console --no-open` | Start the server without opening the browser. |
+| `agent-console install` / `uninstall` | Add / remove the hooks (see "Manual setup" and "Uninstall"); `uninstall` also removes start at login. |
 | `agent-console set-password` | Set the user name and password for the external entry (see "Remote access"). Signs out every remote device. |
 | `agent-console logout-all` | Sign out every remote device without changing the password. |
 
-### 5. Use it with Claude Code or Codex
+### Use it with Claude Code or Codex
 
 Work in the terminal as usual (`claude` or `codex`, in any project folder). Each time the agent finishes a turn, the
 reply appears in the panel under its project, with the files it changed as tabs. Select text in the reply or a file,
@@ -111,7 +149,9 @@ npm install
 
 `npm install` rebuilds `dist/`. Restart the panel afterwards (stop the running `agent-console` process and start it
 again). The hooks keep working as long as the folder stays where it is; if a new version changes them, run
-`agent-console install` again (and repeat the Codex trust step).
+`agent-console setup` (or `agent-console install`) again and repeat the Codex trust step. `agent-console doctor`
+tells you what is out of date. If you moved the folder, run `agent-console setup` again so the hooks and start at
+login point at the new place.
 
 ### Uninstall
 
@@ -122,8 +162,10 @@ agent-console uninstall
 npm uninstall -g agent-console
 ```
 
-`uninstall` removes only the hooks that `install` added (with the same confirm-and-backup flow). Then delete the
-folder, and `~/.agent-console/` to remove all data.
+`uninstall` removes only the hooks that `install` added (with the same confirm-and-backup flow), and the start-at-login
+entry if `setup` made one. Then delete the folder, and `~/.agent-console/` to remove all data. A client that trusted
+the certificate can remove it with `setup-client.ps1 -Remove` (Windows) or `bash setup-client.sh --remove` (Ubuntu)
+from its kit folder; see [docs/install.md](docs/install.md).
 
 ## Configuration
 
@@ -154,42 +196,36 @@ token, and it answers `403` to any `Host` or `Origin` that is not one of `remote
 
 ### Turn it on
 
-1. Set the user name and password (on the computer that runs Agent Console):
+1. On the computer that runs Agent Console, run the wizard:
 
    ```
-   agent-console set-password
+   agent-console setup --remote --host my-workstation
    ```
 
-   It asks for a user name (defaulting to the current one), a new password of at least 12 characters, and a
-   confirmation. Only a scrypt hash is stored (`~/.agent-console/auth.json`). Typed passwords are not echoed on a
-   terminal; if standard input is piped, the input is visible and the command says so.
+   `--host` is a name clients use to reach this computer (repeat it for more names; without it, the names already in
+   `config.json` or the detected ones are used). `setup` writes the `remote` block to `~/.agent-console/config.json`
+   after showing a diff, creates the self-signed certificate and prints its location and SHA-256 fingerprint, and
+   tells you what is still open. Only you can do these:
 
-2. Add a `remote` object to `~/.agent-console/config.json`:
+   - Set the user name and password (at least 12 characters, a scrypt hash is stored in `~/.agent-console/auth.json`):
 
-   ```json
-   {
-     "remote": {
-       "enabled": true,
-       "hostnames": ["my-workstation", "192.168.1.20"],
-       "port": 4318,
-       "sessionDays": 30
-     }
-   }
-   ```
+     ```
+     agent-console set-password
+     ```
 
-   `hostnames` must list every name or address you will type in the other computer's browser. Only `enabled` and
-   `hostnames` are required; the other keys are optional (see the Configuration table).
+     Typed passwords are not echoed on a terminal; if standard input is piped, the input is visible and the command
+     says so. `setup` asks for it when it runs in a terminal without `--yes`.
+   - Allow the port through the firewall, in an elevated shell. Agent Console never changes system or firewall
+     settings; `setup` prints the command. On Windows (PowerShell, Run as administrator):
 
-3. Allow the port through the Windows firewall. Run this yourself in an elevated PowerShell (Run as administrator);
-   Agent Console never changes system or firewall settings:
+     ```powershell
+     New-NetFirewallRule -DisplayName "Agent Console remote" -Direction Inbound -Protocol TCP -LocalPort 4318 -Action Allow
+     ```
 
-   ```powershell
-   New-NetFirewallRule -DisplayName "Agent Console remote" -Direction Inbound -Protocol TCP -LocalPort 4318 -Action Allow
-   ```
+     On Ubuntu with ufw: `sudo ufw allow 4318/tcp`. Use your own `remote.port` if you changed it. You can narrow the
+     rule with `-RemoteAddress` or `-Profile Private`.
 
-   Use your own `remote.port` if you changed it. You can narrow the rule with `-RemoteAddress` or `-Profile Private`.
-
-4. Start (or restart) `agent-console`. The console prints the certificate location and fingerprint, then one address
+2. Start (or restart) `agent-console`. The console prints the certificate location and fingerprint, then one address
    per host name:
 
    ```
@@ -197,8 +233,29 @@ token, and it answers `403` to any `Host` or `Origin` that is not one of `remote
    Remote access: https://my-workstation:4318/
    ```
 
-   Open that address on the other computer and sign in. The browser stays signed in for `sessionDays` days (each
-   visit extends it).
+3. Make the client kit and copy it to each client (see "Trust the certificate"):
+
+   ```
+   agent-console client-kit
+   ```
+
+Open the address on the other computer and sign in. The browser stays signed in for `sessionDays` days (each visit
+extends it). `agent-console doctor` shows what is still missing.
+
+You can also edit `~/.agent-console/config.json` yourself instead of running `setup`; the keys are in the
+Configuration table. Only `enabled` and `hostnames` are required. `hostnames` must list every name or address you will
+type in the other computer's browser. Example:
+
+```json
+{
+  "remote": {
+    "enabled": true,
+    "hostnames": ["my-workstation", "192.168.1.20"],
+    "port": 4318,
+    "sessionDays": 30
+  }
+}
+```
 
 If the external entry cannot start, the console prints `Remote access is off: <reason>` and only that entry is
 skipped; the local panel still starts. Typical reasons: no password is set yet, an invalid `remote` value, an
@@ -211,20 +268,23 @@ in `~/.agent-console/tls/` (`cert.pem` and `key.pem`). It is valid for 2 years a
 next start when less than 30 days remain, when it no longer matches `remote.hostnames`, or when its files are
 unusable. Browsers do not trust it by default, so on the other computer do one of these:
 
-- Import it once (recommended). Copy `cert.pem` from the workstation to the client (never `key.pem`), then in
-  PowerShell on the client, for the current user:
+- Use the client kit (recommended). On the workstation run `agent-console client-kit`, then copy only the kit folder
+  (`~/.agent-console/client-kit` by default, or the `--out` folder; never its parent folder) to the client. On a
+  Windows client:
 
   ```powershell
-  Import-Certificate -FilePath .\cert.pem -CertStoreLocation Cert:\CurrentUser\Root
+  powershell -ExecutionPolicy Bypass -File .\setup-client.ps1
   ```
 
-  This places it in "Trusted Root Certification Authorities" for your account; Windows asks you to confirm. Browsers
-  that use the Windows store (Edge, Chrome) then accept the address without a warning.
+  The script checks the certificate's SHA-256 fingerprint and places it in "Trusted Root Certification Authorities"
+  for your account; Windows asks you to confirm. Close every Edge and Chrome window afterwards; they then accept the
+  address without a warning. On an Ubuntu client run `bash setup-client.sh` (Chrome and Chromium only). Both scripts
+  also take a remove option (`-Remove`, `--remove`). Details: [docs/install.md](docs/install.md).
 - Or click through the browser warning once, after checking that the certificate's SHA-256 fingerprint shown by the
   browser equals the one the console printed at startup.
 
-Whenever the certificate is regenerated (the console then prints "A new self-signed certificate was created"), every
-client has to trust the new one again in the same way.
+Whenever the certificate is regenerated (the console then prints "A new self-signed certificate was created"), make a
+new kit with `agent-console client-kit` and run the client script again on every client.
 
 To use a certificate your clients already trust (for example a company one), set both `remote.certFile` and
 `remote.keyFile` to PEM files. Agent Console then uses them as they are, never creates or renews anything, and the

@@ -1,0 +1,275 @@
+# Installing Agent Console
+
+This page is for people, and for coding agents installing Agent Console on a user's behalf. It describes what the
+scripts and commands really do. Supported: Windows 11 and native Ubuntu. Under WSL the local panel works; remote
+access and start at login are not supported.
+
+## Quick start
+
+### Windows workstation
+
+You need Node.js 22 or newer (with npm) and Git. In PowerShell:
+
+```powershell
+git clone https://github.com/denniszwzh/agent-console.git
+cd agent-console
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+```
+
+`-ExecutionPolicy Bypass` applies to this one run only; it does not change any system or user setting. The script
+checks Node.js, npm and Git, runs `npm install` and `npm install -g .` in the clone, then runs `agent-console setup`.
+Extra options go after the script name and are passed to `setup`, for example `--no-remote` or `--yes`.
+`--skip-install` skips both npm steps and only runs `setup` (the clone must already be built).
+
+If PowerShell refuses to run `agent-console` (script execution is disabled), run `agent-console.cmd` instead.
+
+Do not keep the clone inside OneDrive. Syncing can lock files in `node_modules`, and the hooks and start at login
+point at this folder. The script warns when it sees `OneDrive` in the path.
+
+### Ubuntu workstation
+
+You need Node.js 22 or newer (nvm or NodeSource; see the message the script prints), npm and Git.
+
+```bash
+git clone https://github.com/denniszwzh/agent-console.git
+cd agent-console
+./scripts/install.sh
+```
+
+The script runs `npm install`, then makes `agent-console` available without sudo: with `npm install -g .` when the
+global npm folders are writable (for example Node.js from nvm), otherwise by linking `~/.local/bin/agent-console` to
+`dist/cli/main.js`. It never edits npm settings, `~/.npmrc` or shell profiles. If `~/.local/bin` is not on `PATH`
+yet, it says so (Ubuntu's `~/.profile` adds it at the next login). It then runs `agent-console setup` with the
+remaining options. `--skip-install` skips the npm steps and the link.
+
+Both scripts warn when neither `claude` nor `codex` is on `PATH`. Exit code: the exit code of `setup`, or 1 when a
+check or an install step fails.
+
+### Client computer
+
+A computer that only opens the remote panel needs no install. Make a client kit on the workstation
+(`agent-console client-kit`) and run the script inside it; see "Client setup".
+
+### WSL
+
+The scripts and `setup` run under WSL, and the local panel and hooks work. Remote access and start at login are not
+supported there: `setup` and `doctor` only say so. Keep the clone in the Linux file system (for example
+`~/agent-console`), not under `/mnt/c`; `install.sh` warns about that.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `agent-console` | Start the server and open the browser. |
+| `agent-console setup` | Set up hooks, remote access and start at login. Safe to re-run. |
+| `agent-console doctor` | Check the installation and print a report. Read-only. |
+| `agent-console client-kit` | Write the files a remote client needs. |
+| `agent-console install` | Add the hooks only (`setup` does this too). |
+| `agent-console uninstall` | Remove the hooks, and start at login. |
+| `agent-console set-password` | Set the user name and password for the remote entry; signs out remote sessions. |
+| `agent-console logout-all` | Sign out every remote session without changing the password. |
+
+Options:
+
+| Option | Applies to | Meaning |
+| --- | --- | --- |
+| `--no-open` | server start | Start without opening the browser (no token is printed). |
+| `--yes` | `setup` | Answer yes to every confirmation. Never sets a password. |
+| `--no-hooks` | `setup` | Do not install the hooks. |
+| `--remote` / `--no-remote` | `setup` | Turn remote access on, or skip it. Both together is an error. |
+| `--host <name>` | `setup` | A name clients use to reach this computer. Repeatable. Without it, existing `remote.hostnames` or the detected names are used. |
+| `--remote-port <n>` | `setup` | Port of the remote entry, 1-65535 (default 4318). |
+| `--autostart` / `--no-autostart` | `setup` | Start at sign-in, or not. Both together is an error. |
+| `--json` | `doctor` | Print the report as JSON (`{ "checks": [...] }`). |
+| `--out <dir>` | `client-kit` | Output folder (default `~/.agent-console/client-kit`). |
+| `-h`, `--help` | all | Show the usage text. |
+
+### setup
+
+`setup` runs four steps and ends with a summary of what is done, what needs action and what failed:
+
+1. Hooks: the same diff-confirm-backup flow as `agent-console install` for `~/.claude/settings.json` and, if
+   `~/.codex` exists, `~/.codex/hooks.json`.
+2. Remote access: with `--remote` (or a yes when asked) it writes `remote.enabled` and `remote.hostnames` (and
+   `remote.port`) to `~/.agent-console/config.json` after a diff and a confirmation, then checks the password,
+   creates or reuses the self-signed certificate (printing its path and SHA-256 fingerprint), and checks the
+   firewall. It never sets `remote.certFile` / `remote.keyFile`.
+3. Start at login: a Startup shortcut on Windows, a systemd user service on Ubuntu. It shows the file it writes.
+4. Summary.
+
+Every change to a settings file shows a diff, asks, makes a backup `<file>.agent-console-backup-<timestamp>`, then
+writes atomically.
+
+Input rules:
+
+- With a terminal and no `--yes`, `setup` asks questions.
+- With `--yes`, every confirmation is a yes. It still never asks for or sets a password.
+- Without a terminal (stdin or stdout is not a TTY), it asks nothing and writes nothing that needs a confirmation.
+  Each such step is listed under "Action needed" ("was not changed: no terminal to confirm in").
+
+Things `setup` only tells you to do, because only the user can do them: `agent-console set-password`, the elevated
+firewall command (`New-NetFirewallRule -DisplayName "Agent Console remote" -Direction Inbound -Protocol TCP
+-LocalPort 4318 -Action Allow` on Windows, `sudo ufw allow 4318/tcp` on Ubuntu with ufw active), trusting the hooks
+in Codex (`/hooks`), `agent-console client-kit` after the certificate was created or regenerated, and restarting a
+running `agent-console` after the certificate changed.
+
+Exit code: 1 when the summary lists errors, otherwise 0 (also when "Action needed" is not empty).
+
+### doctor
+
+Prints one line per check with a tag (`[ok]`, `[missing]`, `[action]`, `[?]`, `[error]`, `[skip]`) and a `fix` line
+where there is one. It writes nothing. Exit code: 1 when any check is `error` or `missing`, otherwise 0. With
+`--json` the same checks are printed as `{ "checks": [{ "id", "status", "message", "fix?" }] }`; the statuses are
+`ok`, `missing`, `action-needed`, `unknown`, `error`, `skipped`.
+
+### client-kit
+
+Writes `.agent-console-client-kit` (a marker file), `README.txt`, `cert.pem`, `setup-client.ps1` and
+`setup-client.sh` into the output folder. Only the public certificate goes in; never the private key. The folder
+must be missing, empty, or an earlier kit; anything else is refused ("choose another --out"). It also refuses, with
+exit code 1, when remote access is not turned on or not valid ("Run agent-console setup --remote first"), when
+`config.json` cannot be read, and when you use your own `remote.certFile` (clients already trust it). If the
+certificate had to be regenerated it says so; restart `agent-console` before using the kit. On success it prints the
+folder and the certificate fingerprint, and: copy only this folder to the client.
+
+### Exit codes
+
+| Command | 0 | 1 |
+| --- | --- | --- |
+| `setup` | no errors | errors listed in the summary |
+| `doctor` | no `error` / `missing` check | at least one |
+| `client-kit` | kit written | no kit written |
+| `set-password`, `logout-all` | done | failed |
+| any | | a usage error (unknown command, bad or contradicting option) |
+
+## For agents installing on a user's behalf
+
+Ask first, then act. Two things need the user's explicit consent in this conversation:
+
+- `--yes`. It skips the diff confirmation for `~/.claude/settings.json` and the Codex hooks. Ask the user whether
+  you may modify those files, and run with `--yes` only after a yes.
+- Turning on remote access (`--remote`, or answering yes to it). It opens a password-protected HTTPS port to the
+  network. Without a clear request for it, pass `--no-remote`.
+
+Recommended sequence, from the clone:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 --yes --no-remote
+agent-console doctor --json
+```
+
+On Ubuntu: `./scripts/install.sh --yes --no-remote`, then `agent-console doctor --json`. Then act on each check by
+its `status`: `ok` and `skipped` need nothing; `missing`, `error` and `action-needed` carry a `fix` or an
+explanation (see "doctor checks"). Without a terminal, `setup` without `--yes` changes nothing and reports
+"Action needed"; that is the safe default, not an error.
+
+Rules:
+
+- Never put a separate double-dash argument between the script name and its options. Write the options directly after the script name, as in the sequence above.
+- On Windows always call scripts as `powershell -ExecutionPolicy Bypass -File <script> ...`.
+- If `agent-console` is refused by PowerShell, use `agent-console.cmd`.
+- Never read, print, copy or move these files in the data directory: `key.pem`, `auth.json`, `sessions.json`,
+  `token`. Only `cert.pem` ever leaves the workstation. To know whether a password exists, check that `auth.json`
+  exists; do not open it.
+- Never set `remote.certFile` or `remote.keyFile` to fix a certificate problem. That replaces the generated
+  certificate; to use a company certificate is the user's decision.
+- Never choose, type or log a password.
+- Do not run elevated commands yourself.
+
+Only the user can do these; give the exact command or instruction and wait for the result:
+
+- Setting the password: `agent-console set-password`.
+- The elevated firewall command (PowerShell "Run as administrator" on Windows, `sudo` on Ubuntu).
+- The Windows certificate confirmation dialog, when importing the certificate and when removing it (`-Remove`).
+- Trusting the hooks in Codex: open `codex` and run `/hooks`.
+
+## doctor checks
+
+`agent-console doctor` runs these checks, in this order.
+
+| Id | Meaning and fix |
+| --- | --- |
+| `platform` | Windows, Linux, WSL or other. Always `ok`; for WSL it notes that remote access and start at login are unsupported. |
+| `node` | Node.js 22 or newer. `error` when older: install Node.js 22 or newer. |
+| `claude-cli` | `claude` on PATH. `skipped` when only `codex` is installed; `missing` when neither is installed: install Claude Code or Codex. |
+| `codex-cli` | `codex` on PATH. `skipped` when not installed. |
+| `claude-hooks` | The Stop and UserPromptSubmit hooks in `~/.claude/settings.json`. `missing` with fix `agent-console install` when absent or pointing at another folder; fix `npm run build` when a hook script is missing. `error` when the file cannot be read. `skipped` without Claude Code. |
+| `codex-hooks` | The Stop, UserPromptSubmit and Interrupt hooks in `~/.codex/hooks.json`. Same statuses and fixes as `claude-hooks`. `skipped` when `~/.codex` does not exist (run Codex once first). |
+| `codex-trust` | `action-needed` whenever the Codex hooks are installed: doctor cannot see Codex's trust state, so open `codex` and run `/hooks` to trust them. `skipped` otherwise. |
+| `server` | Whether Agent Console is running. Not running is `action-needed` (fix: `agent-console`), not an error: starting it is a normal next step. |
+| `remote-config` | The `remote` block in `config.json`. `skipped` when not set up or turned off; `error` for invalid JSON, an invalid block, or `remote.port` equal to `port`; `action-needed` under WSL; `ok` with the addresses otherwise. |
+| `remote-password` | Whether `auth.json` exists (its content is not read). `missing` with fix `agent-console set-password`. `skipped` when remote access is not active. |
+| `remote-cert` | The generated certificate: `missing` when none exists yet (fix: `agent-console setup --remote` or start the server); `action-needed` when it is unusable, expiring, not yet valid or does not match `remote.hostnames` (a new one is created at startup and clients must import it again); `ok` with the expiry date and SHA-256. `ok` for your own `certFile`. |
+| `firewall` | Whether the remote port is open. `action-needed` with the elevated command as `fix`; `unknown` when it cannot be told; on Windows only the rule name `Agent Console remote` is checked, not its port. `skipped` when remote access is not active. |
+| `autostart` | Start at login. `ok`, `action-needed` when the entry points at another install (fix: `agent-console setup --autostart`), `skipped` when not set up (optional) or unsupported. |
+
+## Client setup
+
+The client is the computer whose browser opens `https://<host>:4318/`. The certificate is self-signed, so the
+client must trust it once. Do it with the kit instead of by hand.
+
+On the workstation (after `agent-console setup --remote` and `agent-console set-password`):
+
+```
+agent-console client-kit
+```
+
+Copy only the kit folder to the client (by default `~/.agent-console/client-kit`; use `--out <dir>` to put it
+elsewhere). Do not copy its parent folder `.agent-console`, which holds the private key and the password hash.
+
+### Windows client (Edge and Chrome)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup-client.ps1
+```
+
+The script checks that `cert.pem` has the fingerprint printed by `client-kit`, then adds it to your own
+"Trusted Root Certification Authorities" store (no administrator rights, other users are unaffected). Windows shows a
+security dialog; choose Yes. The certificate is named `Agent Console (<first host name>)`. Close every Edge and Chrome
+window, then open the address the script prints.
+
+- `-CheckOnly` only checks the fingerprint.
+- `-Remove` removes the certificate again. Windows asks for a confirmation here too; choose Yes.
+- Older Agent Console certificates for the same name are only listed, with the command to remove each one. Removing
+  them is your choice.
+- Repeating the script when the certificate is already trusted changes nothing.
+
+### Ubuntu client (Chrome and Chromium only)
+
+```bash
+bash setup-client.sh
+```
+
+It needs `openssl` and `certutil` (`sudo apt install libnss3-tools`; the script prints the command, it never uses
+sudo). It adds the certificate to your user's NSS database (`~/.pki/nssdb`, and the Chromium snap's copy if it
+exists) under the nickname `agent-console-<first host name>`. Quit Chrome or Chromium completely and start it again.
+Firefox is not handled. This script has not been verified on a physical Ubuntu desktop. `--check-only` only checks
+the fingerprint; `--remove` removes the certificate.
+
+### When the certificate is regenerated
+
+The server creates a new certificate when fewer than 30 days of validity remain, when `remote.hostnames` changes, or
+when the files in `~/.agent-console/tls/` are missing or unusable (`setup` and the server print "A new ... certificate
+was created"). Then:
+
+1. Restart `agent-console` so it serves the new certificate.
+2. Run `agent-console client-kit` again (it overwrites an earlier kit in the same folder).
+3. Copy the new kit to each client and run the client script again.
+
+### Windows firewall and node.exe
+
+On the workstation, the first time Node.js listens on a public port Windows may ask whether to allow it. If that
+prompt is cancelled, Windows adds Block rules for `node.exe` that override the allow rule `Agent Console remote`.
+Remove those Block rules in "Windows Defender Firewall with Advanced Security" under Inbound Rules. `setup` and
+`doctor` repeat this note.
+
+## Troubleshooting remote access
+
+| Browser or client shows | Meaning |
+| --- | --- |
+| `NET::ERR_CERT_AUTHORITY_INVALID` | The certificate is not trusted yet: run the client script, and close every browser window afterwards. |
+| `NET::ERR_CERT_COMMON_NAME_INVALID`, or a plain `403` | The name typed is not in `remote.hostnames`. Add it (`agent-console setup --remote --host <name>`), restart, make a new kit and trust it again. |
+| Timeout or refused | Network or firewall: run `agent-console doctor`, check `firewall`, `remote.bindHost` and that the server runs. |
+
+The remote entry is off when the server prints `Remote access is off: <reason>`; fix the reason first (often a
+missing password).
