@@ -1,11 +1,14 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterAll } from 'vitest';
 
 // Every test file gets its own throwaway home, so no test can touch the real one.
 // Created synchronously at module load so the variables are set before test files import code.
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-console-test-home-'));
+// It lives under node_modules/.cache, not the temp folder: resolveReadableFile switches its temp-folder exemption
+// off when the home folder is inside the temp folder, and tests rely on writing their fixtures to the temp folder.
+const cache = path.join(process.cwd(), 'node_modules', '.cache');
+fs.mkdirSync(cache, { recursive: true });
+const root = fs.mkdtempSync(path.join(cache, 'agent-console-test-home-'));
 const sub = (name: string): string => {
   const dir = path.join(root, name);
   fs.mkdirSync(dir, { recursive: true });
