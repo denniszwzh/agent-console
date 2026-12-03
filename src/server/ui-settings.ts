@@ -1,0 +1,102 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_UI_SETTINGS,
+  isValidProjectOrder,
+  isValidRecentDays,
+  isValidRevision,
+  type UiSettings,
+  type UiSettingsPatch,
+} from '../shared/ui-settings.js';
+import { dataDir } from './paths.js';
+
+function copy(s: UiSettings): UiSettings {
+  return { revision: s.revision, projectOrder: [...s.projectOrder], recentDays: s.recentDays };
+}
+
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Sidebar settings kept in memory and persisted to <dataDir>/ui-settings.json. */
+export class UiSettingsStore {
+  private readonly file: string;
+  private settings: UiSettings;
+
+  constructor(file?: string) {
+    this.file = file ?? path.join(dataDir(), 'ui-settings.json');
+    this.settings = this.load();
+  }
+
+  get(): UiSettings {
+    return copy(this.settings);
+  }
+
+  /** A stale revision changes nothing; a failed write throws and leaves memory as it was. */
+  update(patch: UiSettingsPatch): { ok: true; settings: UiSettings } | { ok: false; current: UiSettings } {
+    if (patch.revision !== this.settings.revision) return { ok: false, current: this.get() };
+    const next: UiSettings = {
+      revision: this.settings.revision + 1,
+      projectOrder: patch.projectOrder !== undefined ? [...patch.projectOrder] : [...this.settings.projectOrder],
+      recentDays: patch.recentDays !== undefined ? patch.recentDays : this.settings.recentDays,
+    };
+    this.write(next);
+    this.settings = next;
+    return { ok: true, settings: copy(next) };
+  }
+
+  private load(): UiSettings {
+    let raw: string | null = null;
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          raw = fs.readFileSync(this.file, 'utf8');
+          break;
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          if (code === 'ENOENT') return copy(DEFAULT_UI_SETTINGS);
+          if ((code === 'EPERM' || code === 'EBUSY') && attempt < 5) {
+            // Windows may briefly lock the file (AV, OneDrive); back off and retry.
+            sleep(20 * (attempt + 1));
+            continue;
+          }
+          throw e;
+        }
+      }
+      const data: unknown = JSON.parse(raw);
+      if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('not an object');
+      const o = data as Record<string, unknown>;
+      return {
+        revision: isValidRevision(o.revision) ? o.revision : 0,
+        projectOrder: isValidProjectOrder(o.projectOrder) ? [...o.projectOrder] : [],
+        recentDays: isValidRecentDays(o.recentDays) ? o.recentDays : null,
+      };
+    } catch (e) {
+      console.warn(`[ui-settings] using defaults, cannot load ${this.file}: ${(e as Error).message}`);
+      return copy(DEFAULT_UI_SETTINGS);
+    }
+  }
+
+  /** Atomic write: temp file in the same directory, then rename. */
+  private write(s: UiSettings): void {
+    const dir = path.dirname(this.file);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = path.join(dir, `.ui-settings.${crypto.randomUUID()}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, revision: s.revision, projectOrder: s.projectOrder, recentDays: s.recentDays }));
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.renameSync(tmp, this.file);
+        return;
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if ((code === 'EPERM' || code === 'EBUSY') && attempt < 5) {
+          sleep(20 * (attempt + 1));
+          continue;
+        }
+        try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+        throw e;
+      }
+    }
+  }
+}
