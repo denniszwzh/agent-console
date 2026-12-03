@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SessionSummary } from '../../src/shared/types.js';
+import { DEFAULT_UI_SETTINGS, type UiSettings } from '../../src/shared/ui-settings.js';
 import { App } from '../../src/web/App.js';
 
 const sessions: SessionSummary[] = [{ sessionId: 's1', agent: 'claude', cwd: 'C:/a', lastActivity: '2026-11-16T05:00:00.000Z', title: 'one' }];
@@ -25,6 +26,7 @@ interface Server {
   signedIn: boolean;
   login: () => { status: number; body?: unknown };
   calls: string[];
+  settings: UiSettings;
 }
 let server: Server;
 
@@ -48,6 +50,7 @@ const passwordEntry = () =>
     if (url.startsWith('/api/')) {
       if (!server.signedIn) return json(401, { error: 'Not signed in' });
       if (url === '/api/sessions') return json(200, sessions);
+      if (url === '/api/ui-settings') return json(200, server.settings);
       return json(200, []);
     }
     return json(404, { error: 'not found' });
@@ -70,7 +73,7 @@ beforeEach(() => {
   sessionStorage.clear();
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
-  server = { signedIn: false, login: () => ({ status: 204 }), calls: [] };
+  server = { signedIn: false, login: () => ({ status: 204 }), calls: [], settings: { ...DEFAULT_UI_SETTINGS } };
   vi.stubGlobal('fetch', passwordEntry());
 });
 afterEach(() => {
@@ -109,6 +112,18 @@ describe('sign-in screen', () => {
     expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull();
     // A fresh event subscription is open after the login.
     expect(FakeEventSource.all.some((s) => !s.closed)).toBe(true);
+  });
+
+  it('a successful login loads the stored ui settings', async () => {
+    server.settings = { revision: 1, projectOrder: [], recentDays: 3 };
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Sign in' });
+    typeCredentials('me', 'correct horse battery');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(firstSession()).toBe('one'));
+    await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('Show conversations from').value).toBe('3'));
+    const login = server.calls.indexOf('POST /auth/login');
+    expect(server.calls.slice(login + 1)).toContain('GET /api/ui-settings');
   });
 
   it('a wrong password shows "Wrong username or password"', async () => {

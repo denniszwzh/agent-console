@@ -11,6 +11,8 @@ let emit: (e: ServerEvent) => void = () => {};
 vi.mock('../../src/web/api.js', async (orig) => ({
   ...(await orig<typeof import('../../src/web/api.js')>()),
   api: {
+    uiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null }),
+    saveUiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null }),
     sessions: async () => sessions,
     activity: async () => [],
     units: async (sid: string) => unitsBy[sid] ?? [],

@@ -68,9 +68,11 @@ interface Props {
   activity: SessionActivity[];
   selectedSession: string | null;
   onSelect(sessionId: string): void;
+  /** Shown when the list is empty. */
+  emptyText?: string;
 }
 
-export function SessionSwitcher({ sessions, unitsBySession, activity, selectedSession, onSelect }: Props) {
+export function SessionSwitcher({ sessions, unitsBySession, activity, selectedSession, onSelect, emptyText = 'No conversations yet.' }: Props) {
   const now = useNow(60_000);
   const responding = new Map(activity.map((a) => [a.sessionId, a]));
   const sorted = [...sessions].sort((a, b) => lastChanged(b).localeCompare(lastChanged(a)));
@@ -82,7 +84,7 @@ export function SessionSwitcher({ sessions, unitsBySession, activity, selectedSe
           <strong>Switch conversation</strong>
           <span className="hint">Hold Alt and click a conversation; release Alt to close</span>
         </div>
-        {sorted.length === 0 && <p className="switcher-empty">No conversations yet.</p>}
+        {sorted.length === 0 && <p className="switcher-empty">{emptyText}</p>}
         <ul className="switcher-list">
           {sorted.map((s) => {
             const units = unitsBySession[s.sessionId];

@@ -4,16 +4,22 @@ import { ApiError, api, subscribeEvents, type AuthMode, type SessionActivity, ty
 import { ConversationView } from './components/ConversationView.js';
 import { Login } from './components/Login.js';
 import { Notifications } from './components/Notifications.js';
-import { RespondingBanner } from './components/Responding.js';
+import { RespondingBanner, useNow } from './components/Responding.js';
 import { SessionSwitcher, useHoldSwitcher } from './components/SessionSwitcher.js';
 import { Sidebar } from './components/Sidebar.js';
 import { sessionTitle } from './labels.js';
+import { filterRecent } from './session-filter.js';
+import { useUiSettings } from './ui-settings.js';
+import { answeringThreadCount } from './unit-context.js';
 import { useSidebarLayout } from './layout.js';
 import { useReadingWidth } from './reading-width.js';
 import { applyPending, optimisticThread, pendingKey, upsertThread, userMessage, type PendingOp } from './pending.js';
 import { detectCompletions, mergeSeen, stackCompletions, unshown, type Completion, type FocusTarget } from './notifications.js';
 import type { UnitActions } from './unit-context.js';
 import { loadViewState, saveViewState } from './view-state.js';
+
+// Read `api` at call time so a module mock that replaces the whole object still applies.
+const UI_SETTINGS_CLIENT = { get: () => api.uiSettings(), put: (p: Parameters<typeof api.saveUiSettings>[0]) => api.saveUiSettings(p) };
 
 // Coalesces bursts of SSE events (streamed answers emit many) into one refetch.
 const REFRESH_DELAY_MS = 150;
@@ -111,6 +117,11 @@ export function App() {
     [markUnauthorized],
   );
 
+  const ui = useUiSettings(UI_SETTINGS_CLIENT, reportError);
+  // Stable callbacks: the effect below must not restart when the settings value changes.
+  const { reload: reloadUi, receive: receiveUi } = ui;
+  const now = useNow(60_000);
+
   // Learn the entry's mode up front: the Sign out button exists only on the password entry.
   useEffect(() => {
     void fetchMode();
@@ -168,6 +179,7 @@ export function App() {
   useEffect(() => {
     if (unauthorized) return;
     void loadAll();
+    void reloadUi();
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     const schedule = (key: string, run: () => Promise<unknown>) => {
       if (timers.has(key)) return;
@@ -186,7 +198,10 @@ export function App() {
           void markUnauthorized();
           return;
         }
-        if (e.type === 'ui-settings.updated') return;
+        if (e.type === 'ui-settings.updated') {
+          receiveUi(e.settings);
+          return;
+        }
         if (e.type === 'activity.updated') {
           schedule('activity', loadActivity);
           // Names and last-change times come with the session list.
@@ -200,7 +215,10 @@ export function App() {
       },
       () => {
         // Events may have been missed while disconnected: resync everything.
-        if (connectedBefore) void loadAll();
+        if (connectedBefore) {
+          void loadAll();
+          void reloadUi(true);
+        }
         connectedBefore = true;
       },
       // The stream ended for good. Signed out only if the API says so (401); any other failure is just an error.
@@ -212,7 +230,7 @@ export function App() {
       unsubscribe();
       timers.forEach(clearTimeout);
     };
-  }, [unauthorized, loadAll, loadSessions, loadActivity, loadUnits, reportError, markUnauthorized]);
+  }, [unauthorized, loadAll, loadSessions, loadActivity, loadUnits, reportError, markUnauthorized, reloadUi, receiveUi]);
 
   // A session that is responding before its first reply has no units yet: list it too, on top.
   const sidebarSessions = useMemo(() => {
@@ -245,6 +263,13 @@ export function App() {
   }, [units, pending]);
 
   const respondingIds = useMemo(() => new Set(activity.map((a) => a.sessionId)), [activity]);
+  // Sessions that stay listed whatever the recent-days filter says.
+  const shownSessions = useMemo(() => {
+    const keep = new Set(respondingIds);
+    if (selected) keep.add(selected);
+    for (const s of sidebarSessions) if (answeringThreadCount(shownUnits[s.sessionId]) > 0) keep.add(s.sessionId);
+    return filterRecent(sidebarSessions, ui.settings.recentDays, now, keep);
+  }, [sidebarSessions, ui.settings.recentDays, now, respondingIds, selected, shownUnits]);
   const selectedActivity = selected ? activity.find((a) => a.sessionId === selected) : undefined;
   const selectedUnits = selected ? shownUnits[selected] : undefined;
   const selectedSummary = selected ? sidebarSessions.find((s) => s.sessionId === selected) : undefined;
@@ -392,6 +417,11 @@ export function App() {
       {layout.open && (
         <Sidebar
           sessions={sidebarSessions}
+          shownSessions={shownSessions}
+          projectOrder={ui.settings.projectOrder}
+          recentDays={ui.settings.recentDays}
+          onRecentDaysChange={(days) => ui.change({ kind: 'recentDays', days })}
+          onMoveProject={(move, presentKeys) => ui.change({ kind: 'move', move, presentKeys })}
           responding={respondingIds}
           unitsBySession={shownUnits}
           selectedSession={selected}
@@ -408,7 +438,12 @@ export function App() {
       {layout.compact && layout.open && <div className="drawer-backdrop" aria-hidden="true" onClick={layout.hide} />}
       {switcher.open && (
         <SessionSwitcher
-          sessions={sidebarSessions}
+          sessions={shownSessions}
+          emptyText={
+            sidebarSessions.length > 0 && shownSessions.length === 0
+              ? `No conversations in the last ${ui.settings.recentDays} day(s).`
+              : undefined
+          }
           unitsBySession={shownUnits}
           activity={activity}
           selectedSession={selected}
