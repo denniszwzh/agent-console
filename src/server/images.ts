@@ -15,7 +15,11 @@ export function markdownImageRefs(content: string): string[] {
   const walk = (node: any) => {
     if (node.type === 'image' && typeof node.url === 'string') refs.push(node.url);
     if (node.type === 'imageReference') imageRefIds.push(String(node.identifier).toLowerCase());
-    if (node.type === 'definition') definitions.set(String(node.identifier).toLowerCase(), node.url);
+    if (node.type === 'definition') {
+      // CommonMark uses the first definition of a label, as the panel's renderer does.
+      const id = String(node.identifier).toLowerCase();
+      if (!definitions.has(id)) definitions.set(id, node.url);
+    }
     if (Array.isArray(node.children)) for (const c of node.children) walk(c);
   };
   walk(tree);

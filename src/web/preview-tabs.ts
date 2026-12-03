@@ -60,8 +60,16 @@ export function usePreviewTabs(load: LoadPreview, select: (id: string) => void, 
 
   const open = useCallback(
     (t: FileLinkTarget) => {
-      const id = `${PREVIEW_PREFIX}${++seq.current}`;
-      change((list) => [...list, { id, key: `${t.unitId}\n${t.href}`, unitId: t.unitId, sourceId: t.sourceId, href: t.href, target: t.ref, data: null }]);
+      const key = `${t.unitId}\n${t.href}`;
+      // The same link is still loading or failed: show that tab (retrying a failure) instead of another.
+      const pending = listRef.current.find((p) => p.key === key && p.data === null);
+      if (pending && !pending.error) {
+        select(pending.id);
+        return;
+      }
+      const id = pending?.id ?? `${PREVIEW_PREFIX}${++seq.current}`;
+      const tab: PreviewTab = { id, key, unitId: t.unitId, sourceId: t.sourceId, href: t.href, target: t.ref, data: null };
+      change((list) => (pending ? list.map((p) => (p.id === id ? tab : p)) : [...list, tab]));
       select(id);
       loadRef.current(t.unitId, t.sourceId, t.href).then(
         (data) => {

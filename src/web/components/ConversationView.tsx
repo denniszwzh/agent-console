@@ -225,8 +225,11 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   }, []);
 
   const { previews, open: openFileLink, update: updatePreview, remove: removePreview } = usePreviewTabs(loadPreview, select, activeRef);
-  /** A file "Add to review" put in a unit's review: its tab is selected once it shows up. */
-  const [pendingTab, setPendingTab] = useState<{ unitId: string; sourceId: string } | null>(null);
+  /**
+   * A file "Add to review" put in a unit's review: its tab is selected once it shows up. `units` is
+   * the list seen when it was set; the first newer list decides (shown, or given up).
+   */
+  const [pendingTab, setPendingTab] = useState<{ unitId: string; sourceId: string; units: ReviewUnit[] } | null>(null);
 
   // After "add file", switch to the new tab once it arrives.
   const fileCount = latest?.files.length ?? 0;
@@ -472,18 +475,20 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
 
   // After "Add to review", show the file's review tab once the refreshed unit lists it.
   const pendingId = pendingTab ? tabId(pendingTab.unitId, pendingTab.sourceId) : null;
-  const pendingShown = pendingId !== null && tabs.some((t) => t.id === pendingId);
+  const pendingListed = !!pendingTab && !!byId.get(pendingTab.unitId)?.files.some((f) => f.id === pendingTab.sourceId);
   useEffect(() => {
     if (!pendingTab || !pendingId) return;
-    if (pendingTab.unitId !== latest?.id) {
-      // A newer turn arrived meanwhile: the file is part of an earlier turn's review now.
-      setPendingTab(null);
-      onOpenFile(pendingTab.unitId, pendingTab.sourceId);
-    } else if (pendingShown) {
-      setPendingTab(null);
-      select(pendingId);
+    if (!pendingListed) {
+      // Refreshing after the add failed and a later update still lacks the file: give up rather than
+      // switch tabs on some unrelated later update.
+      if (units !== pendingTab.units) setPendingTab(null);
+      return;
     }
-  }, [pendingTab, pendingId, pendingShown, latest?.id, onOpenFile, select]);
+    setPendingTab(null);
+    // A newer turn arrived meanwhile: the file is part of an earlier turn's review now.
+    if (pendingTab.unitId !== latest?.id) onOpenFile(pendingTab.unitId, pendingTab.sourceId);
+    else select(pendingId);
+  }, [pendingTab, pendingId, pendingListed, units, latest?.id, onOpenFile, select]);
 
   const canReview = latest?.status === 'open' && !latest.integrating;
   const addToReview = (p: PreviewTab, unit: ReviewUnit, path: string) => {
@@ -493,7 +498,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
       .then(
         (sourceId) => {
           updatePreview(p.id, { adding: false, reviewedIn: unit.id });
-          setPendingTab({ unitId: unit.id, sourceId });
+          // The latest list (refreshed already, unless that refresh failed).
+          setPendingTab({ unitId: unit.id, sourceId, units: unitsRef.current });
         },
         // Already reported by the action.
         () => updatePreview(p.id, { adding: false }),

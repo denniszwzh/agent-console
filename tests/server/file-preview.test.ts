@@ -130,7 +130,7 @@ describe('GET /api/units/:id/file', () => {
     const app = setup({ cwd, reply: { id: 'reply-1', kind: 'reply', content: 'See [a](a.ts).', blocks: [] } });
     const res = await app.inject({ method: 'GET', url: url('a.ts'), headers });
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: "Files can't be opened for a session started in the home folder or a drive root" });
+    expect(res.json()).toEqual({ error: "Files can't be opened for this session's folder" });
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
