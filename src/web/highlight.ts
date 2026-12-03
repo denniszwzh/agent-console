@@ -14,6 +14,19 @@ const LANGS = {
   html: () => import('shiki/langs/html.mjs'),
   css: () => import('shiki/langs/css.mjs'),
   diff: () => import('shiki/langs/diff.mjs'),
+  c: () => import('shiki/langs/c.mjs'),
+  cpp: () => import('shiki/langs/cpp.mjs'),
+  cmake: () => import('shiki/langs/cmake.mjs'),
+  docker: () => import('shiki/langs/docker.mjs'),
+  make: () => import('shiki/langs/make.mjs'),
+  toml: () => import('shiki/langs/toml.mjs'),
+  ini: () => import('shiki/langs/ini.mjs'),
+  sql: () => import('shiki/langs/sql.mjs'),
+  rust: () => import('shiki/langs/rust.mjs'),
+  go: () => import('shiki/langs/go.mjs'),
+  java: () => import('shiki/langs/java.mjs'),
+  csharp: () => import('shiki/langs/csharp.mjs'),
+  bat: () => import('shiki/langs/bat.mjs'),
 };
 type LangName = keyof typeof LANGS;
 
@@ -29,6 +42,20 @@ const ALIASES: Record<string, LangName> = {
   html: 'html', htm: 'html', xml: 'html',
   css: 'css',
   diff: 'diff', patch: 'diff',
+  c: 'c',
+  // `.h` is shared by C and C++; the C++ grammar reads plain C headers well.
+  cpp: 'cpp', cc: 'cpp', cxx: 'cpp', 'c++': 'cpp', hpp: 'cpp', hh: 'cpp', hxx: 'cpp', h: 'cpp', inl: 'cpp', ipp: 'cpp',
+  cmake: 'cmake',
+  dockerfile: 'docker', docker: 'docker', containerfile: 'docker',
+  makefile: 'make', make: 'make', mk: 'make', mak: 'make',
+  toml: 'toml',
+  ini: 'ini', cfg: 'ini',
+  sql: 'sql',
+  rs: 'rust', rust: 'rust',
+  go: 'go', golang: 'go',
+  java: 'java',
+  cs: 'csharp', csharp: 'csharp', 'c#': 'csharp',
+  bat: 'bat', cmd: 'bat', batch: 'bat',
 };
 
 export function normalizeLang(lang: string | undefined): LangName | null {
