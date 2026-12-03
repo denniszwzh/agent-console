@@ -250,7 +250,9 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
   files: a file must lie inside the session's folder or its project root and must not be sensitive. A preview also
   needs the clicked reply, message or file to actually link to it; **+ Add file** takes any path and needs no link.
   The home folder, drive roots and folders above home never count as a session folder or project root; a session
-  started in one of them (or in a blocked folder) can open no files at all, and the panel says so. Wholly blocked
+  started in one of them can open no files at all, and the panel says so. A folder inside a blocked folder (such as
+  `repo/.git`) never counts as a root either, though such a session can still open files under its project root
+  (`repo`), subject to the same rules. Wholly blocked
   folders: `.git`, `.ssh`, `.aws`, `.gnupg` and Agent Console's own data folder. Blocked file names: `.env*`, keys (`*.pem`, `*.key`), `credential*`, `auth.json`,
   `token.json` / `tokens.json`, `secret.json` / `secrets.json`, `id_rsa*`, `.npmrc`, `.netrc`, `.pypirc` and
   `.claude.json*`. In a repository's `.claude` or `.codex` folder, transcripts, snapshots, settings and similar state
