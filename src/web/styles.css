@@ -332,7 +332,8 @@ textarea {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 0.35rem 0.75rem;
   border: 0;
   background: transparent;
@@ -342,6 +343,79 @@ textarea {
   text-align: left;
   cursor: pointer;
   border-radius: 6px;
+}
+.sidebar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 0.25rem 0.6rem 0.75rem;
+}
+.sidebar-days {
+  flex: 1 1 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--text-soft);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.2rem 0.3rem;
+}
+.sidebar-hidden-note {
+  margin: 0;
+  padding: 0 0.75rem 1rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.project-row {
+  display: flex;
+  align-items: center;
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+}
+.project-row.drop-before {
+  border-top-color: var(--accent);
+}
+.project-row.drop-after {
+  border-bottom-color: var(--accent);
+}
+.project-grip {
+  flex: none;
+  padding: 0 0.15rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: -0.15em;
+  cursor: grab;
+  user-select: none;
+}
+.project-move {
+  flex: none;
+  visibility: hidden;
+  padding: 0.1rem 0.35rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.project-move:hover:not(:disabled) {
+  background: var(--accent-faint);
+  color: var(--text-soft);
+}
+.project-move:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.project-row:hover .project-move,
+.project-row:focus-within .project-move,
+.sidebar-drawer .project-move {
+  visibility: visible;
+}
+@media (hover: none) {
+  .project-move {
+    visibility: visible;
+  }
 }
 .project-head:hover {
   background: var(--accent-faint);

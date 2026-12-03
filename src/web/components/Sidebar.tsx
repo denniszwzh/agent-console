@@ -1,12 +1,25 @@
-import { useState } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 import type { ReviewUnit } from '../../shared/types.js';
 import type { SessionSummary } from '../api.js';
 import { groupSessions, readCollapsedGroups, writeCollapsedGroups } from '../grouping.js';
 import { formatTime, sessionTitle } from '../labels.js';
+import { dropPlace, orderGroups, presentProjectKeys, type ProjectMove } from '../project-order.js';
 import { answeringThreadCount } from '../unit-context.js';
+import { SidebarToolbar } from './SidebarToolbar.js';
 
 interface Props {
+  /** All sessions, unfiltered. */
   sessions: SessionSummary[];
+  /** The sessions to list (after the recent-days filter); defaults to `sessions`. */
+  shownSessions?: SessionSummary[];
+  /** Stored project order (project keys); projects not in it come first. */
+  projectOrder?: string[];
+  /** Recent-days filter; null shows everything. */
+  recentDays?: number | null;
+  /** Without it the day menu is not shown. */
+  onRecentDaysChange?(days: number | null): void;
+  /** Without it the drag handle and the arrow buttons are not shown. */
+  onMoveProject?(move: ProjectMove, presentKeys: string[]): void;
   /** Session ids whose main session is working on a turn right now. */
   responding?: ReadonlySet<string>;
   unitsBySession: Record<string, ReviewUnit[] | undefined>;
@@ -20,13 +33,34 @@ interface Props {
   onSignOut?(): void;
 }
 
-export function Sidebar({ sessions, responding, unitsBySession, selectedSession, onSelect, onHide, drawer, onSignOut }: Props) {
+export function Sidebar({
+  sessions,
+  shownSessions = sessions,
+  projectOrder = [],
+  recentDays = null,
+  onRecentDaysChange,
+  onMoveProject,
+  responding,
+  unitsBySession,
+  selectedSession,
+  onSelect,
+  onHide,
+  drawer,
+  onSignOut,
+}: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsedGroups);
   // Units still loading count as replied, so the groups do not reorder while the page loads.
-  const groups = groupSessions(sessions, (id) => {
+  const hasReplies = (id: string) => {
     const units = unitsBySession[id];
     return units === undefined || units.length > 0;
-  });
+  };
+  const allGroups = groupSessions(sessions, hasReplies);
+  const shownGroups = groupSessions(shownSessions, hasReplies);
+  const groups = orderGroups(shownGroups, projectOrder);
+  const presentKeys = presentProjectKeys(shownGroups, allGroups);
+  const hiddenCount = sessions.length - shownSessions.length;
+  const dragKey = useRef<string | null>(null);
+  const [dropMark, setDropMark] = useState<{ key: string; place: 'before' | 'after' } | null>(null);
 
   const toggle = (key: string) => {
     setCollapsed((prev) => {
@@ -36,6 +70,22 @@ export function Sidebar({ sessions, responding, unitsBySession, selectedSession,
       writeCollapsedGroups(next);
       return next;
     });
+  };
+
+  const setAll = (next: Set<string>) => {
+    writeCollapsedGroups(next);
+    setCollapsed(next);
+  };
+  const move = (m: ProjectMove) => onMoveProject?.(m, presentKeys);
+  const clearDrag = () => {
+    dragKey.current = null;
+    setDropMark(null);
+  };
+  const overRow = (e: DragEvent<HTMLDivElement>, key: string) => {
+    if (dragKey.current === null) return;
+    e.preventDefault(); // without this the browser never fires `drop`
+    const place = dropPlace(e.clientY, e.currentTarget.getBoundingClientRect());
+    setDropMark((m) => (m?.key === key && m.place === place ? m : { key, place }));
   };
 
   return (
@@ -48,22 +98,91 @@ export function Sidebar({ sessions, responding, unitsBySession, selectedSession,
           </button>
         )}
       </div>
+      <SidebarToolbar
+        recentDays={recentDays}
+        onRecentDaysChange={onRecentDaysChange}
+        onCollapseAll={() => setAll(new Set(allGroups.map((g) => g.key)))}
+        onExpandAll={() => setAll(new Set())}
+      />
       {sessions.length === 0 && (
         <p className="sidebar-empty">No replies yet. Talk to Claude Code or Codex in the terminal and the replies show up here.</p>
       )}
+      {sessions.length > 0 && shownSessions.length === 0 && (
+        <div className="sidebar-empty">
+          <p>
+            No conversations in the last {recentDays} {recentDays === 1 ? 'day' : 'days'}.
+          </p>
+          {onRecentDaysChange && (
+            <button type="button" className="btn ghost small" onClick={() => onRecentDaysChange(null)}>
+              Show all
+            </button>
+          )}
+        </div>
+      )}
       <ul className="project-list">
-        {groups.map((g) => {
+        {groups.map((g, i) => {
           const isOpen = !collapsed.has(g.key);
           const open = g.sessions.reduce((n, s) => n + answeringThreadCount(unitsBySession[s.sessionId]), 0);
           return (
             <li key={g.key} className="project-group">
-              <button type="button" className="project-head" aria-expanded={isOpen} title={g.root} onClick={() => toggle(g.key)}>
-                <span className="project-caret" aria-hidden="true">
-                  {isOpen ? '▾' : '▸'}
-                </span>
-                <span className="project-name">{g.name}</span>
-                {open > 0 && <span className="open-count">{open} answering</span>}
-              </button>
+              <div
+                className={`project-row${dropMark?.key === g.key ? ` drop-${dropMark.place}` : ''}`}
+                onDragEnter={(e) => overRow(e, g.key)}
+                onDragOver={(e) => overRow(e, g.key)}
+                onDragLeave={() => setDropMark((m) => (m?.key === g.key ? null : m))}
+                onDrop={(e) => {
+                  const key = dragKey.current;
+                  if (key === null) return;
+                  e.preventDefault();
+                  const place = dropPlace(e.clientY, e.currentTarget.getBoundingClientRect());
+                  clearDrag();
+                  if (key !== g.key) move({ key, target: g.key, place });
+                }}
+              >
+                {onMoveProject && (
+                  <span
+                    className="project-grip"
+                    draggable
+                    aria-hidden="true"
+                    onDragStart={(e) => {
+                      dragKey.current = g.key;
+                      e.dataTransfer?.setData('text/plain', g.key); // Firefox needs data to start a drag
+                    }}
+                    onDragEnd={clearDrag}
+                  >
+                    ⋮⋮
+                  </span>
+                )}
+                <button type="button" className="project-head" aria-expanded={isOpen} title={g.root} onClick={() => toggle(g.key)}>
+                  <span className="project-caret" aria-hidden="true">
+                    {isOpen ? '▾' : '▸'}
+                  </span>
+                  <span className="project-name">{g.name}</span>
+                  {open > 0 && <span className="open-count">{open} answering</span>}
+                </button>
+                {onMoveProject && (
+                  <>
+                    <button
+                      type="button"
+                      className="project-move"
+                      aria-label={`Move ${g.name} up`}
+                      disabled={i === 0}
+                      onClick={() => move({ key: g.key, target: groups[i - 1].key, place: 'swap' })}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="project-move"
+                      aria-label={`Move ${g.name} down`}
+                      disabled={i === groups.length - 1}
+                      onClick={() => move({ key: g.key, target: groups[i + 1].key, place: 'swap' })}
+                    >
+                      ↓
+                    </button>
+                  </>
+                )}
+              </div>
               {isOpen && (
                 <ul className="session-list">
                   {g.sessions.map((s) => {
@@ -113,6 +232,11 @@ export function Sidebar({ sessions, responding, unitsBySession, selectedSession,
           );
         })}
       </ul>
+      {hiddenCount > 0 && shownSessions.length > 0 && (
+        <p className="sidebar-hidden-note">
+          {hiddenCount} older {hiddenCount === 1 ? 'conversation' : 'conversations'} hidden
+        </p>
+      )}
       {onSignOut && (
         <div className="sidebar-foot">
           <button type="button" className="btn ghost small" onClick={onSignOut}>
