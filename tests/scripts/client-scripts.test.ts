@@ -85,8 +85,9 @@ for (const { name, exe } of powershells) {
       expect(bad.status).toBe(1);
     }, TIMEOUT);
 
-    // CurrentUser\My never shows a confirmation dialog, unlike CurrentUser\Root.
-    it.skipIf(process.platform !== 'win32')('adds and removes the certificate in a user store', () => {
+    // CurrentUser\My never shows a confirmation dialog, unlike CurrentUser\Root. It is still the real user store,
+    // so the test only runs when AC_TEST_CERT_STORE=1 is set.
+    it.skipIf(process.platform !== 'win32' || process.env.AC_TEST_CERT_STORE !== '1')('adds and removes the certificate in a user store', () => {
       const thumb = new crypto.X509Certificate(tls.cert).fingerprint.replaceAll(':', '');
       const lookup = (): string =>
         psCommand(shell, '$c = Get-Item -LiteralPath $env:AC_PATH -ErrorAction SilentlyContinue; if ($c) { Write-Output "FOUND:$($c.FriendlyName)" }', `Cert:\\CurrentUser\\My\\${thumb}`).out.trim();
