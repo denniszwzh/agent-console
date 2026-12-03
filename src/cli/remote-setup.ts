@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { resolveRemoteConfig } from '../server/remote/config.js';
+import { resolveRemoteConfig, type RemoteConfigResult } from '../server/remote/config.js';
 import type { Exec, PlatformKind } from './platform.js';
 
 const DEFAULT_PORT = 4317;
@@ -9,7 +9,19 @@ const RULE_NAME = 'Agent Console remote';
 export const WINDOWS_FIREWALL_NOTE =
   'If Windows asked whether to allow Node.js and you cancelled, Windows added Block rules for node.exe that override this rule. Remove them in "Windows Defender Firewall with Advanced Security" > Inbound Rules.';
 
-export type FirewallState = 'open' | 'needed' | 'not-needed' | 'unknown';
+/** 'ufw-active': ufw is on, but its rules cannot be listed without sudo, so it is unknown whether the port is allowed. */
+export type FirewallState = 'open' | 'needed' | 'not-needed' | 'unknown' | 'ufw-active';
+
+/**
+ * Validates the `remote` block of a whole config.json object the way the server does, including the rule that
+ * remote.port must differ from port. Shared by setup, doctor and client-kit.
+ */
+export function resolveRemoteFromConfig(config: unknown): RemoteConfigResult {
+  const top = (typeof config === 'object' && config !== null && !Array.isArray(config) ? config : {}) as Record<string, unknown>;
+  const r = resolveRemoteConfig(top.remote);
+  if (r.status === 'ok' && r.config.port === (top.port ?? DEFAULT_PORT)) return { status: 'invalid', reason: 'remote.port must differ from port' };
+  return r;
+}
 
 /** Returns a copy of config with the remote block enabled and its host names set. Throws Error(reason) when invalid. */
 export function setRemote(config: object, opts: { hostnames: string[]; port?: number }): object {
@@ -57,8 +69,8 @@ export async function firewallStatus(platform: PlatformKind, exec: Exec, opts?: 
       const m = /^\s*ENABLED\s*=\s*["']?\s*([A-Za-z]+)\s*["']?\s*$/.exec(line);
       if (m) enabled = m[1].toLowerCase();
     }
-    // Without sudo the rules cannot be listed, so an active ufw means "needed".
-    return enabled === 'yes' ? 'needed' : 'not-needed';
+    // Without sudo the rules cannot be listed, so an active ufw can only be reported as such.
+    return enabled === 'yes' ? 'ufw-active' : 'not-needed';
   }
   return 'unknown';
 }

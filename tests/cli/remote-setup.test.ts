@@ -62,9 +62,9 @@ describe('firewallStatus', () => {
   it('reads ufw state from ufw.conf without running anything', async () => {
     const noExec = vi.fn();
     expect(await firewallStatus('linux', noExec, { ufwConf: conf(null) })).toBe('not-needed');
-    expect(await firewallStatus('linux', noExec, { ufwConf: conf('# x\nENABLED=yes\n') })).toBe('needed');
+    expect(await firewallStatus('linux', noExec, { ufwConf: conf('# x\nENABLED=yes\n') })).toBe('ufw-active');
     expect(await firewallStatus('linux', noExec, { ufwConf: conf('ENABLED=no\n') })).toBe('not-needed');
-    expect(await firewallStatus('linux', noExec, { ufwConf: conf('  ENABLED = "yes"  \r\n') })).toBe('needed');
+    expect(await firewallStatus('linux', noExec, { ufwConf: conf('  ENABLED = "yes"  \r\n') })).toBe('ufw-active');
     expect(await firewallStatus('linux', noExec, { ufwConf: conf('ENABLED=yes\nENABLED=no\n') })).toBe('not-needed');
     expect(await firewallStatus('linux', noExec, { ufwConf: conf('LOGLEVEL=low\n') })).toBe('not-needed');
     expect(await firewallStatus('linux', noExec, { ufwConf: tmp })).toBe('unknown'); // a directory: EISDIR

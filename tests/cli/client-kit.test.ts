@@ -129,6 +129,12 @@ describe('runClientKit', () => {
     expect(logs.join('\n')).toContain('agent-console setup --remote');
   });
 
+  it('refuses when remote.port equals port', async () => {
+    writeConfig({ port: 4400, remote: { enabled: true, hostnames: ['ws-01'], port: 4400 } });
+    expect(await runClientKit(parseCliArgs(['client-kit']), log)).toBe(false);
+    expect(logs.join('\n')).toContain('remote.port must differ from port');
+  });
+
   it('refuses when config.json is not valid JSON', async () => {
     writeConfig('{ broken');
     expect(await runClientKit(parseCliArgs(['client-kit']), log)).toBe(false);

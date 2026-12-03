@@ -10,7 +10,7 @@ import { probeRunningConsole } from './launch.js';
 import { runSetPassword } from './password-cli.js';
 import { detectHostnames, detectPlatform, realExec, type Exec, type HostnameCandidates, type PlatformKind } from './platform.js';
 import { askYesNo, defaultPrompter, isInteractive, type Prompter } from './prompt.js';
-import { firewallCommand, firewallStatus, setRemote, WINDOWS_FIREWALL_NOTE } from './remote-setup.js';
+import { firewallCommand, firewallStatus, resolveRemoteFromConfig, setRemote, WINDOWS_FIREWALL_NOTE } from './remote-setup.js';
 
 export interface SetupDeps {
   platform: PlatformKind;
@@ -27,6 +27,8 @@ export interface SetupDeps {
   detectHostnames: () => Promise<HostnameCandidates>;
   autostart: AutostartEnv;
   serverRunning: () => Promise<boolean>;
+  /** Test hook: path of ufw.conf. */
+  ufwConf?: string;
 }
 
 export interface SetupResult {
@@ -154,7 +156,7 @@ export async function runSetup(args: CliArgs, d: SetupDeps): Promise<SetupResult
     }
     const cfg = readConfigFile();
     if (!cfg) return;
-    const existing = resolveRemoteConfig(remoteOf(cfg));
+    const existing = resolveRemoteFromConfig(cfg);
 
     let config: RemoteConfig;
     if (existing.status === 'ok' && args.hosts.length === 0 && args.remotePort === undefined) {
@@ -189,7 +191,7 @@ export async function runSetup(args: CliArgs, d: SetupDeps): Promise<SetupResult
       // Continue only with what is on disk: a declined change leaves nothing to check.
       const written = readConfigFile();
       if (!written) return;
-      const now = resolveRemoteConfig(remoteOf(written));
+      const now = resolveRemoteFromConfig(written);
       if (now.status !== 'ok') return;
       config = now.config;
       r.done.push(`Remote access: ${remoteUrls(config).join(', ')}`);
@@ -256,8 +258,9 @@ export async function runSetup(args: CliArgs, d: SetupDeps): Promise<SetupResult
   async function firewallCheck(config: RemoteConfig): Promise<void> {
     const command = firewallCommand(d.platform, config.port);
     if (command === null) return;
-    const state = await firewallStatus(d.platform, d.exec);
-    if (state === 'needed' || state === 'unknown') {
+    const state = await firewallStatus(d.platform, d.exec, { ufwConf: d.ufwConf });
+    if (state === 'not-needed') d.log('No firewall change is usually needed (ufw is not installed or not active).');
+    if (state === 'needed' || state === 'unknown' || state === 'ufw-active') {
       r.todo.push({ what: d.platform === 'windows' ? 'Allow the port (run as administrator)' : 'Allow the port (run with sudo)', command });
     }
     if (d.platform === 'windows') d.log(WINDOWS_FIREWALL_NOTE);

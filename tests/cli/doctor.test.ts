@@ -235,6 +235,17 @@ describe('runDoctor', () => {
     expect(get(await runDoctor(d), 'firewall').status).toBe('unknown');
   });
 
+  it('an active ufw is reported as unknown with the sudo command, not as closed', async () => {
+    const ufwConf = path.join(tmp, 'ufw.conf');
+    fs.writeFileSync(ufwConf, 'ENABLED=yes\n');
+    const d = await remoteDeps(['a.test'], ['a.test'], { platform: 'linux', ufwConf });
+    const fw = get(await runDoctor(d), 'firewall');
+    expect(fw.status).toBe('unknown');
+    expect(fw.message).toContain('ufw is active; its rules cannot be read without sudo');
+    expect(fw.message).not.toContain('is not open');
+    expect(fw.fix).toBe('sudo ufw allow 4318/tcp');
+  });
+
   it('a certificate whose SAN set differs needs action', async () => {
     const d = await remoteDeps(['a'], ['a', 'b']);
     expect(get(await runDoctor(d), 'remote-cert').status).toBe('action-needed');

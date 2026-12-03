@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dataDir } from '../server/paths.js';
-import { remoteUrls, resolveRemoteConfig, type RemoteConfig } from '../server/remote/config.js';
+import { remoteUrls, type RemoteConfig } from '../server/remote/config.js';
 import { loadOrCreateCert, type TlsMaterial } from '../server/remote/tls.js';
 import type { CliArgs } from './args.js';
+import { resolveRemoteFromConfig } from './remote-setup.js';
 
 /** Every file a kit consists of, sorted; the first one marks a folder as a kit. */
 export const KIT_FILES = ['.agent-console-client-kit', 'README.txt', 'cert.pem', 'setup-client.ps1', 'setup-client.sh'] as const;
@@ -105,8 +106,8 @@ function describe(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Reads the raw `remote` block the same way the server does, but reports an unreadable config.json. */
-function readRemoteBlock(file: string): { raw: unknown } | { error: string } {
+/** Reads config.json the same way the server does, but reports an unreadable one. */
+function readConfigFile(file: string): { raw: unknown } | { error: string } {
   let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
@@ -120,18 +121,18 @@ function readRemoteBlock(file: string): { raw: unknown } | { error: string } {
   } catch {
     return { error: `${file} is not valid JSON` };
   }
-  return { raw: typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>).remote : undefined };
+  return { raw: parsed };
 }
 
 /** `agent-console client-kit`: writes the kit for the configured remote entry. Returns false when no kit was written. */
 export async function runClientKit(args: CliArgs, log: (s: string) => void): Promise<boolean> {
   const dir = dataDir();
-  const block = readRemoteBlock(path.join(dir, 'config.json'));
+  const block = readConfigFile(path.join(dir, 'config.json'));
   if ('error' in block) {
     log(`${block.error}. ${SETUP_HINT}`);
     return false;
   }
-  const resolved = resolveRemoteConfig(block.raw);
+  const resolved = resolveRemoteFromConfig(block.raw);
   if (resolved.status === 'disabled') {
     log(`Remote access is not turned on. ${SETUP_HINT}`);
     return false;

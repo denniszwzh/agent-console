@@ -239,6 +239,33 @@ describe('runSetup', () => {
     expect(r.todo.find((t) => t.what.startsWith('Allow the port'))).toBeUndefined();
   });
 
+  it('an existing remote.port equal to port is not reported as already set up', async () => {
+    fs.mkdirSync(path.dirname(configFile), { recursive: true });
+    const cfg = { port: 4400, remote: { enabled: true, hostnames: ['ws-01'], port: 4400 } };
+    fs.writeFileSync(configFile, JSON.stringify(cfg));
+    const r = await runSetup(parseCliArgs(['setup', '--yes', '--remote', '--no-hooks', '--no-autostart']), deps());
+    expect(r.done.join('\n')).not.toContain('already set up');
+    expect(r.errors).toEqual([expect.stringContaining('remote.port must differ from port')]);
+    expect(readConfig()).toEqual(cfg);
+  });
+
+  it('on Linux without an active ufw it says no firewall change is usually needed', async () => {
+    const logs: string[] = [];
+    const ufwConf = path.join(tmp, 'ufw.conf');
+    fs.writeFileSync(ufwConf, 'ENABLED=no\n');
+    const d = deps({ platform: 'linux', ufwConf, log: (s: string) => logs.push(s) });
+    const r = await runSetup(parseCliArgs(['setup', '--yes', '--remote', '--host', 'ws-01', '--no-hooks', '--no-autostart']), d);
+    expect(logs.some((l) => l.startsWith('No firewall change is usually needed'))).toBe(true);
+    expect(r.todo.find((t) => t.what.startsWith('Allow the port'))).toBeUndefined();
+  });
+
+  it('on Linux with ufw active it lists the sudo command under Action needed', async () => {
+    const ufwConf = path.join(tmp, 'ufw.conf');
+    fs.writeFileSync(ufwConf, 'ENABLED=yes\n');
+    const r = await runSetup(parseCliArgs(['setup', '--yes', '--remote', '--host', 'ws-01', '--no-hooks', '--no-autostart']), deps({ platform: 'linux', ufwConf }));
+    expect(r.todo).toContainEqual({ what: 'Allow the port (run with sudo)', command: 'sudo ufw allow 4318/tcp' });
+  });
+
   it('a remote.port equal to port is reported, not written', async () => {
     fs.mkdirSync(path.dirname(configFile), { recursive: true });
     fs.writeFileSync(configFile, JSON.stringify({ port: 4400 }));

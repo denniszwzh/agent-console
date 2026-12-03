@@ -1,13 +1,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalHost, remoteUrls, resolveRemoteConfig, type RemoteConfig } from '../server/remote/config.js';
+import { canonicalHost, remoteUrls, type RemoteConfig } from '../server/remote/config.js';
 import { dataDirPath } from '../server/paths.js';
 import { autostartState, autostartSupported, defaultAutostartEnv, type AutostartEnv } from './autostart.js';
 import { CODEX_TRUST_NOTICE, codexHookCommands, defaultTargets, hookCommands, readSettings, type InstallTargets } from './install.js';
 import { probeRunningConsole } from './launch.js';
 import { commandExists, detectPlatform, realExec, type Exec, type PlatformKind } from './platform.js';
-import { firewallCommand, firewallStatus, WINDOWS_FIREWALL_NOTE } from './remote-setup.js';
+import { firewallCommand, firewallStatus, resolveRemoteFromConfig, WINDOWS_FIREWALL_NOTE } from './remote-setup.js';
 
 export type CheckStatus = 'ok' | 'missing' | 'action-needed' | 'unknown' | 'error' | 'skipped';
 export type CheckId =
@@ -43,6 +43,8 @@ export interface DoctorDeps {
   probeServer: () => Promise<boolean>;
   autostart: AutostartEnv;
   now: () => Date;
+  /** Test hook: path of ufw.conf. */
+  ufwConf?: string;
 }
 
 /** Builds the real dependencies. Every path derives from dataDirPath(), so nothing is created. */
@@ -64,7 +66,6 @@ export function defaultDoctorDeps(): DoctorDeps {
   };
 }
 
-const DEFAULT_PORT = 4317;
 const DEFAULT_REMOTE_PORT = 4318;
 const RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
 const PLATFORM_NAMES: Record<PlatformKind, string> = { windows: 'Windows', linux: 'Linux', wsl: 'WSL (Linux on Windows)', other: 'other' };
@@ -146,12 +147,9 @@ function checkRemoteConfig(d: DoctorDeps): RemoteState {
   }
   const top = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   if (top.remote === undefined) return skipped('remote access is not set up (optional)');
-  const r = resolveRemoteConfig(top.remote);
+  const r = resolveRemoteFromConfig(top);
   if (r.status === 'disabled') return skipped('remote access is turned off');
   if (r.status === 'invalid') return { check: { id, status: 'error', message: r.reason }, config: null };
-  if (r.config.port === (top.port ?? DEFAULT_PORT)) {
-    return { check: { id, status: 'error', message: 'remote.port must differ from port' }, config: null };
-  }
   if (d.platform === 'wsl') {
     return { check: { id, status: 'action-needed', message: `remote access is configured but ${WSL_UNSUPPORTED}` }, config: null };
   }
@@ -260,11 +258,19 @@ export async function runDoctor(d: DoctorDeps): Promise<Check[]> {
         : { id: 'remote-password', status: 'missing', message: 'no remote password is set', fix: 'agent-console set-password' },
     );
     out.push(checkCert(d, c));
-    const fw = await firewallStatus(d.platform, d.exec);
+    const fw = await firewallStatus(d.platform, d.exec, { ufwConf: d.ufwConf });
     const note = d.platform === 'windows' ? ` ${WINDOWS_FIREWALL_NOTE}` : '';
     if (fw === 'needed') {
       const cmd = firewallCommand(d.platform, c.port);
       out.push({ id: 'firewall', status: 'action-needed', message: `port ${c.port} is not open in the firewall.${note}`, ...(cmd ? { fix: cmd } : {}) });
+    } else if (fw === 'ufw-active') {
+      const cmd = firewallCommand(d.platform, c.port);
+      out.push({
+        id: 'firewall',
+        status: 'unknown',
+        message: `ufw is active; its rules cannot be read without sudo. If port ${c.port} is not allowed yet, run: ${cmd}`,
+        ...(cmd ? { fix: cmd } : {}),
+      });
     } else if (fw === 'unknown') {
       out.push({ id: 'firewall', status: 'unknown', message: `could not tell whether port ${c.port} is open.${note}` });
     } else {
