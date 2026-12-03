@@ -43,6 +43,10 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [composerQuote, setComposerQuote] = useState<string | null>(null);
+  const composerOpen = useRef(false);
+  composerOpen.current = composerQuote !== null;
+  // A question whose sending failed, put back in the reopened composer.
+  const [draft, setDraft] = useState<string | undefined>(undefined);
   const [selectionAsk, setSelectionAsk] = useState<SelectionAsk | null>(null);
   const threads = threadsAt(sourceId, block.id);
   const showingSelectionAsk = selectionAsk !== null;
@@ -73,20 +77,28 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
 
   const openComposer = (quote: string) => {
     setSelectionAsk(null);
+    setDraft(undefined);
     setComposerQuote(quote);
   };
 
-  const ask = async (question: string) => {
+  // The question shows up as an answering thread at once; the composer comes back with it only if sending fails.
+  const ask = (question: string) => {
+    const quote = composerQuote ?? block.text;
     const anchor: Anchor = {
       sourceId,
       blockId: block.id,
-      quote: composerQuote ?? block.text,
+      quote,
       headingPath: block.headingPath,
       startLine: block.startLine,
       endLine: block.endLine,
     };
-    await actions.addThread(anchor, question, parentThreadId);
     setComposerQuote(null);
+    actions.addThread(anchor, question, parentThreadId).catch(() => {
+      // Never overwrite another question the user has started typing meanwhile.
+      if (composerOpen.current) return;
+      setDraft(question);
+      setComposerQuote(quote);
+    });
   };
 
   return (
@@ -122,6 +134,8 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
       )}
       {composerQuote !== null && (
         <Composer
+          key={draft ?? ''}
+          initialText={draft}
           quote={composerQuote === block.text ? undefined : composerQuote}
           placeholder={parentThreadId ? 'Ask about this part of the answer…' : 'Ask about this passage…'}
           submitLabel="Send"

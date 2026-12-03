@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReviewUnit } from '../shared/types.js';
+import type { ReviewUnit, Thread } from '../shared/types.js';
 import { ApiError, api, subscribeEvents, type AuthMode, type SessionActivity, type SessionSummary } from './api.js';
 import { ConversationView } from './components/ConversationView.js';
 import { Login } from './components/Login.js';
@@ -10,6 +10,7 @@ import { Sidebar } from './components/Sidebar.js';
 import { sessionTitle } from './labels.js';
 import { useSidebarLayout } from './layout.js';
 import { useReadingWidth } from './reading-width.js';
+import { applyPending, optimisticThread, pendingKey, upsertThread, userMessage, type PendingOp } from './pending.js';
 import { detectCompletions, mergeSeen, stackCompletions, unshown, type Completion, type FocusTarget } from './notifications.js';
 import type { UnitActions } from './unit-context.js';
 import { loadViewState, saveViewState } from './view-state.js';
@@ -30,6 +31,10 @@ function keepUnchanged(prev: ReviewUnit[] | undefined, next: ReviewUnit[]): Revi
 export function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [units, setUnits] = useState<Record<string, ReviewUnit[] | undefined>>({});
+  // Changes the user just made that the server has not confirmed yet; shown at once (see pending.ts).
+  const [pending, setPending] = useState<PendingOp[]>([]);
+  const unitsRef = useRef(units);
+  unitsRef.current = units;
   const [activity, setActivity] = useState<SessionActivity[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,6 +88,7 @@ export function App() {
   const markUnauthorized = useCallback(async () => {
     setSessions([]);
     setUnits({});
+    setPending([]);
     setActivity([]);
     setSelected(null);
     setLoaded(false);
@@ -226,9 +232,20 @@ export function App() {
     if ((loaded || !restored.session) && sessions.length > 0) setSelected(sessions[0].sessionId);
   }, [sessions, sidebarSessions, selected, loaded, restored.session]);
 
+  // What is shown: the loaded units with the user's unconfirmed changes on top.
+  const shownUnits = useMemo(() => {
+    if (pending.length === 0) return units;
+    const out = { ...units };
+    for (const sessionId of new Set(pending.map((op) => op.sessionId))) {
+      const list = units[sessionId];
+      if (list) out[sessionId] = applyPending(list, pending.filter((op) => op.sessionId === sessionId));
+    }
+    return out;
+  }, [units, pending]);
+
   const respondingIds = useMemo(() => new Set(activity.map((a) => a.sessionId)), [activity]);
   const selectedActivity = selected ? activity.find((a) => a.sessionId === selected) : undefined;
-  const selectedUnits = selected ? units[selected] : undefined;
+  const selectedUnits = selected ? shownUnits[selected] : undefined;
   const selectedSummary = selected ? sidebarSessions.find((s) => s.sessionId === selected) : undefined;
 
   // One actions object per unit for the page's lifetime, so unchanged turns are not re-rendered.
@@ -249,12 +266,44 @@ export function App() {
         }
         await loadUnits(sessionId).catch(reportError);
       };
+      // Shows `op` at once; once the server confirms, its copy of the thread takes over and the units reload in
+      // the background. On failure the change is withdrawn, reported, and the promise rejects.
+      const optimistic = async (op: PendingOp, call: () => Promise<Thread>) => {
+        setPending((prev) => [...prev, op]);
+        let thread: Thread;
+        try {
+          thread = await call();
+        } catch (e) {
+          setPending((prev) => prev.filter((p) => p.key !== op.key));
+          reportError(e);
+          loadUnits(sessionId).catch(() => {});
+          throw e;
+        }
+        setUnits((prev) => {
+          const list = prev[sessionId];
+          return list ? { ...prev, [sessionId]: upsertThread(list, thread) } : prev;
+        });
+        setPending((prev) => prev.filter((p) => p.key !== op.key));
+        loadUnits(sessionId).catch(reportError);
+      };
+      const current = () => unitsRef.current[sessionId]?.find((u) => u.id === unitId) ?? unit;
+      const threadNow = (id: string) => current().threads.find((t) => t.id === id);
       const actions: UnitActions = {
-        addThread: (anchor, question, parentThreadId) => run(() => api.addThread(unitId, anchor, question, parentThreadId)),
+        addThread: (anchor, question, parentThreadId) => {
+          const u = current();
+          const thread = optimisticThread(u, anchor, question, parentThreadId);
+          const op: PendingOp = { kind: 'ask', key: thread.id, sessionId, unitId, thread, knownIds: new Set(u.threads.map((t) => t.id)) };
+          return optimistic(op, () => api.addThread(unitId, anchor, question, parentThreadId));
+        },
         deleteThread: (id) => run(() => api.deleteThread(id)),
-        sendThread: (id) => run(() => api.sendThread(id)),
-        followUp: (id, text) => run(() => api.followUp(id, text)),
-        retry: (id) => run(() => api.retry(id)),
+        sendThread: (id) =>
+          optimistic({ kind: 'answering', key: pendingKey(), sessionId, threadId: id }, () => api.sendThread(id)),
+        followUp: (id, text) => {
+          const baseCount = threadNow(id)?.messages.length ?? 0;
+          const op: PendingOp = { kind: 'followUp', key: pendingKey(), sessionId, threadId: id, message: userMessage(text), baseCount };
+          return optimistic(op, () => api.followUp(id, text));
+        },
+        retry: (id) => optimistic({ kind: 'answering', key: pendingKey(), sessionId, threadId: id }, () => api.retry(id)),
         integrate: () => run(() => api.integrate(unitId)),
         addFile: (path) => run(() => api.addFile(unitId, path)),
         openInReview: async (path) => {
@@ -343,7 +392,7 @@ export function App() {
         <Sidebar
           sessions={sidebarSessions}
           responding={respondingIds}
-          unitsBySession={units}
+          unitsBySession={shownUnits}
           selectedSession={selected}
           drawer={layout.compact}
           onHide={layout.hide}
@@ -359,7 +408,7 @@ export function App() {
       {switcher.open && (
         <SessionSwitcher
           sessions={sidebarSessions}
-          unitsBySession={units}
+          unitsBySession={shownUnits}
           activity={activity}
           selectedSession={selected}
           onSelect={(session) => {
