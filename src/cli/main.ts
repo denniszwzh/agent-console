@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseCliArgs, UsageError, type CliArgs } from './args.js';
 import { defaultAutostartEnv } from './autostart.js';
+import { runClientKit } from './client-kit.js';
 import { defaultDoctorDeps, doctorExitCode, formatChecks, runDoctor } from './doctor.js';
 import { defaultTargets, runInstall, runUninstall } from './install.js';
 import { launch } from './launch.js';
@@ -90,7 +91,8 @@ ${USAGE}`);
       process.exit(r.errors.length > 0 ? 1 : 0);
     }
     case 'client-kit':
-      throw new Error('not implemented');
+      if (!(await runClientKit(args, console.log))) process.exit(1);
+      return;
     case 'start': {
       const code = await launch({ open: args.open });
       if (code !== null) process.exit(code);
