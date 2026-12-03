@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseCliArgs, UsageError, type CliArgs } from './args.js';
+import { defaultDoctorDeps, doctorExitCode, formatChecks, runDoctor } from './doctor.js';
 import { defaultTargets, runInstall, runUninstall } from './install.js';
 import { launch } from './launch.js';
 import { runLogoutAll, runSetPassword } from './password-cli.js';
@@ -73,8 +74,13 @@ ${USAGE}`);
     case 'logout-all':
       if (!(await runLogoutAll())) process.exit(1);
       return;
+    case 'doctor': {
+      const checks = await runDoctor(defaultDoctorDeps());
+      console.log(args.json ? JSON.stringify({ checks }, null, 2) : formatChecks(checks));
+      process.exitCode = doctorExitCode(checks);
+      return;
+    }
     case 'setup':
-    case 'doctor':
     case 'client-kit':
       throw new Error('not implemented');
     case 'start': {
