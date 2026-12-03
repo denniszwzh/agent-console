@@ -17,6 +17,21 @@ export interface CliArgs {
   out?: string;
 }
 
+/** Which commands accept each option; --help works everywhere. */
+const FLAG_COMMANDS: Record<string, readonly Command[]> = {
+  yes: ['setup', 'install', 'uninstall'],
+  'no-hooks': ['setup'],
+  remote: ['setup'],
+  'no-remote': ['setup'],
+  host: ['setup'],
+  'remote-port': ['setup'],
+  autostart: ['setup'],
+  'no-autostart': ['setup'],
+  json: ['doctor'],
+  out: ['client-kit'],
+  'no-open': ['start'],
+};
+
 export class UsageError extends Error {}
 
 /** Resolves a --x / --no-x pair to true, false, or undefined when neither is given. */
@@ -60,6 +75,13 @@ export function parseCliArgs(argv: string[]): CliArgs {
     const c = positionals[0] as Command;
     if (!COMMANDS.includes(c)) throw new UsageError(`Unknown command: ${positionals[0]}`);
     command = c;
+  }
+  if (command !== 'help') {
+    for (const [flag, commands] of Object.entries(FLAG_COMMANDS)) {
+      if (values[flag as keyof typeof values] === undefined || commands.includes(command)) continue;
+      const where = commands.map((c) => (c === 'start' ? 'starting the server' : c)).join(', ');
+      throw new UsageError(`--${flag} does not apply to ${command === 'start' ? 'starting the server' : `"${command}"`} (it applies to: ${where})`);
+    }
   }
   let remotePort: number | undefined;
   const rp = values['remote-port'];

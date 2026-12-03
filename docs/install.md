@@ -74,7 +74,7 @@ Options:
 | Option | Applies to | Meaning |
 | --- | --- | --- |
 | `--no-open` | server start | Start without opening the browser (no token is printed). |
-| `--yes` | `setup` | Answer yes to every confirmation. Never sets a password. |
+| `--yes` | `setup`, `install`, `uninstall` | Answer yes to every confirmation. Never sets a password. |
 | `--no-hooks` | `setup` | Do not install the hooks. |
 | `--remote` / `--no-remote` | `setup` | Turn remote access on, or skip it. Both together is an error. |
 | `--host <name>` | `setup` | A name clients use to reach this computer. Repeatable. Without it, existing `remote.hostnames` or the detected names are used. |

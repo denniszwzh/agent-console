@@ -29,6 +29,17 @@ describe('parseCliArgs', () => {
       expect(() => parseCliArgs(bad)).toThrow(UsageError);
     }
   });
+  it('rejects a flag that does not apply to the command', () => {
+    for (const bad of [['uninstall', '--remote'], ['doctor', '--yes'], ['install', '--host', 'x'], ['client-kit', '--json'],
+      ['setup', '--out', 'x'], ['setup', '--no-open'], ['--yes'], ['set-password', '--yes']]) {
+      expect(() => parseCliArgs(bad)).toThrow(UsageError);
+    }
+    expect(() => parseCliArgs(['doctor', '--yes'])).toThrow(/--yes does not apply to "doctor".*setup, install, uninstall/);
+  });
+  it('accepts --yes for install and uninstall', () => {
+    expect(parseCliArgs(['uninstall', '--yes'])).toMatchObject({ command: 'uninstall', yes: true });
+    expect(parseCliArgs(['install', '--yes'])).toMatchObject({ command: 'install', yes: true });
+  });
   it('--help and -h', () => {
     expect(parseCliArgs(['--help']).command).toBe('help');
     expect(parseCliArgs(['-h']).command).toBe('help');

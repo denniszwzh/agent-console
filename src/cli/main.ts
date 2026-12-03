@@ -9,7 +9,7 @@ import { defaultTargets, runInstall, runUninstall } from './install.js';
 import { launch } from './launch.js';
 import { runLogoutAll, runSetPassword } from './password-cli.js';
 import { detectPlatform, realExec } from './platform.js';
-import { closePipedInput } from './prompt.js';
+import { closePipedInput, isInteractive, makeCliConfirm } from './prompt.js';
 import { defaultSetupDeps, formatSummary, runSetup } from './setup.js';
 
 export * from './args.js';
@@ -33,8 +33,8 @@ export const USAGE = `Usage: agent-console [command] [options]
   logout-all    sign out every remote session without changing the password
 
 Options:
-  --no-open           start without opening the browser (no token is printed)
-  --yes               answer yes to every confirmation (never sets a password)
+  --no-open           (no command) start without opening the browser (no token is printed)
+  --yes               setup, install, uninstall: answer yes to every confirmation (never sets a password)
   --no-hooks          setup: do not install the hooks
   --remote / --no-remote            setup: enable or skip remote access
   --host <name>       setup: a name clients use to reach this machine (repeatable)
@@ -60,11 +60,19 @@ ${USAGE}`);
       console.log(USAGE);
       return;
     case 'install':
-      await runInstall(defaultTargets());
+    case 'uninstall': {
+      const c = makeCliConfirm({ yes: args.yes, interactive: isInteractive() });
+      if (args.command === 'install') {
+        await runInstall(defaultTargets(), c.confirm);
+      } else {
+        await runUninstall(defaultTargets(), c.confirm, undefined, defaultAutostartEnv(realExec, detectPlatform()));
+      }
+      if (c.skipped.length > 0) {
+        console.log(`Action needed: ${c.skipped.length} step(s) were skipped because there is no terminal to confirm in.`);
+        console.log(`Run \`agent-console ${args.command}\` in a terminal, or add --yes once the user agrees.`);
+      }
       return;
-    case 'uninstall':
-      await runUninstall(defaultTargets(), undefined, undefined, defaultAutostartEnv(realExec, detectPlatform()));
-      return;
+    }
     case 'set-password': {
       let ok = false;
       try {

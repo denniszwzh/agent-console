@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { autostartFile, enableAutostart, type AutostartEnv } from '../../src/cli/autostart.js';
-import { CODEX_TRUST_NOTICE, codexHookCommands, runInstall, runUninstall } from '../../src/cli/main.js';
+import { CODEX_TRUST_NOTICE, codexHookCommands, makeCliConfirm, runInstall, runUninstall } from '../../src/cli/main.js';
 import type { Exec } from '../../src/cli/platform.js';
 import { addCodexHooks, assertRecognisable, removeHooks } from '../../src/cli/settings-merge.js';
 
@@ -156,6 +156,49 @@ describe('runInstall / runUninstall (temp dirs only)', () => {
       await enableAutostart(a);
       await runUninstall({ claudeSettings: claude, codexDir: path.join(dir, 'nope') }, async (q) => !/start at login/i.test(q), quiet, a);
       expect(fs.existsSync(autostartFile(a)!)).toBe(true);
+    });
+
+    describe('confirmation without a terminal (makeCliConfirm)', () => {
+      const neverAsk = async (): Promise<boolean> => {
+        throw new Error('stdin must not be read');
+      };
+
+      it('uninstall without --yes and without a terminal asks nothing and removes nothing', async () => {
+        const a = env();
+        fs.mkdirSync(codexDir, { recursive: true });
+        await runInstall({ claudeSettings: claude, codexDir }, async () => true, quiet);
+        await enableAutostart(a);
+        const hooksBefore = fs.readFileSync(hooksFile, 'utf8');
+        const claudeBefore = fs.readFileSync(claude, 'utf8');
+        const logs: string[] = [];
+        const c = makeCliConfirm({ yes: false, interactive: false }, neverAsk, (s) => logs.push(s));
+        await runUninstall({ claudeSettings: claude, codexDir }, c.confirm, (s) => logs.push(s), a);
+        expect(fs.readFileSync(hooksFile, 'utf8')).toBe(hooksBefore);
+        expect(fs.readFileSync(claude, 'utf8')).toBe(claudeBefore);
+        expect(fs.existsSync(autostartFile(a)!)).toBe(true);
+        expect(c.skipped).toHaveLength(3);
+        expect(logs.some((l) => /no terminal/.test(l))).toBe(true);
+      });
+
+      it('uninstall --yes without a terminal removes hooks and start at login without asking', async () => {
+        const a = env();
+        fs.mkdirSync(codexDir, { recursive: true });
+        await runInstall({ claudeSettings: claude, codexDir }, async () => true, quiet);
+        await enableAutostart(a);
+        const c = makeCliConfirm({ yes: true, interactive: false }, neverAsk, quiet);
+        await runUninstall({ claudeSettings: claude, codexDir }, c.confirm, quiet, a);
+        expect(JSON.parse(fs.readFileSync(hooksFile, 'utf8'))).toEqual({ hooks: {} });
+        expect(fs.readFileSync(claude, 'utf8')).not.toContain('claude-stop.js');
+        expect(fs.existsSync(autostartFile(a)!)).toBe(false);
+        expect(c.skipped).toEqual([]);
+      });
+
+      it('with a terminal and no --yes it asks', async () => {
+        const asked: string[] = [];
+        const c = makeCliConfirm({ yes: false, interactive: true }, async (q) => (asked.push(q), true), quiet);
+        expect(await c.confirm('Go? ')).toBe(true);
+        expect(asked).toEqual(['Go? ']);
+      });
     });
 
     it('does not ask when start-at-login is not set up', async () => {

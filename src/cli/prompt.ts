@@ -12,6 +12,32 @@ export async function askYesNo(question: string): Promise<boolean> {
   return ['y', 'yes'].includes(answer.trim().toLowerCase());
 }
 
+export interface CliConfirm {
+  confirm: (q: string) => Promise<boolean>;
+  /** Questions that were answered "no" only because there is no terminal. */
+  skipped: string[];
+}
+
+/**
+ * The confirmation used by install and uninstall: --yes answers yes; a terminal asks; otherwise the answer
+ * is no and stdin is never read, so a script or an agent cannot hang or silently stop halfway.
+ */
+export function makeCliConfirm(
+  opts: { yes: boolean; interactive: boolean },
+  ask: (q: string) => Promise<boolean> = askYesNo,
+  log: (s: string) => void = console.log,
+): CliConfirm {
+  const skipped: string[] = [];
+  const confirm = async (q: string): Promise<boolean> => {
+    if (opts.yes) return true;
+    if (opts.interactive) return ask(q);
+    log(`${q}no (no terminal: run it in a terminal, or add --yes)`);
+    skipped.push(q.trim());
+    return false;
+  };
+  return { confirm, skipped };
+}
+
 export interface Prompter {
   ask(q: string, def?: string): Promise<string>;
   askHidden(q: string): Promise<string>;
