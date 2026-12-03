@@ -127,17 +127,21 @@ describe('autostart', () => {
     expect(await autostartState({ ...env, nodePath: '/opt/node/bin/node' })).toBe('outdated');
   });
 
-  it('Windows state compares the shortcut target and arguments', async () => {
-    const reply = (stdout: string) => async (): Promise<CommandResult> => ({ code: 0, stdout, stderr: '' });
+  it('Windows state asks PowerShell to compare target and arguments', async () => {
+    const reply = (stdout: string, code = 0) => async (): Promise<CommandResult> => ({ code, stdout, stderr: '' });
     const base = winEnv(tmp);
     fs.writeFileSync(path.join(tmp, 'Agent Console.lnk'), 'x');
-    const good = { ...base, exec: vi.fn(reply(`${base.nodePath}\r\n"${base.mainJs}" --no-open\r\n`)) };
+    const good = { ...base, exec: vi.fn(reply('True\r\n')) };
     expect(await autostartState(good)).toBe('installed');
-    expect((good.exec as Mock).mock.calls[0][2].env).toEqual({ AC_LNK: path.join(tmp, 'Agent Console.lnk') });
-    const old = { ...base, exec: vi.fn(reply(`D:\\other\\node.exe\r\n"${base.mainJs}" --no-open\r\n`)) };
-    expect(await autostartState(old)).toBe('outdated');
-    const failing = { ...base, exec: vi.fn(async () => ({ code: 1, stdout: '', stderr: 'boom' })) };
-    expect(await autostartState(failing)).toBe('outdated');
+    const [, args, opts] = (good.exec as Mock).mock.calls[0];
+    expect(args.join(' ')).toMatch(/^[\x20-\x7e]+$/);
+    expect(opts.env).toEqual({
+      AC_LNK: path.join(tmp, 'Agent Console.lnk'),
+      AC_NODE: base.nodePath,
+      AC_ARGS: `"${base.mainJs}" --no-open`,
+    });
+    expect(await autostartState({ ...base, exec: vi.fn(reply('False\r\n')) })).toBe('outdated');
+    expect(await autostartState({ ...base, exec: vi.fn(reply('', 1)) })).toBe('outdated');
   });
 
   it('disable removes the file and reports whether there was one', async () => {
@@ -175,7 +179,10 @@ describe('autostart', () => {
     fs.mkdirSync(dir);
     const realExecWithHome: Exec = (cmd, args, opts) =>
       realExec(cmd, args, { ...opts, env: { USERPROFILE: realHome, APPDATA: realAppData, ...opts?.env } });
-    const env = { ...defaultAutostartEnv(realExecWithHome, 'windows'), startupDir: dir };
+    // The shortcut target is non-ASCII too: a copy of node under the same folder.
+    const nodePath = path.join(dir, 'node.exe');
+    fs.copyFileSync(process.execPath, nodePath);
+    const env = { ...defaultAutostartEnv(realExecWithHome, 'windows'), startupDir: dir, nodePath };
     expect((await enableAutostart(env)).ok).toBe(true);
     expect(await autostartState(env)).toBe('installed');
     expect(await disableAutostart(env)).toBe(true);

@@ -78,11 +78,11 @@ const CREATE_SHORTCUT_SCRIPT = [
   '$s.Save()',
 ].join('; ');
 
-const READ_SHORTCUT_SCRIPT = [
+// The comparison happens inside PowerShell: its stdout uses the console code page, which would garble non-ASCII paths.
+const CHECK_SHORTCUT_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AC_LNK)',
-  '$s.TargetPath',
-  '$s.Arguments',
+  '($s.TargetPath -ieq $env:AC_NODE) -and ($s.Arguments -ceq $env:AC_ARGS)',
 ].join('; ');
 
 export async function autostartState(env: AutostartEnv): Promise<AutostartState> {
@@ -96,13 +96,11 @@ export async function autostartState(env: AutostartEnv): Promise<AutostartState>
       return 'outdated';
     }
   }
-  const r = await env.exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', READ_SHORTCUT_SCRIPT], {
+  const r = await env.exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', CHECK_SHORTCUT_SCRIPT], {
     timeoutMs: POWERSHELL_TIMEOUT_MS,
-    env: { AC_LNK: file },
+    env: { AC_LNK: file, AC_NODE: env.nodePath, AC_ARGS: shortcutArguments(env) },
   });
-  if (r.code !== 0) return 'outdated';
-  const [target = '', args = ''] = r.stdout.split(/\r?\n/);
-  return target === env.nodePath && args === shortcutArguments(env) ? 'installed' : 'outdated';
+  return r.code === 0 && r.stdout.trim() === 'True' ? 'installed' : 'outdated';
 }
 
 function writeAtomic(file: string, content: string): void {
