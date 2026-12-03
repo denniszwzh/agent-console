@@ -71,7 +71,58 @@ describe('applyIntent', () => {
   });
 });
 
+describe('applyIntent for day options', () => {
+  const withOptions = (recentDaysOptions: number[]) => ({ ...settings(2), recentDaysOptions });
+  const TEN = Array.from({ length: 10 }, (_, i) => i + 1);
+
+  it('adds a day in order', () => {
+    expect(applyIntent(withOptions([1, 30]), { kind: 'dayOptions', op: 'add', days: 7 }).recentDaysOptions).toEqual([1, 7, 30]);
+  });
+  it('does not add a day twice or past the limit', () => {
+    expect(applyIntent(withOptions([1, 7]), { kind: 'dayOptions', op: 'add', days: 7 }).recentDaysOptions).toEqual([1, 7]);
+    expect(applyIntent(withOptions(TEN), { kind: 'dayOptions', op: 'add', days: 60 }).recentDaysOptions).toEqual(TEN);
+  });
+  it('removes a day but never the last one', () => {
+    expect(applyIntent(withOptions([1, 7]), { kind: 'dayOptions', op: 'remove', days: 1 }).recentDaysOptions).toEqual([7]);
+    expect(applyIntent(withOptions([7]), { kind: 'dayOptions', op: 'remove', days: 7 }).recentDaysOptions).toEqual([7]);
+  });
+  it('resets to the defaults', () => {
+    expect(applyIntent(withOptions([2]), { kind: 'dayOptions', op: 'reset' }).recentDaysOptions).toEqual([1, 3, 7, 14, 30]);
+  });
+});
+
 describe('useUiSettings', () => {
+  it('saves an added day option', async () => {
+    const s = setup();
+    await seed(s, settings(3));
+    act(() => s.hook.result.current.change({ kind: 'dayOptions', op: 'add', days: 2 }));
+    expect(s.hook.result.current.settings.recentDaysOptions).toEqual([1, 2, 3, 7, 14, 30]);
+    expect(s.puts[0].patch).toEqual({ revision: 3, recentDaysOptions: [1, 2, 3, 7, 14, 30] });
+  });
+
+  it('replays an added day on top of options another tab changed', async () => {
+    const s = setup();
+    await seed(s, settings(3));
+    act(() => s.hook.result.current.change({ kind: 'dayOptions', op: 'add', days: 2 }));
+    await act(async () => s.puts[0].reject(conflict({ ...settings(9), recentDaysOptions: [1, 60] })));
+    expect(s.puts).toHaveLength(2);
+    expect(s.puts[1].patch).toEqual({ revision: 9, recentDaysOptions: [1, 2, 60] });
+  });
+
+  it('skips the save when the replayed change no longer changes anything', async () => {
+    const s = setup();
+    await seed(s, settings(3));
+    act(() => s.hook.result.current.change({ kind: 'dayOptions', op: 'add', days: 60 }));
+    const full = { ...settings(9), recentDaysOptions: Array.from({ length: 10 }, (_, i) => i + 1) };
+    await act(async () => s.puts[0].reject(conflict(full)));
+    expect(s.puts).toHaveLength(1);
+    expect(s.onError).not.toHaveBeenCalled();
+    expect(s.hook.result.current.settings).toEqual(full);
+    // The queue moved on: the next change is sent.
+    act(() => s.hook.result.current.change({ kind: 'recentDays', days: 7 }));
+    expect(s.puts).toHaveLength(2);
+  });
+
   it('reload loads settings', async () => {
     const s = setup();
     expect(s.hook.result.current.settings).toEqual(DEFAULT_UI_SETTINGS);

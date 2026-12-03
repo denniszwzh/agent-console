@@ -422,6 +422,7 @@ export function App() {
           shownSessions={shownSessions}
           projectOrder={ui.settings.projectOrder}
           recentDays={ui.settings.recentDays}
+          recentDaysOptions={ui.settings.recentDaysOptions}
           onRecentDaysChange={(days) => ui.change({ kind: 'recentDays', days })}
           onMoveProject={(move, presentKeys) => ui.change({ kind: 'move', move, presentKeys })}
           responding={respondingIds}

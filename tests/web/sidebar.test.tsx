@@ -54,6 +54,19 @@ describe('Sidebar toolbar and project ordering', () => {
     expect(onRecentDaysChange).toHaveBeenLastCalledWith(null);
   });
 
+  it('offers the stored day options', () => {
+    renderSidebar({ recentDaysOptions: [2, 10] });
+    const labels = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(labels).toEqual(['Last 2 days', 'Last 10 days', 'All time']);
+  });
+
+  it('keeps a selected day that was removed from the options', () => {
+    renderSidebar({ recentDaysOptions: [2, 10], recentDays: 7 });
+    const select = screen.getByLabelText('Show conversations from') as HTMLSelectElement;
+    expect(select.value).toBe('7');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Last 2 days', 'Last 7 days', 'Last 10 days', 'All time']);
+  });
+
   it('shows a stored value missing from the options', () => {
     renderSidebar({ recentDays: 5 });
     const select = screen.getByLabelText('Show conversations from') as HTMLSelectElement;

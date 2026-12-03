@@ -1,7 +1,7 @@
-import { DEFAULT_RECENT_DAYS_OPTIONS } from '../../shared/ui-settings.js';
-
 interface Props {
   recentDays: number | null;
+  /** The day counts the menu offers (besides "All time"). */
+  options: readonly number[];
   /** Without it the day menu is not shown. */
   onRecentDaysChange?(days: number | null): void;
   onCollapseAll(): void;
@@ -28,8 +28,9 @@ const FOLD = ['m7 4 5 5 5-5', 'm7 20 5-5 5 5'];
 /** Chevrons pointing apart: open every group. */
 const UNFOLD = ['m7 9 5-5 5 5', 'm7 15 5 5 5-5'];
 
-export function SidebarToolbar({ recentDays, onRecentDaysChange, onCollapseAll, onExpandAll }: Props) {
-  const options: number[] = [...DEFAULT_RECENT_DAYS_OPTIONS];
+export function SidebarToolbar({ recentDays, options: offered, onRecentDaysChange, onCollapseAll, onExpandAll }: Props) {
+  // A selected day that was removed from the options stays listed until another one is picked.
+  const options = [...offered];
   if (recentDays !== null && !options.includes(recentDays)) options.push(recentDays);
   options.sort((a, b) => a - b);
   return (

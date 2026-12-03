@@ -1,12 +1,23 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { DEFAULT_UI_SETTINGS, isUiSettings, type UiSettings, type UiSettingsPatch } from '../shared/ui-settings.js';
+import {
+  DEFAULT_RECENT_DAYS_OPTIONS,
+  DEFAULT_UI_SETTINGS,
+  MAX_RECENT_DAYS_OPTIONS,
+  isUiSettings,
+  sortDayOptions,
+  type UiSettings,
+  type UiSettingsPatch,
+} from '../shared/ui-settings.js';
 import { ApiError } from './api.js';
 import { applyMove, type ProjectMove } from './project-order.js';
 
 /** A change the user made, kept as an intent so it can be replayed on top of newer server settings. */
 export type UiIntent =
   | { kind: 'recentDays'; days: number | null }
-  | { kind: 'move'; move: ProjectMove; presentKeys: string[] };
+  | { kind: 'move'; move: ProjectMove; presentKeys: string[] }
+  // Edits to the day menu's options, kept as edits (not a whole list) so a replay keeps another tab's changes.
+  | { kind: 'dayOptions'; op: 'add' | 'remove'; days: number }
+  | { kind: 'dayOptions'; op: 'reset' };
 
 /** The answers are validated with `isUiSettings` before use. */
 export interface UiSettingsClient {
@@ -16,16 +27,42 @@ export interface UiSettingsClient {
 
 /** Apply an intent to settings; the revision is left unchanged. */
 export function applyIntent(settings: UiSettings, intent: UiIntent): UiSettings {
-  if (intent.kind === 'recentDays') return { ...settings, recentDays: intent.days };
-  return { ...settings, projectOrder: applyMove(settings.projectOrder, intent.presentKeys, intent.move) };
+  switch (intent.kind) {
+    case 'recentDays':
+      return { ...settings, recentDays: intent.days };
+    case 'move':
+      return { ...settings, projectOrder: applyMove(settings.projectOrder, intent.presentKeys, intent.move) };
+    case 'dayOptions':
+      return { ...settings, recentDaysOptions: applyDayOption(settings.recentDaysOptions, intent) };
+  }
+}
+
+/** Adding is skipped for a day already listed or a full list; removing is skipped for the last day. */
+function applyDayOption(options: number[], intent: Extract<UiIntent, { kind: 'dayOptions' }>): number[] {
+  if (intent.op === 'reset') return [...DEFAULT_RECENT_DAYS_OPTIONS];
+  const has = options.includes(intent.days);
+  if (intent.op === 'add') return has || options.length >= MAX_RECENT_DAYS_OPTIONS ? options : sortDayOptions([...options, intent.days]);
+  return has && options.length > 1 ? options.filter((d) => d !== intent.days) : options;
 }
 
 /** The PUT body for an intent based on `base`: only the field the intent touches, plus base's revision. */
 function patchFor(base: UiSettings, intent: UiIntent): UiSettingsPatch {
   const next = applyIntent(base, intent);
-  return intent.kind === 'recentDays'
-    ? { revision: base.revision, recentDays: next.recentDays }
-    : { revision: base.revision, projectOrder: next.projectOrder };
+  switch (intent.kind) {
+    case 'recentDays':
+      return { revision: base.revision, recentDays: next.recentDays };
+    case 'move':
+      return { revision: base.revision, projectOrder: next.projectOrder };
+    case 'dayOptions':
+      return { revision: base.revision, recentDaysOptions: next.recentDaysOptions };
+  }
+}
+
+/** Whether the intent changes `base` at all; one that does not is not sent (it would only bump the revision). */
+function changes(base: UiSettings, intent: UiIntent): boolean {
+  const field = (s: UiSettings) =>
+    intent.kind === 'recentDays' ? s.recentDays : intent.kind === 'move' ? s.projectOrder : s.recentDaysOptions;
+  return JSON.stringify(field(applyIntent(base, intent))) !== JSON.stringify(field(base));
 }
 
 /** A 409 whose body is the server's current settings. */
@@ -160,6 +197,11 @@ export function useUiSettings(client: UiSettingsClient, onError: (e: unknown) =>
   const send = useCallback(async () => {
     while (queueRef.current.length > 0) {
       const intent = queueRef.current[0];
+      if (!changes(confirmedRef.current, intent)) {
+        queueRef.current = queueRef.current.slice(1);
+        bump();
+        continue;
+      }
       try {
         let answer: unknown;
         try {
@@ -171,7 +213,8 @@ export function useUiSettings(client: UiSettingsClient, onError: (e: unknown) =>
           const server = e.data;
           replace(server);
           try {
-            answer = await clientRef.current.put(patchFor(server, intent));
+            // Nothing left to change on top of the server's settings: take them as the answer.
+            answer = changes(server, intent) ? await clientRef.current.put(patchFor(server, intent)) : server;
           } catch (again) {
             if (isConflict(again)) throw new Error('Settings changed elsewhere; reloaded.');
             throw again;

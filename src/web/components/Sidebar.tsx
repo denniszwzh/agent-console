@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ReviewUnit } from '../../shared/types.js';
+import { DEFAULT_RECENT_DAYS_OPTIONS } from '../../shared/ui-settings.js';
 import type { SessionSummary } from '../api.js';
 import { groupSessions, readCollapsedGroups, writeCollapsedGroups } from '../grouping.js';
 import { formatTime, sessionTitle } from '../labels.js';
@@ -24,6 +25,8 @@ interface Props {
   projectOrder?: string[];
   /** Recent-days filter; null shows everything. */
   recentDays?: number | null;
+  /** The day counts the day menu offers. */
+  recentDaysOptions?: readonly number[];
   /** Without it the day menu is not shown. */
   onRecentDaysChange?(days: number | null): void;
   /** Without it the drag handle and the arrow buttons are not shown. */
@@ -82,6 +85,7 @@ export function Sidebar({
   shownSessions = sessions,
   projectOrder = [],
   recentDays = null,
+  recentDaysOptions = DEFAULT_RECENT_DAYS_OPTIONS,
   onRecentDaysChange,
   onMoveProject,
   responding,
@@ -295,6 +299,7 @@ export function Sidebar({
       </div>
       <SidebarToolbar
         recentDays={recentDays}
+        options={recentDaysOptions}
         onRecentDaysChange={onRecentDaysChange}
         onCollapseAll={() => setAll(new Set(allGroups.map((g) => g.key)))}
         onExpandAll={() => setAll(new Set())}
