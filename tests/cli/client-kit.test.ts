@@ -170,3 +170,10 @@ describe('runClientKit', () => {
     expect(logs.join('\n')).toMatch(/not a client kit/);
   });
 });
+
+describe('packaging', () => {
+  it('ships the script templates with the package', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'package.json'), 'utf8'));
+    expect(pkg.files).toContain('scripts/client');
+  });
+});
