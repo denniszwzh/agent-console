@@ -179,6 +179,7 @@ describe('useUiSettings', () => {
     const getsBefore = s.gets.length;
     const failure = new ApiError('Not signed in', 401);
     await act(async () => s.puts[0].reject(failure));
+    expect(s.hook.result.current.settings).toEqual(settings(3));
     expect(s.onError).toHaveBeenCalledTimes(1);
     expect(s.onError).toHaveBeenCalledWith(failure);
     expect(s.puts).toHaveLength(1);
@@ -186,5 +187,34 @@ describe('useUiSettings', () => {
     await act(async () => s.gets[s.gets.length - 1].resolve(settings(2, ['q'], 1)));
     expect(s.hook.result.current.settings).toEqual(settings(2, ['q'], 1));
     expect(s.puts).toHaveLength(1);
+  });
+
+  it('reports a failed reload through onError without rejecting', async () => {
+    const s = setup();
+    await seed(s, settings(3, ['a'], 7));
+    const failure = new ApiError('Not signed in', 401);
+    let outcome = 'pending';
+    await act(async () => {
+      const done = s.hook.result.current.reload();
+      s.gets[s.gets.length - 1].reject(failure);
+      await done.then(
+        () => (outcome = 'resolved'),
+        () => (outcome = 'rejected'),
+      );
+    });
+    expect(outcome).toBe('resolved');
+    expect(s.onError).toHaveBeenCalledTimes(1);
+    expect(s.onError).toHaveBeenCalledWith(failure);
+    expect(s.hook.result.current.settings).toEqual(settings(3, ['a'], 7));
+  });
+
+  it('reports once when the recovery reload after a failed PUT also fails', async () => {
+    const s = setup();
+    await seed(s, settings(3));
+    act(() => s.hook.result.current.change({ kind: 'recentDays', days: 7 }));
+    await act(async () => s.puts[0].reject(new Error('network down')));
+    await act(async () => s.gets[s.gets.length - 1].reject(new Error('still down')));
+    expect(s.onError).toHaveBeenCalledTimes(1);
+    expect(s.hook.result.current.settings).toEqual(settings(3));
   });
 });

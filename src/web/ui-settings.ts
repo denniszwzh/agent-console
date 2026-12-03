@@ -37,8 +37,9 @@ export interface UiSettingsSync {
   receive(s: UiSettings): void;
   /**
    * Fetch the settings. Without `force` they are taken only when newer than the confirmed ones; with `force` they
-   * replace them (reconnect, error recovery, or the file was deleted and the revision restarted). Rejects when the
-   * request fails; a malformed answer is ignored with a warning.
+   * replace them (reconnect, error recovery, or the file was deleted and the revision restarted). Never rejects: a
+   * failed request is reported through `onError` once and the settings stay as they are; a malformed answer is
+   * ignored with a warning.
    */
   reload(force?: boolean): Promise<void>;
 }
@@ -69,8 +70,9 @@ export function useUiSettings(client: UiSettingsClient, onError: (e: unknown) =>
     [bump],
   );
 
-  const reload = useCallback(
-    async (force = false) => {
+  /** GET the settings and take them (newer-wins, or unconditionally with `force`); rejects when the GET fails. */
+  const fetchSettings = useCallback(
+    async (force: boolean) => {
       const answer = await clientRef.current.get();
       if (!isUiSettings(answer)) {
         console.warn('[ui-settings] ignoring a malformed settings answer');
@@ -84,6 +86,17 @@ export function useUiSettings(client: UiSettingsClient, onError: (e: unknown) =>
       }
     },
     [bump, confirm],
+  );
+
+  const reload = useCallback(
+    async (force = false) => {
+      try {
+        await fetchSettings(force);
+      } catch (e) {
+        onErrorRef.current(e);
+      }
+    },
+    [fetchSettings],
   );
 
   const send = useCallback(async () => {
@@ -110,14 +123,14 @@ export function useUiSettings(client: UiSettingsClient, onError: (e: unknown) =>
         sendingRef.current = false;
         bump();
         onErrorRef.current(e);
-        reload(true).catch(() => {
-          /* already reported above */
+        fetchSettings(true).catch(() => {
+          /* this failure was already reported above */
         });
         return;
       }
     }
     sendingRef.current = false;
-  }, [bump, confirm, reload]);
+  }, [bump, confirm, fetchSettings]);
 
   const change = useCallback(
     (intent: UiIntent) => {
