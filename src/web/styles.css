@@ -797,7 +797,7 @@ html {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  flex: none;
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 16rem;
   font-size: var(--fs-sm);
@@ -1944,7 +1944,8 @@ html {
   color: var(--muted);
 }
 .conversation-title {
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: 6rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

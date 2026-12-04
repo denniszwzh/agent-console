@@ -520,6 +520,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const agent = session?.agent ?? latest?.agent ?? responding?.agent ?? 'claude';
   const cwd = session?.cwd ?? latest?.cwd ?? responding?.cwd ?? '';
   const worktree = session?.project?.worktree;
+  const folder = basename(session?.project?.root ?? cwd);
   const title = session ? sessionTitle(session) : basename(cwd) || cwd;
   const latestReviewable = latest && (latest.status === 'open' || latest.status === 'submitted');
   const shown = units.slice(firstIndex);
@@ -528,7 +529,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     <RevealContext.Provider value={reveal}>
       <OpenFileLinkContext.Provider value={openFileLink}>
         <div className="conversation">
-          <header className="conversation-head" title={[title, basename(session?.project?.root ?? cwd), cwd].filter(Boolean).join('\n')}>
+          <header className="conversation-head" title={[title, folder === title ? '' : folder, cwd].filter(Boolean).join('\n')}>
             <span className="conversation-title">{title}</span>
             <span className={`agent-badge agent-${agent}`}>{agent}</span>
             {worktree && <WorktreeChip name={worktree} />}

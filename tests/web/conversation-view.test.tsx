@@ -307,6 +307,7 @@ describe('ConversationView', () => {
   it('falls back to the folder name without a session title or without session data', () => {
     view(turns(1));
     expect(document.querySelector('.conversation-title')!.textContent).toBe('work');
+    expect(document.querySelector('.conversation-head')!.getAttribute('title')).toBe('work\nC:/work');
     cleanup();
     render(<ConversationView session={undefined} units={turns(1)} actionsFor={actionsFor} />);
     expect(document.querySelector('.conversation-title')!.textContent).toBe('work');
@@ -318,6 +319,7 @@ describe('ConversationView', () => {
     const worktree = 'w'.repeat(120);
     view(turns(1), { session: { ...session, title, project: { key: 'c:/work', root: 'C:/work', worktree } } });
     expect(document.querySelector('.conversation-head')!.getAttribute('title')!.split('\n')[0]).toBe(title);
+    expect(document.querySelector('.conversation-title')!.textContent).toBe(title);
     expect(document.querySelector('.worktree-chip')!.getAttribute('title')).toBe(worktree);
     expect(document.querySelector('.worktree-chip-name')!.textContent).toBe(worktree);
   });

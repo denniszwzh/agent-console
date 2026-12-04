@@ -395,8 +395,8 @@ remote entry, and synced live between open panels.
 Selecting a session shows the whole session as one conversation, like the terminal: each turn's prompts, then the
 agent's reply, oldest first, opened at the bottom. Scrolling up loads earlier turns. A new reply is followed when the
 view is at the bottom; otherwise a **New reply** button appears. Only the newest turn can be reviewed while it is open:
-its changed files are tabs above the conversation, and **Integrate conclusions** and **Add file** (the + button at the right end of the tab strip) belong to it. Earlier
-turns are read-only; their changed files open as temporary tabs.
+its changed files are tabs above the conversation, and **Integrate conclusions** and **Add file** (the + button at
+the right end of the tab strip) belong to it. Earlier turns are read-only; their changed files open as temporary tabs.
 
 The prompts come from the agent's transcript. The server reads them when a reply arrives, and fills in earlier
 replies in the background after it starts. It skips text the agents inject (system reminders, environment context,

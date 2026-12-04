@@ -191,15 +191,22 @@ describe('conversation header and tab strip', () => {
     expect(css('.conversation-title', 'white-space')).toBe('nowrap');
     expect(css('.conversation-title', 'text-overflow')).toBe('ellipsis');
     expect(css('.conversation-title', 'overflow')).toBe('hidden');
-    expect(css('.conversation-title', 'min-width')).toBe('0');
   });
   it('caps the worktree chip at 16rem and cuts the name', () => {
     expect(css('.worktree-chip', 'max-width')).toBe('16rem');
     expect(css('.worktree-chip-name', 'text-overflow')).toBe('ellipsis');
     expect(css('.worktree-chip-name', 'font-family')).toBe('var(--font-mono)');
   });
+  it('lets the worktree chip give way before the title, which keeps a readable minimum', () => {
+    expect(css('.worktree-chip', 'flex')).toBe('0 1 auto');
+    expect(css('.worktree-chip', 'min-width')).toBe('0');
+    expect(css('.conversation-title', 'min-width')).toBe('6rem');
+    expect(css('.conversation-title', 'flex')).toBe('1 1 auto');
+  });
   it('puts Add file at the far right of the tab strip', () => {
     expect(css('.add-file-btn', 'margin-left')).toBe('auto');
+    expect(css('.add-file-btn', 'align-self')).toBe('center');
+    expect(css('.add-file', 'margin-left')).toBe('auto');
   });
   it('has no rules left for the old header parts', () => {
     expect(readCss('styles.css')).not.toMatch(/\.conversation-(project|worktree)\b/);
