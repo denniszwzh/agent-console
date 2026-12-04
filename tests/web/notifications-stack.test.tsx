@@ -36,6 +36,12 @@ describe('Notifications', () => {
     expect(onDismissError).toHaveBeenCalledWith('second');
   });
 
+  it('keeps the time of a finished notification out of the polite region', () => {
+    stack([item()]);
+    const time = document.querySelector('.notifications-finished .notification-time')!;
+    expect(time.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('keeps the alerts out of the polite region that announces finished work', () => {
     stack([item()], { errors: [failure('boom')] });
     const region = screen.getByRole('region', { name: 'Notifications' });

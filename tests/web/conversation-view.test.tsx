@@ -355,6 +355,13 @@ describe('ConversationView', () => {
     expect(document.querySelector('.banner-responding')).toBeTruthy();
   });
 
+  it('offers the full conversation title as a tooltip, for when the header cuts it', () => {
+    view(turns(1), { session: { ...session, title: 'A very long title that the one-line header will cut off' } });
+    const el = document.querySelector('.conversation-title')!;
+    expect(el.getAttribute('title')).toBe(el.textContent);
+    expect(el.textContent).toBe('A very long title that the one-line header will cut off');
+  });
+
   it('heads the conversation with the session title, the agent and the worktree', () => {
     view(turns(1), { session: { ...session, title: 'Fix the preview tab', project: { key: 'c:/work', root: 'C:/work', worktree: 'feat-x' } } });
     const head = document.querySelector('.conversation-head')!;

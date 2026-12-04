@@ -575,7 +575,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
       <OpenFileLinkContext.Provider value={openFileLink}>
         <div className="conversation">
           <header className="conversation-head" title={[title, folder === title ? '' : folder, cwd].filter(Boolean).join('\n')}>
-            <span className="conversation-title">{title}</span>
+            <span className="conversation-title" title={title}>{title}</span>
             <span className={`agent-badge agent-${agent}`}>{agent}</span>
             {worktree && <WorktreeChip name={worktree} />}
             {onShowShortcuts && (

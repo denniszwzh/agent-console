@@ -244,18 +244,23 @@ describe('ConclusionBar height for the notification stack', () => {
     const spy = height(52);
     const observers: (() => void)[] = [];
     const disconnect = vi.fn();
+    const observed: Element[] = [];
     vi.stubGlobal(
       'ResizeObserver',
       class {
         constructor(cb: () => void) {
           observers.push(cb);
         }
-        observe() {}
+        observe(el: Element) {
+          observed.push(el);
+        }
         disconnect = disconnect;
       },
     );
     const { unmount } = renderInUnit(<ConclusionBar />, makeUnit());
     expect(observers).toHaveLength(1);
+    expect(observed).toEqual([document.querySelector('footer.conclusion-bar')]);
+    expect(observed[0]).not.toBeNull();
     spy.mockReturnValue(118);
     act(() => observers[0]!());
     expect(barH()).toBe('118px');

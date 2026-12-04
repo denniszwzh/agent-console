@@ -246,6 +246,11 @@ describe('conversation header and tab strip', () => {
     expect(css('.add-file-btn', 'align-self')).toBe('center');
     expect(css('.add-file', 'margin-left')).toBe('auto');
   });
+  it('lets the Add file form shrink with the tab strip so Cancel stays on screen', () => {
+    expect(css('.add-file', 'min-width')).toBe('0');
+    expect(css('.add-file input', 'min-width')).toBe('0');
+    expect(css('.add-file input', 'flex')).toBe('1');
+  });
   it('has no rules left for the old header parts', () => {
     expect(readCss('styles.css')).not.toMatch(/\.conversation-(project|worktree)\b/);
   });
@@ -431,8 +436,8 @@ describe('notification stack', () => {
   });
   it('never grows past the visible screen: dvh where it exists, vh before it as the fallback', () => {
     expect(sheet.filter((d) => d.selector === '.notifications' && d.prop === 'max-height').map((d) => d.value)).toEqual([
-      'calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem)',
-      'calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem)',
+      'max(6rem, calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem))',
+      'max(6rem, calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem))',
     ]);
   });
   it('pin: stays under the drawer, its backdrop and the dialogs', () => {

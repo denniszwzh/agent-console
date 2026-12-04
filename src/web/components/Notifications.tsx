@@ -78,7 +78,7 @@ export function Notifications({ items, titleOf, onOpen, onDismiss, onClear, erro
                     <Icon name={item.failed ? 'alert-triangle' : 'check'} size={14} />
                     {label(item)}
                   </span>
-                  <span className="notification-time">{formatRelative(new Date(item.at).toISOString(), now)}</span>
+                  <span className="notification-time" aria-hidden="true">{formatRelative(new Date(item.at).toISOString(), now)}</span>
                 </span>
                 <span className="notification-session">{titleOf(item.sessionId)}</span>
                 {item.text && <span className="notification-text">{item.text}</span>}

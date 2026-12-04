@@ -825,6 +825,7 @@ html {
   gap: 0.4rem;
   margin-bottom: 0.35rem;
   flex: 1;
+  min-width: 0;
   max-width: 40rem;
 }
 .add-file input {
@@ -2292,8 +2293,9 @@ body.reading-resizing {
   flex-direction: column;
   gap: 0.5rem;
   width: min(22rem, calc(100vw - 2rem));
-  max-height: calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);
-  max-height: calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);
+  /* Never less than one card, however tall the bar grows on a short screen. */
+  max-height: max(6rem, calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem));
+  max-height: max(6rem, calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem));
   overflow-y: auto;
 }
 /* Failures on top (each one an alert), then the finished work (one polite region); the stack scrolls as a whole. */
