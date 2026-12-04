@@ -416,8 +416,13 @@ longer than about a third of a second); the sidebar does not say "No replies yet
 first load fails, the main view says "Could not load the conversations." with a **Retry** button, the sidebar says
 "The conversations could not be loaded.", the reason is on an error card, and the panel also loads again by itself
 when a lost connection to the server comes back. On screens up to 480px wide the header shows the title and the agent
-only (the worktree name is hidden; it is still listed in the sidebar), and on touch screens the buttons, tabs and
-thread heads of the main view are at least 40px tall.
+only (the worktree name is hidden; it is still listed in the sidebar).
+
+On touch screens the controls are at least 40px tall: the buttons, tabs and thread heads of the main view, the buttons
+on the notification cards, the settings and shortcut dialogs, the sidebar (its buttons, rows, day menu and theme
+switch), the sign-in and "Can't reach Agent Console" screens, and the tools of a full-screen diagram. The drag handle
+of a project group keeps its size and gets a 40px touch area; the group names and the session rows move 8px to the
+right to make room for it. The Alt+S switcher is not enlarged: it opens only while Alt is held on a keyboard.
 
 The prompts come from the agent's transcript. The server reads them when a reply arrives, and fills in earlier
 replies in the background after it starts. It skips text the agents inject (system reminders, environment context,

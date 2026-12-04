@@ -859,11 +859,13 @@ describe('touch targets', () => {
     expect(raw.indexOf('/* ---- Touch targets')).toBeGreaterThan(raw.indexOf('/* ---- Shortcuts dialog'));
   });
 
-  it('touches nothing outside the main view, the notification stack and the shortcut list', () => {
-    // An unscoped ".btn" or ".icon-btn" here would also resize the sidebar and the settings dialog (batch 4).
+  it('starts every selector with the surface it is for, so nothing is resized by accident', () => {
+    // An unscoped ".btn" or ".icon-btn" here would resize every button of the panel at once.
     const parts = coarse.flatMap((d) => d.selector.split(',').map((s) => s.trim()));
     expect(parts.length).toBeGreaterThan(0);
-    expect(parts.filter((s) => !/^\.(main|notifications|shortcuts-dialog) \S/.test(s))).toEqual([]);
+    expect(parts.filter((s) => !/^\.(main|notifications|shortcuts-dialog|sidebar|settings-dialog|login|gate|diagram-full) \S/.test(s))).toEqual([]);
+    // The Alt+S switcher exists only while Alt is held on a keyboard: a touch screen cannot open it, so it has no rule here.
+    expect(parts.filter((s) => s.includes('.switcher'))).toEqual([]);
   });
 
   it('gives fingers 40px on icon buttons: tab close, notification close, Add file, copy, the header button', () => {
@@ -899,6 +901,79 @@ describe('touch targets', () => {
     expect(at('.main .diagram-zoom', 'min-width')).toBe('3.2rem');
     expect(css('.diagram-toolbar', 'position')).toBe('absolute');
     expect(css('.diagram-source', 'padding')).toBe('2.8rem 1rem 1rem');
+  });
+
+  it('gives fingers 40px in the sidebar, the settings, the sign-in screen and on the Retry of the "Can\'t reach" screen', () => {
+    const icons = '.sidebar .icon-btn, .settings-dialog .icon-btn';
+    expect(at(icons, 'width')).toBe('2.5rem');
+    expect(at(icons, 'height')).toBe('2.5rem');
+    const tall =
+      '.sidebar .btn, .sidebar .project-head, .sidebar .session-btn, .sidebar .sidebar-days, .settings-dialog .btn, .settings-dialog .day-add-input, .login .btn, .login input, .gate .btn, .diagram-full .diagram-btn';
+    expect(at(tall, 'min-height')).toBe('2.5rem');
+    const squares = '.sidebar .fold-btn, .sidebar .theme-option';
+    expect(at(squares, 'width')).toBe('2.5rem');
+    expect(at(squares, 'height')).toBe('2.5rem');
+    // The pills let go of their 32px height and 1px padding, or the segments could not grow.
+    expect(at('.sidebar .fold-toggle, .sidebar .theme-switch', 'height')).toBe('auto');
+    expect(at('.sidebar .fold-toggle, .sidebar .theme-switch', 'padding')).toBe('0');
+  });
+
+  it('keeps the drag grip its size and gives it a 40px hit area, as the Ask button has', () => {
+    expect(at('.sidebar .project-grip', 'position')).toBe('relative');
+    const hit = '.sidebar .project-grip::after';
+    expect(at(hit, 'content')).toBe("''");
+    expect(at(hit, 'position')).toBe('absolute');
+    // Around the 18x28 box: 6px above and below, 8px to the left (up to the sidebar's edge), 14px to the right.
+    expect(at(hit, 'inset')).toBe('-0.375rem -0.875rem -0.375rem -0.5rem');
+    // The box itself does not grow: a 40px box would push the group name 22px to the right of its sessions.
+    expect(coarse.filter((d) => /\.project-grip(?!::after)/.test(d.selector) && /^(min-)?(width|height)$/.test(d.prop))).toEqual([]);
+    // The numbers the hit area is worked out from.
+    expect(css('.project-grip', 'width')).toBe('18px');
+    expect(css('.project-grip', 'height')).toBe('28px');
+    expect(css('.sidebar', 'padding')).toBe('0.75rem 0.5rem 0');
+    expect(css('.project-row', 'gap')).toBe('0.1rem');
+  });
+
+  it('moves the group names and the session rows right by the same 8px, so the hit area stops short of the caret and they stay lined up', () => {
+    // For a mouse: the head's content starts 0.35rem in, the session list 1.05rem.
+    expect(css('.project-head', 'padding')).toBe('0.4rem 0.5rem 0.4rem 0.35rem');
+    expect(css('.project-group .session-list', 'margin')).toBe('0.1rem 0 0 1.05rem');
+    // For fingers: both 0.5rem more.
+    expect(at('.sidebar .project-head', 'padding-left')).toBe('0.85rem');
+    expect(at('.sidebar .project-group .session-list', 'margin-left')).toBe('1.55rem');
+    // Nothing else in the block moves the row, the list or a session (.session-btn only gets its min-height).
+    const moved = coarse.filter((d) => /\.project-row\b|\.session-list\b|\.session(?![\w-])/.test(d.selector));
+    expect(moved.map((d) => `${d.selector} { ${d.prop} }`)).toEqual(['.sidebar .project-group .session-list { margin-left }']);
+  });
+
+  it('gives the tools of a full-screen diagram 40px too: it is drawn outside the main view', () => {
+    expect(at('.diagram-full .diagram-btn', 'min-width')).toBe('2.5rem');
+    // The percentage keeps its width: same weight as the rule above, so it has to come after it.
+    expect(at('.diagram-full .diagram-zoom', 'min-width')).toBe('3.2rem');
+    const order = coarse.map((d) => d.selector);
+    expect(order.indexOf('.diagram-full .diagram-zoom')).toBeGreaterThan(order.lastIndexOf('.diagram-full .diagram-btn'));
+    // Its tools stay over the diagram, at the top right; only the tools in the main view move above theirs.
+    expect(coarse.filter((d) => d.selector.includes('.diagram-full') && d.selector.includes('toolbar'))).toEqual([]);
+    expect(css('.diagram-full .diagram-toolbar', 'right')).toBe('0.4rem');
+  });
+
+  it('pin: nothing in the Settings dialog section, which comes later, sets those sizes back', () => {
+    expect(css('.day-add .btn', 'height')).toBeUndefined();
+    expect(css('.day-add .btn', 'min-height')).toBeUndefined();
+    expect(css('.day-chip-remove', 'width')).toBeUndefined();
+    expect(css('.day-chip-remove', 'height')).toBeUndefined();
+    expect(css('.day-chip', 'height')).toBeUndefined();
+    expect(css('.day-add-input', 'min-height')).toBeUndefined();
+    const later = decls(section('Settings dialog')).filter((d) => /^\.settings-dialog \.(btn|icon-btn)\b/.test(d.selector));
+    expect(later).toEqual([]);
+  });
+
+  it('pin: the sidebar keeps its sizes for a mouse', () => {
+    expect(css('.fold-btn', 'width')).toBe('1.75rem');
+    expect(css('.theme-option', 'width')).toBe('1.75rem');
+    expect(css('.fold-toggle', 'height')).toBe('2rem');
+    expect(css('.project-grip', 'width')).toBe('18px');
+    expect(css('.sidebar-days', 'height')).toBe('2rem');
   });
 
   it('pin: leaves the sizes for a mouse as they were', () => {

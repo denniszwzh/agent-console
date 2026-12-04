@@ -2690,9 +2690,12 @@ body.reading-resizing {
 /* ---- Touch targets ------------------------------------------------------- */
 
 /*
- * Fingers need 40px. Only the main view, the notification stack and the shortcut list: every selector starts with
- * one of them, so the sidebar and the settings dialog (batch 4) keep their sizes. Keep this the last section before
- * "Settings dialog": some of these rules only tie with the ones they override and win by coming later.
+ * Fingers need 40px. Every selector starts with the surface it is for (the main view, the notification stack, a
+ * dialog, the sidebar, the sign-in screen, the "Can't reach" screen, a full-screen diagram), so nothing is resized by
+ * accident. The Alt+S switcher has no rule: it exists only while Alt is held on a keyboard.
+ * Keep this the last section before "Settings dialog": some of these rules only tie with the ones they override and
+ * win by coming later. That section comes after this one, so it must not set a height, min-height or width on the
+ * buttons and the day box that are resized here.
  */
 @media (pointer: coarse) {
   .main .icon-btn,
@@ -2740,6 +2743,60 @@ body.reading-resizing {
   }
   .main .bar-chip {
     padding: 0 var(--space-3);
+  }
+  /* The sidebar, the settings dialog, the sign-in screen, the "Can't reach" screen and a full-screen diagram. */
+  .sidebar .icon-btn,
+  .settings-dialog .icon-btn {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  .sidebar .btn,
+  .sidebar .project-head,
+  .sidebar .session-btn,
+  .sidebar .sidebar-days,
+  .settings-dialog .btn,
+  .settings-dialog .day-add-input,
+  .login .btn,
+  .login input,
+  .gate .btn,
+  .diagram-full .diagram-btn {
+    min-height: 2.5rem;
+  }
+  .diagram-full .diagram-btn {
+    min-width: 2.5rem;
+  }
+  /* The percentage keeps its width, which the rule above would otherwise shrink. */
+  .diagram-full .diagram-zoom {
+    min-width: 3.2rem;
+  }
+  /* The two pills let go of their height, so their segments can grow. */
+  .sidebar .fold-toggle,
+  .sidebar .theme-switch {
+    height: auto;
+    padding: 0;
+  }
+  .sidebar .fold-btn,
+  .sidebar .theme-option {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  /* The drag grip keeps its 18x28 box (a 40px one would push the group name 22px away from its sessions). Only its
+     hit area grows to 40px: 6px above and below, 8px left up to the sidebar's edge, 14px right. */
+  .sidebar .project-grip {
+    position: relative;
+  }
+  .sidebar .project-grip::after {
+    content: '';
+    position: absolute;
+    inset: -0.375rem -0.875rem -0.375rem -0.5rem;
+  }
+  /* Those 14px would cover half of the caret. The group name and the session rows both move 0.5rem right, so the
+     hit area stops short of the caret and the two stay lined up as they are for a mouse. */
+  .sidebar .project-head {
+    padding-left: 0.85rem;
+  }
+  .sidebar .project-group .session-list {
+    margin-left: 1.55rem;
   }
 }
 
