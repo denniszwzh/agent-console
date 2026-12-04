@@ -1,11 +1,16 @@
 // Starts Agent Console against a throwaway data directory filled with demo sessions, so UI changes can be
 // checked by eye. Only use it with a disposable directory: the script wipes and rewrites <home>/units.
-// Usage: node scripts/demo-panel.mjs [--home <dir>] [--port <n>]
-//   Defaults: home = <os.tmpdir()>/agent-console-demo, port = 4427.
+// Usage: node scripts/demo-panel.mjs [--home <dir>] [--port <n>] [--slow <ms>] [--finish]
+//   Defaults: home = <os.tmpdir()>/agent-console-demo, port = 4427, slow = 0.
+//   --slow <ms>: delay every /api/ request by this many milliseconds (0 to 10000), so the loading skeletons can be seen.
+//   --finish: start no server; mark one thread of unit-a3 answered and one failed, to look at the notification and
+//     error cards. Run it while the demo panel runs in another process. --finish must use the same --home as the
+//     running panel, and accepts no --port or --slow.
 // Run "npm run build" first; the server is started from dist/.
 // Review-surface states seeded on purpose: an expired thread (unit-a1), a nested thread plus a plain-text file whose
 // change was only detected by mtime (unit-a3), and a conclusion-run error banner (unit-b1).
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -22,13 +27,22 @@ function fail(message) {
 }
 
 function parseArgs(argv) {
-  const out = { home: path.join(os.tmpdir(), 'agent-console-demo'), port: 4427 };
+  const out = { home: path.join(os.tmpdir(), 'agent-console-demo'), port: 4427, slow: 0, finish: false, portGiven: false, slowGiven: false };
+  const usage = 'Usage: node scripts/demo-panel.mjs [--home <dir>] [--port <n>] [--slow <ms>] [--finish]';
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--home' && argv[i + 1]) out.home = argv[++i];
-    else if (argv[i] === '--port' && argv[i + 1]) out.port = Number(argv[++i]);
-    else fail(`Unknown or incomplete argument: ${argv[i]}\nUsage: node scripts/demo-panel.mjs [--home <dir>] [--port <n>]`);
+    else if (argv[i] === '--port' && argv[i + 1]) {
+      out.port = Number(argv[++i]);
+      out.portGiven = true;
+    } else if (argv[i] === '--slow' && argv[i + 1]) {
+      out.slow = Number(argv[++i]);
+      out.slowGiven = true;
+    } else if (argv[i] === '--finish') out.finish = true;
+    else fail(`Unknown or incomplete argument: ${argv[i]}\n${usage}`);
   }
+  if (out.finish && (out.portGiven || out.slowGiven)) fail('--finish starts no server: use it with --home only.');
   if (!Number.isInteger(out.port) || out.port < 1 || out.port > 65535) fail('Invalid --port.');
+  if (!Number.isInteger(out.slow) || out.slow < 0 || out.slow > 10000) fail('Invalid --slow.');
   return out;
 }
 
@@ -43,7 +57,7 @@ function canonical(p) {
 }
 
 // Step 1: argument parsing and the two guards. Nothing is written before both pass.
-const { home: homeArg, port } = parseArgs(process.argv.slice(2));
+const { home: homeArg, port, slow, finish } = parseArgs(process.argv.slice(2));
 const home = path.resolve(homeArg);
 
 const realHomes = [path.join(os.homedir(), '.agent-console')];
@@ -64,6 +78,26 @@ if (!fs.existsSync(path.join(repo, 'dist/server/main.js'))) fail('Run "npm run b
 
 // Step 3: marker, fresh units directory, config.
 const { splitBlocks } = await import(pathToFileURL(path.join(repo, 'dist/shared/blocks.js')).href);
+
+// --finish: edit the units of the demo panel that is already running, then stop. Runs after the guards and before the
+// units directory is wiped. It must not use anything declared below (msg, ago, reply, file, thread).
+if (finish) {
+  const f = path.join(home, 'units', 'unit-a3.json');
+  if (!fs.existsSync(path.join(home, MARKER)) || !fs.existsSync(f)) fail('Start the demo panel first (node scripts/demo-panel.mjs).');
+  const u = JSON.parse(fs.readFileSync(f, 'utf8'));
+  const t = u.threads[1];
+  const draft = u.threads.find((x) => x.status === 'draft');
+  if (t.status !== 'answering' || !draft) fail('Already finished: restart the demo panel first.');
+  t.status = 'awaiting';
+  const content = 'The first one. The other two only made it hard to see.';
+  t.messages.push({ id: `${t.id}-m1`, role: 'assistant', content, createdAt: new Date().toISOString(), blocks: splitBlocks(content, 'markdown') });
+  draft.status = 'error';
+  draft.error = 'the fork exited with code 1 (rate limited)';
+  fs.writeFileSync(f, JSON.stringify(u));
+  console.log('Marked one thread answered and one failed in unit-a3. The panel shows them after its next reload of that conversation (any action in it, such as adding a file).');
+  process.exit(0);
+}
+
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(path.join(home, MARKER), 'Created by scripts/demo-panel.mjs. Safe to delete.\n');
 const unitsDir = path.join(home, 'units');
@@ -262,6 +296,17 @@ for (const u of units) fs.writeFileSync(path.join(unitsDir, `${u.id}.json`), JSO
 
 // Step 4: start the server (it does not open a browser) against the demo directory.
 process.env.AGENT_CONSOLE_HOME = home;
+if (slow > 0) {
+  // Demo only: lets the loading skeletons be seen. Fastify handles requests through the http server's "request" event.
+  const emit = http.Server.prototype.emit;
+  http.Server.prototype.emit = function (name, ...args) {
+    if (name === 'request' && typeof args[0]?.url === 'string' && args[0].url.startsWith('/api/')) {
+      setTimeout(() => emit.call(this, name, ...args), slow);
+      return true;
+    }
+    return emit.call(this, name, ...args);
+  };
+}
 const { start } = await import(pathToFileURL(path.join(repo, 'dist/server/main.js')).href);
 await start();
 
