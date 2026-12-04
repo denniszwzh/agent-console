@@ -126,8 +126,7 @@ describe('styles.css uses the tokens', () => {
 });
 
 describe('scale tokens', () => {
-  const rest = decls(readCss('styles.css'));
-  const offScaleOf = (prop: string) => offScale(rest).filter((d) => d.prop === prop);
+  const offScaleOf = (prop: string) => offScale(sheet).filter((d) => d.prop === prop);
   it('sets every font size from the type scale or in em', () => {
     // em sizes are accepted as written, so the 12px floor for them depends on the parent's size and is checked by the
     // browser audit (docs/superpowers/plans/2026-12-04-demo-assets/audit.js), not by this test.
@@ -152,7 +151,7 @@ describe('scale tokens', () => {
     }
   });
   it('keeps the body text at the base size and no smaller size than 12px exists', () => {
-    expect(rest.find((d) => d.selector === 'body' && d.prop === 'font-size')?.value).toBe('var(--fs-base)');
+    expect(sheet.find((d) => d.selector === 'body' && d.prop === 'font-size')?.value).toBe('var(--fs-base)');
     expect(themeTokens('light')['--fs-xs']).toBe('0.75rem');
   });
 });
@@ -215,10 +214,8 @@ describe('callouts', () => {
 
 describe('motion', () => {
   const raw = readCss('styles.css');
-  const rest = decls(raw);
   it('times every transition with a duration token', () => {
-    const bad = rest.filter((d) => d.prop === 'transition' && (/\d(ms|s)\b/.test(d.value) || !/var\(--dur-(fast|base|slow)\)/.test(d.value)) && d.value !== 'none');
-    expect(bad).toEqual([]);
+    expect(offScale(sheet).filter((d) => d.prop === 'transition')).toEqual([]);
   });
   it('switches all motion off for people who ask for reduced motion', () => {
     const block = raw.match(/@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*\*::before,\s*\*::after \{([^}]*)\}/)?.[1] ?? '';
@@ -231,8 +228,8 @@ describe('motion', () => {
     expect(raw).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.flash-target \{\s*box-shadow: 0 0 0 3px var\(--you\);/);
   });
   it('gives buttons press feedback', () => {
-    expect(rest.find((d) => d.selector === '.btn:active:not(:disabled)' && d.prop === 'transform')?.value).toBe('scale(0.97)');
-    expect(rest.find((d) => d.selector === '.icon-btn:active:not(:disabled)' && d.prop === 'transform')?.value).toBe('scale(0.97)');
+    expect(sheet.find((d) => d.selector === '.btn:active:not(:disabled)' && d.prop === 'transform')?.value).toBe('scale(0.97)');
+    expect(sheet.find((d) => d.selector === '.icon-btn:active:not(:disabled)' && d.prop === 'transform')?.value).toBe('scale(0.97)');
   });
 });
 
@@ -981,7 +978,7 @@ describe('touch targets', () => {
     expect(css('.bar-chip', 'min-height')).toBe('1.5rem');
   });
 
-  it('pin: the narrow layout still stacks the conclusion bar and tightens the thread, as batch 2 left them', () => {
+  it('pin: the narrow layout still stacks the conclusion bar and tightens the thread, as before', () => {
     expect(css('.layout-compact .bar-row', 'flex-direction')).toBe('column');
     expect(css('.layout-compact .bar-row .btn', 'justify-content')).toBe('center');
     expect(css('.layout-compact .thread-body', 'padding')).toBe('0 0.6rem 0.6rem');
