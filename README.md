@@ -439,7 +439,7 @@ events on; when that tab closes, another takes over), so they do not use up the 
 
 On a landscape screen wider than 900px the sidebar sits beside the conversation. On a portrait screen (a monitor turned
 90 degrees) or in a narrow window it is a drawer that opens over the conversation and closes when a session is picked.
-There, in a window at least 720px wide, the **Pin** button (next to **Settings** in the sidebar's title) keeps the
+There, in a window at least 45rem wide (720px at the usual font size), the **Pin** button (next to **Settings** in the sidebar's title) keeps the
 sidebar beside the conversation instead: it stays open when a session is picked, **Escape** does not close it, and it
 is there again after a reload. Press **Pin** again to get the drawer back. The choice is kept per browser.
 

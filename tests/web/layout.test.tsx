@@ -122,6 +122,48 @@ describe('useSidebarLayout: pinning the sidebar in the compact layout', () => {
     expect(localStorage.getItem(SIDEBAR_PINNED_KEY)).toBe('1');
   });
 
+  it('offers pinning from a width in rem, so a bigger font asks for a wider window', () => {
+    // 45rem is 720px at the usual 16px font: the narrowest sidebar (14rem) and 30rem of content fit.
+    expect(PINNABLE_QUERY).toBe('(min-width: 45rem)');
+  });
+
+  it('crossing that width starts afresh: a hidden pinned sidebar is shown again, an open drawer is closed', () => {
+    const screen = installScreen(true, true);
+    localStorage.setItem(SIDEBAR_PINNED_KEY, '1');
+    const pinned = renderHook(() => useSidebarLayout());
+    act(() => pinned.result.current.hide());
+    act(() => screen.setRoomy(false));
+    act(() => screen.setRoomy(true));
+    expect(pinned.result.current).toMatchObject({ open: true, pinned: true });
+    pinned.unmount();
+
+    localStorage.clear();
+    const narrow = installScreen(true, false);
+    const drawer = renderHook(() => useSidebarLayout());
+    act(() => drawer.result.current.show());
+    act(() => narrow.setRoomy(true));
+    expect(drawer.result.current).toMatchObject({ open: false, overlay: true });
+  });
+
+  it('keeps a pin for this page when the browser cannot store it', () => {
+    const screen = installScreen(true, true);
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      throw new Error('storage is full');
+    };
+    try {
+      const { result } = renderHook(() => useSidebarLayout());
+      act(() => result.current.show());
+      act(() => result.current.setPinned(true));
+      act(() => screen.setRoomy(false));
+      expect(result.current).toMatchObject({ open: false, pinned: false });
+      act(() => screen.setRoomy(true));
+      expect(result.current).toMatchObject({ open: true, pinned: true, docked: true });
+    } finally {
+      Storage.prototype.setItem = setItem;
+    }
+  });
+
   it('rotating to portrait with the sidebar pinned shows it docked; the wide layout ignores the pin', () => {
     const screen = installScreen(false, true);
     localStorage.setItem(SIDEBAR_PINNED_KEY, '1');

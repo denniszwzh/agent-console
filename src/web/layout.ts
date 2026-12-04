@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * Portrait screens (a monitor rotated 90 degrees) and narrow windows use the compact layout:
@@ -7,10 +7,11 @@ import { useCallback, useEffect, useState } from 'react';
 export const COMPACT_QUERY = '(orientation: portrait), (max-width: 900px)';
 
 /**
- * The compact layout offers to pin the sidebar beside the content in a window at least this wide: the narrowest
- * sidebar (14rem) and the narrowest content the stylesheet lays out well beside it (30rem) fit in it.
+ * The compact layout offers to pin the sidebar beside the content in a window at least this wide (720px at the usual
+ * font size): the narrowest sidebar (14rem) and the narrowest content the stylesheet lays out well beside it (30rem)
+ * fit in it. In rem, like those two: a bigger browser font asks for a wider window.
  */
-export const PINNABLE_QUERY = '(min-width: 720px)';
+export const PINNABLE_QUERY = '(min-width: 45rem)';
 
 /** localStorage key remembering that the docked (wide-layout) sidebar was hidden. */
 export const SIDEBAR_COLLAPSED_KEY = 'agent-console.sidebarCollapsed';
@@ -80,15 +81,17 @@ export function useSidebarLayout(): SidebarLayout {
   const roomy = useMediaQuery(PINNABLE_QUERY);
   const [dockedOpen, setDockedOpen] = useState(() => !readFlag(SIDEBAR_COLLAPSED_KEY));
   const [pinChosen, setPinChosen] = useState(() => readFlag(SIDEBAR_PINNED_KEY));
+  /** The same choice for the effect below, which must not run again when it changes. Storage may refuse to keep it. */
+  const pinChosenRef = useRef(pinChosen);
   const canPin = compact && roomy;
   const pinned = canPin && pinChosen;
   /** The compact layout's sidebar: the drawer, or the pinned sidebar. */
-  const [compactOpen, setCompactOpen] = useState(() => matches(COMPACT_QUERY) && matches(PINNABLE_QUERY) && readFlag(SIDEBAR_PINNED_KEY));
+  const [compactOpen, setCompactOpen] = useState(() => matches(COMPACT_QUERY) && matches(PINNABLE_QUERY) && pinChosen);
 
-  // Entering the compact layout, or crossing the width that allows pinning: a pinned sidebar is shown, a drawer is
-  // closed. Pinning and unpinning by hand leave it as it is (it is open: the button is in it).
+  // Entering the compact layout, or crossing the width that allows pinning: a pinned sidebar is shown (also one that
+  // was hidden), a drawer is closed. Pinning and unpinning by hand leave it as it is (it is open: the button is in it).
   useEffect(() => {
-    if (compact) setCompactOpen(roomy && readFlag(SIDEBAR_PINNED_KEY));
+    if (compact) setCompactOpen(roomy && pinChosenRef.current);
   }, [compact, roomy]);
 
   const overlay = compact && !pinned;
@@ -120,6 +123,7 @@ export function useSidebarLayout(): SidebarLayout {
 
   const setPinned = useCallback((next: boolean) => {
     writeFlag(SIDEBAR_PINNED_KEY, next);
+    pinChosenRef.current = next;
     setPinChosen(next);
   }, []);
 

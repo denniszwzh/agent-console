@@ -467,7 +467,7 @@ export function App() {
     <ErrorsContext.Provider value={errors}>
       <div
         ref={appRef}
-        className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ` sidebar-open ${layout.overlay ? 'sidebar-overlay' : 'sidebar-docked'}` : ''}`}
+        className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ` sidebar-open ${layout.docked ? 'sidebar-docked' : 'sidebar-overlay'}` : ''}`}
         style={layout.open ? sidebarWidthStyle(sidebarRem) : undefined}
       >
         {layout.open && (
