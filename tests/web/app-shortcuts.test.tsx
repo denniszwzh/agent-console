@@ -40,7 +40,8 @@ afterEach(() => {
 
 const list = () => screen.queryByRole('dialog', { name: 'Keyboard shortcuts' });
 /** The header button; it is there once the conversation is shown. */
-const ready = () => screen.findByRole('button', { name: 'Keyboard shortcuts' });
+// The first render loads the whole panel; with every test file running at once that can pass the default 1 s.
+const ready = () => screen.findByRole('button', { name: 'Keyboard shortcuts' }, { timeout: 4000 });
 const press = (init: KeyboardEventInit = {}, on: Element = document.body) => fireEvent.keyDown(on, { key: '?', shiftKey: true, ...init });
 
 describe('App keyboard shortcut list', () => {

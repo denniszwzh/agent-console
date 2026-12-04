@@ -54,6 +54,9 @@ describe('highlight', () => {
   it.each(Object.entries(SAMPLES))('colours %s', { timeout: COLD_LOAD_MS }, async (lang, code) => {
     const name = normalizeLang(lang);
     expect(name).toBe(lang);
+    // Shiki stops a line after 500 ms. The first pass compiles the grammar's patterns, which can take longer than that
+    // when the whole suite is running; the second pass reads them from the cache.
+    await highlight(code, name!);
     const tokens = await highlight(code, name!);
     const colours = new Set(
       tokens.flat().map((t) => (t.htmlStyle as Record<string, string> | undefined)?.['--shiki-light']),
@@ -98,6 +101,7 @@ describe('syntax colours', () => {
   });
 
   it('hands the replaced colours to the page', async () => {
+    await highlight('// note\nconst a = 1;', 'typescript'); // warm the patterns: see 'colours %s'
     const tokens = (await highlight('// note\nconst a = 1;', 'typescript')).flat();
     expect(tokens.find((t) => t.content.includes('note'))!.htmlStyle).toMatchObject({ '--shiki-light': '#68707a', '--shiki-dark': '#8a949e' });
     expect(tokens.find((t) => t.content === 'const')!.htmlStyle).toMatchObject({ '--shiki-light': '#d42d3d' });
