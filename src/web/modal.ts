@@ -33,6 +33,8 @@ export function useModal(dialogRef: RefObject<HTMLElement | null>, onClose: () =
       const dialog = dialogRef.current;
       if (!dialog) return;
       if (e.key === 'Escape') {
+        // An Escape that cancels an input-method candidate window is not a request to close.
+        if (e.isComposing || e.keyCode === 229) return;
         e.stopPropagation();
         e.preventDefault();
         onCloseRef.current();

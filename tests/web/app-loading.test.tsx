@@ -11,6 +11,8 @@ let unitsGate: Promise<void> = Promise.resolve();
 let failSessions = false;
 /** Held open by a test to keep the session list itself from arriving. */
 let sessionsGate: Promise<void> = Promise.resolve();
+/** The event stream's "connected" callback; a test calls it again to stand in for a reconnect. */
+let streamOpened: (() => void) | undefined;
 
 vi.mock('../../src/web/api.js', async (orig) => ({
   ...(await orig<typeof import('../../src/web/api.js')>()),
@@ -29,7 +31,10 @@ vi.mock('../../src/web/api.js', async (orig) => ({
       return [makeUnit({ id: `${sid}-u1`, sessionId: sid })];
     },
   },
-  subscribeEvents: () => () => {},
+  subscribeEvents: (_onEvent: unknown, onOpen?: () => void) => {
+    streamOpened = onOpen;
+    return () => {};
+  },
 }));
 
 const { App } = await import('../../src/web/App.js');
@@ -44,6 +49,7 @@ beforeEach(() => {
   unitsGate = Promise.resolve();
   failSessions = false;
   sessionsGate = Promise.resolve();
+  streamOpened = undefined;
 });
 afterEach(cleanup);
 
@@ -120,6 +126,21 @@ describe('App while loading', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText('work', { selector: '.project-name' });
     expect(screen.queryByText('The conversations could not be loaded.')).toBeNull();
+  });
+
+  it('keeps what has loaded when a later reload fails, instead of saying the load failed', async () => {
+    // An empty list is where the sidebar's own message shows: with sessions listed it never would.
+    sessions = [];
+    render(<App />);
+    expect(await screen.findByText(/^No replies yet\./)).toBeTruthy();
+    failSessions = true;
+    await act(async () => {
+      streamOpened!(); // first connection
+      streamOpened!(); // a reconnect resyncs everything
+    });
+    await pause(50);
+    expect(screen.queryByText('The conversations could not be loaded.')).toBeNull();
+    expect(screen.getByText(/^No replies yet\./)).toBeTruthy();
   });
 
   it('pin: with no sessions at all, the sidebar says so once the load is done', async () => {

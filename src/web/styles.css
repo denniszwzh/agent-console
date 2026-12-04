@@ -2564,7 +2564,7 @@ body.reading-resizing {
   color: var(--text);
   font-size: var(--fs-md);
   overflow-wrap: anywhere;
-  flex: none; /* never squeezed: a list that is too long scrolls instead */
+  flex: none; /* never squeezed: when the list is too long its wrapper scrolls */
 }
 .dialog-error .icon {
   flex: none;

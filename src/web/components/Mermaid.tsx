@@ -15,7 +15,7 @@ function loadMermaid(): Promise<MermaidApi> {
   return mermaidReady;
 }
 
-type State = { kind: 'loading' } | { kind: 'ok'; svg: string } | { kind: 'error'; message: string };
+type State = { kind: 'loading' } | { kind: 'ok'; svg: string; code: string } | { kind: 'error'; message: string };
 
 export function Mermaid({ code }: { code: string }) {
   const id = `mmd-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -24,7 +24,9 @@ export function Mermaid({ code }: { code: string }) {
 
   useEffect(() => {
     let live = true;
-    setState({ kind: 'loading' });
+    // The same code drawn again (the theme changed) keeps the drawing on screen until the new one is ready, so a
+    // full-screen view and its zoom survive; only new code starts from the loading line.
+    setState((s) => (s.kind === 'ok' && s.code === code ? s : { kind: 'loading' }));
     loadMermaid()
       .then((m) => {
         // Labels broken into lines by their measured width; the wrapping width keeps those lines.
@@ -34,10 +36,11 @@ export function Mermaid({ code }: { code: string }) {
         return m.render(id, readableMermaid(fitted.code, contrastPalette(dark)));
       })
       .then(({ svg }) => {
-        if (live) setState({ kind: 'ok', svg: wellFormedSvg(svg) });
+        if (live) setState({ kind: 'ok', svg: wellFormedSvg(svg), code });
       })
       .catch((e: unknown) => {
-        if (live) setState({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+        // A failed redraw for the new theme keeps the drawing that is already there.
+        if (live) setState((s) => (s.kind === 'ok' && s.code === code ? s : { kind: 'error', message: e instanceof Error ? e.message : String(e) }));
       });
     return () => {
       live = false;

@@ -43,8 +43,13 @@ beforeEach(() => {
   sessions = [session('s1', 'one'), session('s2', 'two')];
   unitsBy = { s1: [makeUnit({ id: 's1-u1', sessionId: 's1' })], s2: [makeUnit({ id: 's2-u1', sessionId: 's2' })] };
   failUnits = null;
+  // jsdom has none; opening a card starts a jump that scrolls to its target.
+  Element.prototype.scrollIntoView = vi.fn();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
+});
 
 const cards = () => [...document.querySelectorAll('.notification')];
 const selectedTitle = () => document.querySelector('.session.selected .session-project')?.textContent;

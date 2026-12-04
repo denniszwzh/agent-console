@@ -397,7 +397,7 @@ export function Sidebar({
                         <button
                           type="button"
                           className="session-btn"
-                          title={`${sessionTitle(s)}\n${s.cwd}\n${s.sessionId}`}
+                          title={`${sessionTitle(s)}\n${changed ? `Changed ${formatTime(changedAt)}\n` : ''}${s.cwd}\n${s.sessionId}`}
                           aria-current={selected ? 'true' : undefined}
                           onClick={() => onSelect(s.sessionId)}
                         >

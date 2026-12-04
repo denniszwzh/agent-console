@@ -473,7 +473,12 @@ describe('Sidebar session rows', () => {
     expect(selected).toHaveLength(1);
     const button = selected[0]!.querySelector('.session-btn')!;
     expect(button.getAttribute('aria-current')).toBe('true');
-    expect(button.getAttribute('title')).toBe('b\nC:/b\ns-b');
+    expect(button.getAttribute('title')).toBe(`b\nChanged ${formatTime('2026-11-16T10:00:00.000Z')}\nC:/b\ns-b`);
+  });
+
+  it('keeps the three old tooltip lines for a row without a readable time', () => {
+    const { container } = renderSidebar({ sessions: [{ ...session('a'), lastActivity: 'not a date' }] });
+    expect(container.querySelector('.session-btn')!.getAttribute('title')).toBe('a\nC:/a\ns-a');
   });
 
   it('pin: badges stay under the two lines', () => {

@@ -156,6 +156,17 @@ describe('SettingsDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves an Escape that belongs to an input-method composition alone', () => {
+    const { onClose } = renderDialog();
+    const composing = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(composing);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(composing.defaultPrevented).toBe(false);
+    const plain = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    window.dispatchEvent(plain);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps Tab inside the dialog', () => {
     renderDialog();
     const focusable = [...screen.getByRole('dialog').querySelectorAll<HTMLElement>('button:not(:disabled), input')];

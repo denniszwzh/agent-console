@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, darkBlocks, decls, readCss, themeTokens, type Decl } from './css.js';
+import { contrast, darkBlocks, decls, declsInside, readCss, themeTokens, type Decl } from './css.js';
 
 const sheet = decls(readCss('styles.css'));
 /** One declaration's value in styles.css: the first rule whose selector is exactly `selector` and that sets `prop`. */
@@ -84,6 +84,17 @@ describe('themes', () => {
   it('has no dark rule left that looks at the system only', () => {
     expect(readCss('tokens.css')).not.toMatch(/@media \(prefers-color-scheme: dark\) \{\s*:root \{/);
     expect(readCss('styles.css')).not.toMatch(/@media \(prefers-color-scheme: dark\) \{\s*\.code-block/);
+  });
+  it('has only rules for the system theme inside the dark media query', () => {
+    for (const file of ['tokens.css', 'styles.css'] as const) {
+      const inside = declsInside(readCss(file), '@media (prefers-color-scheme: dark)');
+      expect(inside.length, file).toBeGreaterThan(0);
+      for (const d of inside) {
+        for (const selector of d.selector.split(/,(?![^(]*\))/).map((x) => x.trim())) {
+          expect(selector.startsWith(":root:not([data-theme='light'])"), `${file}: ${selector}`).toBe(true);
+        }
+      }
+    }
   });
   it('still reads both themes', () => {
     expect(themeTokens('light')['--bg']).toBe('#f4f3ef');

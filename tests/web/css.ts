@@ -78,6 +78,13 @@ export function decls(raw: string): Decl[] {
   return walk(raw).map(({ selector, prop, value }) => ({ selector, prop, value }));
 }
 
+/** Every declaration that sits inside the given at-rule (e.g. "@media (prefers-color-scheme: dark)"). */
+export function declsInside(raw: string, atRule: string): Decl[] {
+  return walk(raw)
+    .filter((d) => d.at.includes(atRule))
+    .map(({ selector, prop, value }) => ({ selector, prop, value }));
+}
+
 const DARK_QUERY = '@media (prefers-color-scheme: dark)';
 const FORCED_DARK = ":root[data-theme='dark']";
 const SYSTEM_DARK = ":root:not([data-theme='light'])";
