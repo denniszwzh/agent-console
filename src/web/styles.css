@@ -2324,7 +2324,7 @@ body.reading-resizing {
   display: inline-flex;
   align-items: center;
   gap: 0.15rem;
-  height: 28px;
+  height: 30px;
   padding: 0 0.2rem 0 0.7rem;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
   border-radius: 999px;
@@ -2337,8 +2337,8 @@ body.reading-resizing {
 .day-chip-remove {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 999px;

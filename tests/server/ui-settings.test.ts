@@ -95,6 +95,13 @@ describe('UiSettingsStore', () => {
     expect(new UiSettingsStore(file).get()).toEqual({ revision: 4, projectOrder: ['a'], recentDays: 7, recentDaysOptions: [1, 3, 7, 14, 30] });
   });
 
+  it('gives a file with invalid day options the defaults and keeps the rest', () => {
+    for (const bad of ['[]', '[0]', '[3,3]', '[366]', '[1.5]', '"7"', '[1,2,3,4,5,6,7,8,9,10,11]']) {
+      fs.writeFileSync(file, `{"version":1,"revision":4,"projectOrder":["a"],"recentDays":7,"recentDaysOptions":${bad}}`);
+      expect(new UiSettingsStore(file).get()).toEqual({ revision: 4, projectOrder: ['a'], recentDays: 7, recentDaysOptions: [1, 3, 7, 14, 30] });
+    }
+  });
+
   it('sorts day options read from the file', () => {
     fs.writeFileSync(file, '{"version":1,"revision":1,"projectOrder":[],"recentDays":null,"recentDaysOptions":[30,2]}');
     expect(new UiSettingsStore(file).get().recentDaysOptions).toEqual([2, 30]);

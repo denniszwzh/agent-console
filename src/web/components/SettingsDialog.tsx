@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DEFAULT_RECENT_DAYS_OPTIONS } from '../../shared/ui-settings.js';
 import { dayCount, parseDayOption } from '../day-options.js';
 
@@ -12,6 +13,10 @@ interface Props {
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled)';
 
+/** Touch screens: focusing the day box would raise the on-screen keyboard over the dialog. */
+const TOUCH_QUERY = '(hover: none) and (pointer: coarse)';
+const isTouchScreen = () => typeof window.matchMedia === 'function' && window.matchMedia(TOUCH_QUERY).matches;
+
 function CloseIcon({ size }: { size: number }) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false">
@@ -24,6 +29,7 @@ function CloseIcon({ size }: { size: number }) {
 export function SettingsDialog({ recentDaysOptions, onAddDays, onRemoveDays, onReset, onClose }: Props) {
   const titleId = useId();
   const errorId = useId();
+  const lastHintId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
@@ -32,14 +38,22 @@ export function SettingsDialog({ recentDaysOptions, onAddDays, onRemoveDays, onR
     recentDaysOptions.length === DEFAULT_RECENT_DAYS_OPTIONS.length &&
     recentDaysOptions.every((d, i) => d === DEFAULT_RECENT_DAYS_OPTIONS[i]);
 
-  // Focus the day box on open and give focus back to whatever had it (the Settings button) on close.
+  // On open: make the page behind inert and focus the day box (the dialog itself on a touch screen). On close: the
+  // page comes back first, so focus can return to whatever had it (the Settings button).
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    inputRef.current?.focus();
+    const root = document.getElementById('root');
+    const wasInert = root?.hasAttribute('inert') ?? true;
+    if (root && !wasInert) root.setAttribute('inert', '');
+    (isTouchScreen() ? dialogRef.current : inputRef.current)?.focus();
     return () => {
+      if (root && !wasInert) root.removeAttribute('inert');
       if (opener && opener !== document.body && opener.isConnected) opener.focus();
     };
   }, []);
+
+  // Only a press that starts and ends on the backdrop closes (not a drag that ends there).
+  const pressedOnBackdrop = useRef(false);
 
   const add = () => {
     const result = parseDayOption(text, recentDaysOptions);
@@ -91,12 +105,20 @@ export function SettingsDialog({ recentDaysOptions, onAddDays, onRemoveDays, onR
     (buttons[Math.min(at, buttons.length - 1)] ?? inputRef.current)?.focus();
   }, [recentDaysOptions]);
 
-  return (
+  const lastOne = recentDaysOptions.length <= 1;
+
+  return createPortal(
     <div
       className="settings-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+      onPointerDown={(e) => {
+        pressedOnBackdrop.current = e.target === e.currentTarget;
       }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && pressedOnBackdrop.current) onClose();
+        pressedOnBackdrop.current = false;
+      }}
+      // Page shortcuts (reading width, ...) listen on the window: keys typed here stop before they get there.
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <div
         ref={dialogRef}
@@ -113,9 +135,9 @@ export function SettingsDialog({ recentDaysOptions, onAddDays, onRemoveDays, onR
           </button>
         </div>
         <section className="settings-section">
-          <h3>Time filter options</h3>
+          <h3 id={`${titleId}-days`}>Time filter options</h3>
           <p className="settings-hint">The day counts the sidebar&apos;s time filter offers. All time is always there.</p>
-          <ul className="day-chips">
+          <ul className="day-chips" aria-labelledby={`${titleId}-days`}>
             {recentDaysOptions.map((d, i) => (
               <li key={d} className="day-chip">
                 <span className="day-chip-label">{dayCount(d)}</span>
@@ -123,8 +145,9 @@ export function SettingsDialog({ recentDaysOptions, onAddDays, onRemoveDays, onR
                   type="button"
                   className="day-chip-remove"
                   aria-label={`Remove ${dayCount(d)}`}
-                  title={recentDaysOptions.length > 1 ? 'Remove' : 'Keep at least one option'}
-                  disabled={recentDaysOptions.length <= 1}
+                  title={lastOne ? undefined : 'Remove'}
+                  disabled={lastOne}
+                  aria-describedby={lastOne ? lastHintId : undefined}
                   onClick={() => {
                     refocusAt.current = i;
                     onRemoveDays(d);
@@ -135,6 +158,11 @@ export function SettingsDialog({ recentDaysOptions, onAddDays, onRemoveDays, onR
               </li>
             ))}
           </ul>
+          {lastOne && (
+            <p id={lastHintId} className="settings-hint">
+              The last option cannot be removed.
+            </p>
+          )}
           <div className="day-add">
             <input
               ref={inputRef}
@@ -173,6 +201,7 @@ export function SettingsDialog({ recentDaysOptions, onAddDays, onRemoveDays, onR
           </button>
         </section>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

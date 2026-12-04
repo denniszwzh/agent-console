@@ -29,7 +29,7 @@ interface Props {
   recentDaysOptions?: readonly number[];
   /** Without it the day menu is not shown. */
   onRecentDaysChange?(days: number | null): void;
-  /** Without it the drag handle and the arrow buttons are not shown. */
+  /** Without it the drag handle is not shown. */
   onMoveProject?(move: ProjectMove, presentKeys: string[]): void;
   /** Session ids whose main session is working on a turn right now. */
   responding?: ReadonlySet<string>;

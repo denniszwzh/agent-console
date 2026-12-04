@@ -69,8 +69,68 @@ describe('SettingsDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(input(), { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
-    fireEvent.click(document.querySelector('.settings-backdrop')!);
+    const backdrop = document.querySelector('.settings-backdrop')!;
+    fireEvent.pointerDown(backdrop);
+    fireEvent.click(backdrop);
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it('stays open when a press that started inside ends on the backdrop', () => {
+    const { onClose } = renderDialog();
+    fireEvent.pointerDown(input());
+    fireEvent.click(document.querySelector('.settings-backdrop')!);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('makes the page behind inert while open, and gives focus back after', () => {
+    const root = document.createElement('div');
+    root.id = 'root';
+    const opener = document.createElement('button');
+    const mount = document.createElement('div');
+    root.append(opener, mount);
+    document.body.append(root);
+    opener.focus();
+    const handlers = { onAddDays: vi.fn(), onRemoveDays: vi.fn(), onReset: vi.fn(), onClose: vi.fn() };
+    const { unmount } = render(<SettingsDialog recentDaysOptions={[1, 7]} {...handlers} />, { container: mount });
+    expect(root.hasAttribute('inert')).toBe(true);
+    expect(root.contains(screen.getByRole('dialog'))).toBe(false);
+    unmount();
+    expect(root.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    root.remove();
+  });
+
+  it('keeps page shortcuts from running behind it', () => {
+    renderDialog();
+    const pageKeys = vi.fn();
+    window.addEventListener('keydown', pageKeys);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Remove 7 days' }), { key: '[', code: 'BracketLeft', altKey: true });
+    window.removeEventListener('keydown', pageKeys);
+    expect(pageKeys).not.toHaveBeenCalled();
+  });
+
+  it('names the option list and says why the last option stays', () => {
+    renderDialog([7]);
+    expect(screen.getByRole('list', { name: 'Time filter options' })).toBeTruthy();
+    const remove = screen.getByRole('button', { name: 'Remove 7 days' });
+    const hint = screen.getByText('The last option cannot be removed.');
+    expect(remove.getAttribute('aria-describedby')).toBe(hint.id);
+  });
+
+  it('does not raise the on-screen keyboard on a touch screen', () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('pointer: coarse'),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderDialog();
+      expect(document.activeElement).toBe(screen.getByRole('dialog'));
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('keeps focus in the dialog after a chip is removed', () => {
