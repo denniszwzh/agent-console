@@ -15,6 +15,10 @@ export function questionPrompt(anchor: Anchor, sourceLabel: string, question: st
   return [
     'You are answering a read-only side-branch review question about work done in this session.',
     'Do NOT modify, create or delete any files, and do not run commands that change state. Only read and explain.',
+    // Forks cannot write image files, but the panel renders these code blocks as images (Markdown.tsx).
+    'To draw a chart or diagram, put it in your answer instead of a file: the panel renders a ```svg code block',
+    '(a complete <svg> with xmlns="http://www.w3.org/2000/svg" and a viewBox, no external resources) and a',
+    '```mermaid code block as images.',
     '',
     `Source: ${where}`,
     'Quoted text under review:',

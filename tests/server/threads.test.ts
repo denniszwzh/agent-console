@@ -461,6 +461,15 @@ describe('ThreadEngine fix round 1', () => {
     expect(questionPrompt(a, 'agent reply', 'q')).toContain('Source: agent reply');
   });
 
+  it('question prompt tells the fork it can draw with svg and mermaid code blocks instead of files', () => {
+    const p = questionPrompt(anchor, 'agent reply', 'q');
+    expect(p).toContain('```svg');
+    expect(p).toContain('```mermaid');
+    expect(p).toContain('xmlns="http://www.w3.org/2000/svg"');
+    // The hint must not weaken the read-only rule that precedes it.
+    expect(p.indexOf('Do NOT modify, create or delete any files')).toBeLessThan(p.indexOf('```svg'));
+  });
+
   it('retry after a failed follow-up resends the follow-up text', async () => {
     const { engine, adapter } = setup((_r, n) => {
       if (n === 1) return answer('fork-1');
