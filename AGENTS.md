@@ -15,6 +15,21 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
   - remote (optional): `https://<host>:4318`, signed in with a user name and password.
 - User-facing documentation lives in `README.md` ("Remote access" section). Keep it in sync when behaviour changes.
 
+## Installing Agent Console for a user
+
+Follow [docs/install.md](docs/install.md), especially "For agents installing on a user's behalf". In short:
+
+- Ask the user before you use `--yes` (it skips the diff confirmation of `~/.claude/settings.json` and the Codex
+  hooks) and before you turn on remote access. Without consent, run `install.ps1` / `install.sh` with `--no-remote`
+  and without `--yes`, or let the user run it.
+- Run `powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 ...` (Windows) or `./scripts/install.sh ...`
+  (Ubuntu), then `agent-console doctor --json`, and act on each check's `status`. Never put a separate `--`
+  argument between the script name and its options. If PowerShell refuses `agent-console`, use `agent-console.cmd`.
+- Leave these to the user: the password (`agent-console set-password`), elevated firewall commands, the Windows
+  certificate confirmation dialog (import and `-Remove`), and Codex `/hooks`.
+- Never read, print, copy or move `key.pem`, `auth.json`, `sessions.json` or `token`, and never set
+  `remote.certFile` / `remote.keyFile` to work around a certificate problem.
+
 ## Remote access: verify the auto-generated self-signed certificate
 
 Goal: confirm that a client computer trusts the certificate Agent Console creates by itself (no `certFile` /
@@ -32,11 +47,12 @@ not been tested with real browsers yet.
   may only have access to one of them. Ask the user to do the steps on the other one and to paste back what they see.
 - The user runs these steps themselves. Give them the exact command and wait for the result:
   - Firewall rules, and anything else that needs an elevated (administrator) shell.
-  - Changes to a certificate store: importing into `Root`, or removing from it. Windows shows a security warning that
+  - Changes to a certificate store: importing into `Root`, or removing from it (`setup-client.ps1`, with or without `-Remove`). Windows shows a security warning that
     the user must confirm.
   - `agent-console set-password`, which asks for a password the user types. Never type, choose, or log a password.
-- Never read, print, copy or move these files: `key.pem`, `auth.json`, `sessions.json`, `token`. Only `cert.pem` ever
-  leaves the workstation.
+- Never read, print, copy or move these files: `key.pem`, `auth.json`, `sessions.json`, `token`. Only the client kit
+  (made by `agent-console client-kit`, which holds the public `cert.pem` and the client scripts) leaves the
+  workstation.
 - Do not set `remote.certFile` / `remote.keyFile` for this check. That would switch off the auto-generated
   certificate being tested.
 
@@ -51,58 +67,61 @@ not been tested with real browsers yet.
 2. Make sure a remote password exists. If `~/.agent-console/auth.json` is missing, ask the user to run
    `agent-console set-password`. Only check whether the file exists; do not read it.
 
-3. Add or check the `remote` block in `~/.agent-console/config.json`. Keep the other keys, and do not add
-   `certFile` / `keyFile`:
+3. Add or check the `remote` block in `~/.agent-console/config.json` with the wizard, which shows a diff and asks
+   before it writes. Keep the other keys, and do not add `certFile` / `keyFile`:
 
-   ```json
-   { "remote": { "enabled": true, "hostnames": ["<dns-name>"] } }
+   ```powershell
+   agent-console setup --remote --host <dns-name>
    ```
 
-   Every name typed in the client's browser must be listed in `hostnames`. The certificate's SAN is built from this
-   list.
+   Every name typed in the client's browser must be listed in `hostnames` (repeat `--host`). The certificate's SAN is
+   built from this list. Without a terminal, or without the user's consent to `--yes`, `setup` changes nothing and
+   lists what is left under "Action needed".
 
-4. Ask the user to allow the port, in an elevated PowerShell:
+4. Ask the user to allow the port, in an elevated PowerShell (`setup` prints the same command):
 
    ```powershell
    New-NetFirewallRule -DisplayName "Agent Console remote" -Direction Inbound -Protocol TCP -LocalPort 4318 -Action Allow
    ```
 
-5. Start or restart `agent-console`, then note the startup lines:
+5. Start or restart `agent-console`, then note the startup lines (`setup` prints the certificate path and
+   fingerprint too):
    - `Remote access certificate: <path>\tls\cert.pem (SHA-256 AB:CD:...)`: record the SHA-256 fingerprint.
    - `Remote access: https://<dns-name>:4318/`: this is the address to open.
    - `A new self-signed certificate was created; ...` appears when the certificate was just (re)generated.
    - `Remote access is off: <reason>` means the remote entry did not start. Fix the reason first.
 
-6. Optionally confirm the SAN and fingerprint from the file. `cert.pem` is public, so reading it is fine:
+6. Check the result. `agent-console doctor` reports `remote-config`, `remote-password`, `remote-cert` and `firewall`.
+   Optionally confirm the SAN and fingerprint from the file. `cert.pem` is public, so reading it is fine:
 
    ```bash
    node -e "const x=new (require('crypto').X509Certificate)(require('fs').readFileSync(process.argv[1]));console.log(x.subjectAltName);console.log(x.fingerprint256);console.log(x.validTo)" "$HOME/.agent-console/tls/cert.pem"
    ```
 
-7. Copy `cert.pem` (only that file) to the client, for example over a share or USB stick.
+7. Make the client kit and copy it (the kit folder only, never its parent `.agent-console`) to the client, for
+   example over a share or USB stick:
+
+   ```powershell
+   agent-console client-kit
+   ```
+
+   The default folder is `~/.agent-console/client-kit`; `--out <dir>` chooses another one.
 
 ### Client steps
 
-1. Check that the copied file is the same certificate. In PowerShell 7, this prints the SHA-256 fingerprint without
-   colons; compare it with the one recorded in workstation step 5:
+1. Run the kit's script in check-only mode. It prints `Fingerprint OK` when `cert.pem` matches the fingerprint the
+   kit was made for (also written in the kit's `README.txt`); compare that fingerprint with the one recorded in
+   workstation step 5:
 
    ```powershell
-   [System.Security.Cryptography.X509Certificates.X509Certificate2]::new("$PWD\cert.pem").GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+   powershell -ExecutionPolicy Bypass -File .\setup-client.ps1 -CheckOnly
    ```
 
-   Windows PowerShell 5.1 lacks that overload. Compare the fingerprint in the browser's certificate viewer instead
-   (step 4).
-
-2. Ask the user to import it for their own account:
+2. Ask the user to run the script, which trusts the certificate for their own account. Windows shows a security
+   dialog that only the user can confirm:
 
    ```powershell
-   Import-Certificate -FilePath .\cert.pem -CertStoreLocation Cert:\CurrentUser\Root
-   ```
-
-   If `Import-Certificate` rejects the `.pem` extension, rename the file to `cert.crt`, or use:
-
-   ```powershell
-   certutil -user -addstore Root .\cert.pem
+   powershell -ExecutionPolicy Bypass -File .\setup-client.ps1
    ```
 
 3. Close **every** Edge and Chrome window, so the browsers reload the certificate store. Then open
@@ -116,7 +135,7 @@ not been tested with real browsers yet.
 | --- | --- | --- |
 | Agent Console sign-in screen, padlock, no warning | **PASS**: the auto-generated certificate is trusted | Record browser names and versions; done |
 | `NET::ERR_CERT_AUTHORITY_INVALID` | **FAIL**: the browser does not accept the self-signed leaf as a trust anchor | Confirm the import landed in `CurrentUser\Root` and the browsers were fully restarted; if it still fails, report it (see fallback below) |
-| `NET::ERR_CERT_COMMON_NAME_INVALID` | The typed name is not in the certificate's SAN | Add the name to `remote.hostnames`, restart (a new certificate is created), and import the new `cert.pem` again |
+| `NET::ERR_CERT_COMMON_NAME_INVALID` | The typed name is not in the certificate's SAN | Add the name to `remote.hostnames`, restart (a new certificate is created), make a new kit with `agent-console client-kit`, and run `setup-client.ps1` again |
 | A plain `403` response | The `Host` header is not in `remote.hostnames` | Same as the row above |
 | Connection timed out / refused | Network or firewall, not the certificate | Check the firewall rule, `remote.bindHost`, and that the server is running |
 
@@ -145,7 +164,8 @@ user. The known alternatives are:
 
 ### Things that make the client trust it again
 
-The certificate is regenerated, and every client must import the new `cert.pem`, when any of these happens:
+The certificate is regenerated, and every client must run the script from a new kit (`agent-console client-kit`),
+when any of these happens:
 
 - Fewer than 30 days of validity remain at startup.
 - `remote.hostnames` changes.
