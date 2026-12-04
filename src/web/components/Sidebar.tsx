@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ReviewUnit } from '../../shared/types.js';
-import { DEFAULT_RECENT_DAYS_OPTIONS } from '../../shared/ui-settings.js';
+import { DEFAULT_RECENT_DAYS_OPTIONS, type Theme } from '../../shared/ui-settings.js';
 import type { SessionSummary } from '../api.js';
 import { groupSessions, readCollapsedGroups, writeCollapsedGroups } from '../grouping.js';
 import { formatRelative, formatTime, lastChanged, sessionTitle } from '../labels.js';
@@ -17,6 +17,7 @@ import { answeringThreadCount } from '../unit-context.js';
 import { Icon } from './Icon.js';
 import { useNow } from './Responding.js';
 import { SidebarToolbar } from './SidebarToolbar.js';
+import { ThemeSwitch } from './ThemeSwitch.js';
 import { WorktreeChip } from './WorktreeChip.js';
 
 interface Props {
@@ -45,6 +46,10 @@ interface Props {
   drawer?: boolean;
   /** Opens the settings; without it the Settings button is not shown. */
   onOpenSettings?(): void;
+  /** The stored theme; with `onThemeChange`, shows the theme switch at the bottom. */
+  theme?: Theme;
+  /** Without it the theme switch is not shown. */
+  onThemeChange?(theme: Theme): void;
   /** Present on the password-protected entry: shows a Sign out button at the bottom. */
   onSignOut?(): void;
 }
@@ -100,6 +105,8 @@ export function Sidebar({
   onHide,
   drawer,
   onOpenSettings,
+  theme = 'system',
+  onThemeChange,
   onSignOut,
 }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsedGroups);
@@ -434,11 +441,14 @@ export function Sidebar({
           {hiddenCount} older {hiddenCount === 1 ? 'conversation' : 'conversations'} hidden
         </p>
       )}
-      {onSignOut && (
+      {(onThemeChange || onSignOut) && (
         <div className="sidebar-foot">
-          <button type="button" className="btn ghost small" onClick={onSignOut}>
-            Sign out
-          </button>
+          {onThemeChange && <ThemeSwitch theme={theme} onChange={onThemeChange} />}
+          {onSignOut && (
+            <button type="button" className="btn ghost small" onClick={onSignOut}>
+              Sign out
+            </button>
+          )}
         </div>
       )}
     </aside>

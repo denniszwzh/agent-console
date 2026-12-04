@@ -483,3 +483,33 @@ describe('Sidebar session rows', () => {
     expect(name.lastElementChild!.textContent).toContain('Responding');
   });
 });
+
+describe('Sidebar foot', () => {
+  it('shows the theme switch at the bottom and reports a pick', () => {
+    const onThemeChange = vi.fn();
+    const { container } = renderSidebar({ theme: 'light', onThemeChange });
+    const foot = container.querySelector('.sidebar-foot')!;
+    expect(foot.querySelector('[role="radiogroup"]')).not.toBeNull();
+    expect(screen.getByRole('radio', { name: 'Light' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(onThemeChange).toHaveBeenCalledWith('dark');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('puts Sign out after the theme switch on the password entry', () => {
+    const { container } = renderSidebar({ onThemeChange: () => {}, onSignOut: () => {} });
+    const foot = container.querySelector('.sidebar-foot')!;
+    expect([...foot.children].map((c) => c.className)).toEqual(['theme-switch', 'btn ghost small']);
+    expect(screen.getByRole('radio', { name: 'System' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('pin: Sign out alone still works, and with neither there is no foot', () => {
+    const onSignOut = vi.fn();
+    const { container } = renderSidebar({ onSignOut });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(onSignOut).toHaveBeenCalled();
+    expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+    cleanup();
+    expect(renderSidebar().container.querySelector('.sidebar-foot')).toBeNull();
+  });
+});

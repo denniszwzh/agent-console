@@ -262,12 +262,17 @@ html {
   color: var(--danger);
   font-size: var(--fs-md);
 }
+/* The sidebar's foot: the theme switch and, on the password entry, Sign out. It stays in view while the list scrolls. */
 .sidebar-foot {
   position: sticky;
   z-index: 5; /* above a lifted project group */
   bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   margin: auto -0.5rem 0;
-  padding: 0.6rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
   background: var(--panel);
   border-top: 1px solid var(--border);
 }
@@ -658,6 +663,43 @@ html {
   color: var(--warn);
   font-size: var(--fs-xs);
   font-weight: 600;
+}
+
+/* Theme switch in the foot: follow the system, light, dark. Built like the fold buttons of the toolbar. */
+.theme-switch {
+  display: flex;
+  flex: none;
+  height: 2rem;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+}
+.theme-option {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.theme-option:hover {
+  background: var(--accent-faint);
+  color: var(--text);
+}
+.theme-option[aria-checked='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.theme-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* ---- Unit header, banners, tabs ---------------------------------------- */

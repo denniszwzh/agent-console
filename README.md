@@ -391,8 +391,12 @@ or has a thread answering stays listed regardless. **Collapse all** / **Expand a
 project by its handle (the dots left of its name; touch works too) to reorder projects: it lifts, the others make
 room, and it settles where you let go. The **Settings** button (next to the sidebar's title) edits the day menu's
 options: up to 10 whole numbers of days from 1 to 365, or back to the defaults; all time is always offered. The order,
-the day setting and the day options are stored in `~/.agent-console/ui-settings.json`, shared by the local and the
-remote entry, and synced live between open panels.
+the day setting, the day options and the theme are stored in `~/.agent-console/ui-settings.json`, shared by the local
+and the remote entry, and synced live between open panels.
+
+The switch at the bottom of the sidebar picks the theme: follow the system (the default), light or dark. The choice
+is saved with the other settings, so every open panel follows it; each browser also remembers it, so a reload does
+not flash in the other theme.
 
 Selecting a session shows the whole session as one conversation, like the terminal: each turn's prompts, then the
 agent's reply, oldest first, opened at the bottom. Scrolling up loads earlier turns. A new reply is followed when the

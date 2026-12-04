@@ -708,6 +708,43 @@ describe('session rows', () => {
   });
 });
 
+describe('theme switch', () => {
+  it('sits in the sticky foot, left of Sign out', () => {
+    expect(css('.sidebar-foot', 'position')).toBe('sticky');
+    expect(css('.sidebar-foot', 'display')).toBe('flex');
+    expect(css('.sidebar-foot', 'align-items')).toBe('center');
+    expect(css('.sidebar-foot', 'justify-content')).toBe('space-between');
+    expect(css('.sidebar-foot', 'padding')).toBe('var(--space-2) var(--space-3)');
+    expect(css('.sidebar-foot', 'background')).toBe('var(--panel)');
+  });
+  it('is a 32px pill holding three 28px squares, like the fold buttons', () => {
+    expect(css('.theme-switch', 'height')).toBe('2rem');
+    expect(css('.theme-switch', 'padding')).toBe('1px');
+    expect(css('.theme-switch', 'border-radius')).toBe('var(--radius-pill)');
+    expect(css('.theme-option', 'width')).toBe('1.75rem');
+    expect(css('.theme-option', 'padding')).toBe('0');
+  });
+  it('marks the picked theme with the accent tint, and the others stay quiet until hovered', () => {
+    expect(css('.theme-option', 'color')).toBe('var(--muted)');
+    expect(css('.theme-option:hover', 'background')).toBe('var(--accent-faint)');
+    expect(css('.theme-option:hover', 'color')).toBe('var(--text)');
+    expect(css(".theme-option[aria-checked='true']", 'background')).toBe('var(--accent-soft)');
+    expect(css(".theme-option[aria-checked='true']", 'color')).toBe('var(--accent-strong)');
+    for (const theme of ['light', 'dark'] as const) {
+      const t = themeTokens(theme);
+      expect(contrast(t['--accent-strong']!, t['--accent-soft']!)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t['--muted']!, t['--surface']!)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it('shows keyboard focus on a segment', () => {
+    expect(css('.theme-option:focus-visible', 'outline')).toBe('2px solid var(--accent)');
+  });
+  it('lives in the Sidebar section', () => {
+    expect(section('Sidebar')).toMatch(/^\.theme-switch \{/m);
+    expect(offScale(decls(section('Sidebar')))).toEqual([]);
+  });
+});
+
 describe('touch targets', () => {
   const raw = readCss('styles.css');
   // The block's own closing brace is the first one at the start of a line.

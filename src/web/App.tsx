@@ -472,6 +472,8 @@ export function App() {
           selectedSession={selected}
           drawer={layout.compact}
           onHide={layout.hide}
+          theme={ui.settings.theme}
+          onThemeChange={(theme) => ui.change({ kind: 'theme', theme })}
           onSignOut={authMode?.mode === 'password' ? () => void signOut() : undefined}
           onOpenSettings={() => setSettingsOpen(true)}
           onSelect={(session) => {
