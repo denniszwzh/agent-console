@@ -3,6 +3,8 @@
 // Usage: node scripts/demo-panel.mjs [--home <dir>] [--port <n>]
 //   Defaults: home = <os.tmpdir()>/agent-console-demo, port = 4427.
 // Run "npm run build" first; the server is started from dist/.
+// Review-surface states seeded on purpose: an expired thread (unit-a1), a nested thread plus a plain-text file whose
+// change was only detected by mtime (unit-a3), and a conclusion-run error banner (unit-b1).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -92,11 +94,12 @@ const msg = (id, role, content, min) => ({
 let tn = 0;
 function thread(unit, source, blockIndex, status, messages, extra = {}) {
   const b = source.blocks[Math.min(blockIndex, source.blocks.length - 1)];
-  const id = `th-${++tn}`;
+  // An explicit id does not advance the counter, so the auto-numbered ids of the other threads stay put.
+  const id = extra.id ?? `th-${++tn}`;
   return {
     id,
     unitId: unit,
-    parentThreadId: null,
+    parentThreadId: extra.parentThreadId ?? null,
     anchor: { sourceId: source.id, blockId: b.id, quote: extra.quote ?? b.text, headingPath: b.headingPath, startLine: b.startLine, endLine: b.endLine },
     forkFromSessionId: 'fork-src',
     sessionId: `fork-${id}`,
@@ -192,7 +195,8 @@ const cwdA = repo;
 // Session A, turn 1: expired.
 {
   const r = reply('reply', `I looked at the three failing tests. All of them build a path with a hard-coded \`/\` separator, which is why they only fail on Windows.\n\nI have not changed anything yet. Should I switch them to \`path.join\`?`);
-  units.push({ id: 'unit-a1', agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(190), reply: r, files: [], threads: [], status: 'stale', delivered: false, warnings: [], prompts: [{ text: 'Why do the link-scope tests fail on Windows only?', at: ago(195) }] });
+  const expired = thread('unit-a1', r, 1, 'expired', [['user', 'Which of the three tests fails first?'], ['assistant', 'The one in `link-scope.test.ts`, line 12.']], { id: 'th-expired' });
+  units.push({ id: 'unit-a1', agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(190), reply: r, files: [], threads: [expired], status: 'stale', delivered: false, warnings: [], prompts: [{ text: 'Why do the link-scope tests fail on Windows only?', at: ago(195) }] });
 }
 // Session A, turn 2: submitted with conclusions.
 {
@@ -207,6 +211,8 @@ const cwdA = repo;
   const r = reply('reply', RICH);
   const f1 = file('f1', 'src/server/link-scope.ts', CODE, 'ts');
   const f2 = file('f2', 'docs/release-notes.md', NOTES, 'md', { detectedBy: 'git' });
+  const TODO = `\n\nShip the link-scope fix\nRedeploy on port 4317\n\nCheck macOS case-insensitive volumes\n\n\nAsk about the Windows UNC case\nWrite the release notes\n\n\n`;
+  const f3 = file('f3', 'notes/todo.txt', TODO, undefined, { detectedBy: 'mtime' });
   const u = 'unit-a3';
   const threads = [
     thread(u, r, 1, 'awaiting', [
@@ -220,7 +226,10 @@ const cwdA = repo;
     thread(u, r, 8, 'error', [['user', 'Is AppData blocked on macOS too?']], { error: 'the fork exited with code 1 (rate limited)' }),
     thread(u, r, 12, 'awaiting', [['user', 'Why not check macOS?'], ['assistant', 'No macOS machine was available in this session.']]),
   ];
-  units.push({ id: u, agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(12), reply: r, files: [f1, f2], threads, status: 'open', delivered: false, warnings: [{ at: ago(5), threadId: 'th-3', paths: ['src/server/link-scope.ts'] }], scanNotice: { omitted: 4, incomplete: false }, prompts: [{ text: 'The preview tab is empty when I click a file link from a worktree session. Find out why and fix it.\nKeep the sensitive file block.', at: ago(40) }, { text: 'Also tell me what you did not verify.', at: ago(38) }] });
+  // A thread on a block of the first thread's first answer; appended last so threads[1] keeps its place.
+  const answer = threads[0].messages[1];
+  threads.push(thread(u, { id: `msg:${answer.id}`, blocks: answer.blocks }, 1, 'awaiting', [['user', 'Which of the two steps should I fix first?'], ['assistant', 'The early return: it is the one that hides the file.']], { id: 'th-nested', parentThreadId: threads[0].id }));
+  units.push({ id: u, agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(12), reply: r, files: [f1, f2, f3], threads, status: 'open', delivered: false, warnings: [{ at: ago(5), threadId: 'th-3', paths: ['src/server/link-scope.ts'] }], scanNotice: { omitted: 4, incomplete: false }, prompts: [{ text: 'The preview tab is empty when I click a file link from a worktree session. Find out why and fix it.\nKeep the sensitive file block.', at: ago(40) }, { text: 'Also tell me what you did not verify.', at: ago(38) }] });
 }
 
 // Session B (codex), same project, main checkout.
@@ -230,7 +239,7 @@ const cwdA = repo;
   const r = reply('reply', `Added the sidebar toolbar with **Collapse all** and **Expand all**.\n\nThe buttons live in \`SidebarToolbar.tsx\`. State is saved to \`ui-settings.json\` so every tab stays in sync.\n\n- 362 web tests pass.\n- Light and dark themes checked.`);
   const u = 'unit-b1';
   const t = thread(u, r, 1, 'awaiting', [['user', 'Why server-side storage rather than localStorage?'], ['assistant', 'So the remote entry and the local entry show the same order.']]);
-  units.push({ id: u, agent: 'codex', sessionId: B, cwd: cwdB, createdAt: ago(55), reply: r, files: [], threads: [t], status: 'open', delivered: false, warnings: [], prompts: [{ text: 'Add collapse/expand all buttons to the sidebar.', at: ago(70) }] });
+  units.push({ id: u, agent: 'codex', sessionId: B, cwd: cwdB, createdAt: ago(55), reply: r, files: [], threads: [t], status: 'open', delivered: false, integrationError: 'the conclusion run for 1 thread timed out', warnings: [], prompts: [{ text: 'Add collapse/expand all buttons to the sidebar.', at: ago(70) }] });
 }
 
 // Other projects, to fill the sidebar.
