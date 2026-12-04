@@ -15,6 +15,7 @@
   "homepage": "https://github.com/denniszwzh/agent-console#readme",
   "files": [
     "dist",
+    "scripts/client",
     "README.md",
     "LICENSE"
   ],

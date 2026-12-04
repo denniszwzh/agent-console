@@ -117,6 +117,15 @@ describe('remote entry: route protection', () => {
     expect(leaks).toEqual([]);
   });
 
+  it('ui settings need a remote session', async () => {
+    const { app: a } = mk();
+    expect((await a.inject({ method: 'GET', url: '/api/ui-settings', headers: { host: HOST } })).statusCode).toBe(401);
+    const id = await signIn(a);
+    const res = await a.inject({ method: 'PUT', url: '/api/ui-settings', headers: withSession(id), payload: { revision: 0, recentDays: 7 } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ revision: 1, recentDays: 7 });
+  });
+
   it('hook routes and token sign-in are not served', async () => {
     const { app: a } = mk();
     const id = await signIn(a);

@@ -6,9 +6,14 @@ import type { Config } from '../shared/types.js';
 
 const DEFAULT_CONFIG: Config = { port: 4317, concurrency: 3, hardGate: false, runTimeoutMs: 600_000 };
 
-/** Data directory; AGENT_CONSOLE_HOME overrides the default ~/.agent-console. */
+/** Path of the data directory without creating it; AGENT_CONSOLE_HOME overrides the default ~/.agent-console. */
+export function dataDirPath(): string {
+  return process.env.AGENT_CONSOLE_HOME || path.join(os.homedir(), '.agent-console');
+}
+
+/** Data directory, created on demand. */
 export function dataDir(): string {
-  const dir = process.env.AGENT_CONSOLE_HOME || path.join(os.homedir(), '.agent-console');
+  const dir = dataDirPath();
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

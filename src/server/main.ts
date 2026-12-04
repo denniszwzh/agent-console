@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { createClaudeAdapter } from '../agents/claude.js';
 import { createCodexAdapter, createCodexQueueRunner } from '../agents/codex.js';
 import { ActivityTracker } from './activity.js';
+import { UiSettingsStore } from './ui-settings.js';
 import { recoverActivity } from './activity-recovery.js';
 import type { AgentKind } from '../shared/types.js';
 import { buildApp, type AppDeps } from './app.js';
@@ -94,7 +95,7 @@ export async function startRemote(
   }
 }
 
-export async function start(): Promise<void> {
+export async function start(opts: { showToken?: boolean } = {}): Promise<void> {
   const config = readConfig();
   const token = ensureToken();
   const store = new UnitStore();
@@ -104,8 +105,9 @@ export async function start(): Promise<void> {
   });
   const sessionMeta = new SessionMetaService(defaultSessionMetaOptions());
   const activity = new ActivityTracker(bus);
+  const uiSettings = new UiSettingsStore();
   // Both entries share every service; only the local one sets the engine's submitter and serves hooks.
-  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, codexQueue: createCodexQueueRunner() };
+  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings, codexQueue: createCodexQueueRunner() };
   const app = buildApp({ ...shared, token });
   await app.listen({ host: '127.0.0.1', port: config.port });
   writeServerInfo(config.port);
@@ -114,7 +116,11 @@ export async function start(): Promise<void> {
   recoverActivity(store, activity, locate).catch((e: unknown) => console.warn(`[activity] recovery failed: ${(e as Error).message}`));
   // Earlier replies get their prompts from the transcripts, in the background.
   new PromptBackfill(store, bus, locate).start();
-  console.log(`Agent Console running at http://127.0.0.1:${config.port}/auth?token=${token}`);
+  console.log(
+    opts.showToken === false
+      ? `Agent Console running at http://127.0.0.1:${config.port}/ (run agent-console to open it signed in)`
+      : `Agent Console running at http://127.0.0.1:${config.port}/auth?token=${token}`,
+  );
   await startRemote({ ...shared, rawConfig: config.remote });
 }
 
