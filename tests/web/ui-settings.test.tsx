@@ -5,7 +5,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { ApiError } from '../../src/web/api.js';
 import { applyMove } from '../../src/web/project-order.js';
 import { applyIntent, useUiSettings, type UiSettingsClient } from '../../src/web/ui-settings.js';
-import { DEFAULT_UI_SETTINGS, type UiSettings, type UiSettingsPatch } from '../../src/shared/ui-settings.js';
+import { DEFAULT_UI_SETTINGS, type Theme, type UiSettings, type UiSettingsPatch } from '../../src/shared/ui-settings.js';
 
 afterEach(() => {
   cleanup();
@@ -30,10 +30,10 @@ function fakeClient() {
 
 const wrapper = ({ children }: { children: ReactNode }) => <StrictMode>{children}</StrictMode>;
 
-function setup() {
+function setup(initialTheme?: Theme) {
   const fake = fakeClient();
   const onError = vi.fn();
-  const hook = renderHook(() => useUiSettings(fake.client, onError), { wrapper });
+  const hook = renderHook(() => useUiSettings(fake.client, onError, initialTheme), { wrapper });
   return { ...fake, onError, hook };
 }
 
@@ -358,5 +358,60 @@ describe('useUiSettings', () => {
     await act(async () => s.gets[s.gets.length - 1].reject(new Error('still down')));
     expect(s.onError).toHaveBeenCalledTimes(1);
     expect(s.hook.result.current.settings).toEqual(settings(3));
+  });
+});
+
+describe('theme', () => {
+  it('applyIntent sets the theme and keeps the rest', () => {
+    const base = settings(3, ['a'], 7);
+    expect(applyIntent(base, { kind: 'theme', theme: 'dark' })).toEqual({ ...base, theme: 'dark' });
+  });
+
+  it('shows the picked theme at once and saves only the theme', async () => {
+    const s = setup();
+    await seed(s, settings(3));
+    act(() => s.hook.result.current.change({ kind: 'theme', theme: 'dark' }));
+    expect(s.hook.result.current.settings.theme).toBe('dark');
+    expect(s.puts[0].patch).toEqual({ revision: 3, theme: 'dark' });
+    await act(async () => s.puts[0].resolve({ ...settings(4), theme: 'dark' }));
+    expect(s.hook.result.current.settings).toEqual({ ...settings(4), theme: 'dark' });
+  });
+
+  it('does not save the theme that is already set', async () => {
+    const s = setup();
+    await seed(s, settings(3));
+    act(() => s.hook.result.current.change({ kind: 'theme', theme: 'system' }));
+    expect(s.puts).toHaveLength(0);
+  });
+
+  it('starts from the theme the page was painted with, until the server answers', async () => {
+    const s = setup('dark');
+    expect(s.hook.result.current.settings.theme).toBe('dark');
+    expect(s.hook.result.current.settings.revision).toBe(0);
+    await act(async () => {
+      const done = s.hook.result.current.reload(true);
+      s.gets[s.gets.length - 1].resolve({ ...settings(0), theme: 'light' });
+      await done;
+    });
+    expect(s.hook.result.current.settings.theme).toBe('light');
+  });
+
+  it('replays a picked theme on top of settings another tab changed, without undoing them', async () => {
+    const s = setup();
+    await seed(s, settings(3));
+    act(() => s.hook.result.current.change({ kind: 'theme', theme: 'dark' }));
+    await act(async () => s.puts[0].reject(conflict(settings(9, ['x'], 7))));
+    expect(s.puts).toHaveLength(2);
+    expect(s.puts[1].patch).toEqual({ revision: 9, theme: 'dark' });
+    expect(s.hook.result.current.settings).toEqual({ ...settings(9, ['x'], 7), theme: 'dark' });
+  });
+
+  it('goes back to the saved theme and reports it when the save fails', async () => {
+    const s = setup();
+    await seed(s, settings(3));
+    act(() => s.hook.result.current.change({ kind: 'theme', theme: 'dark' }));
+    await act(async () => s.puts[0].reject(new Error('offline')));
+    expect(s.hook.result.current.settings.theme).toBe('system');
+    expect(s.onError).toHaveBeenCalledTimes(1);
   });
 });
