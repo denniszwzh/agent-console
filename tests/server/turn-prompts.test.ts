@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexInstruction } from '../../src/agents/codex.js';
 import { cleanPromptText, promptsInWindow, readUserPrompts } from '../../src/server/turn-prompts.js';
 import type { TurnPrompt } from '../../src/shared/types.js';
 
@@ -88,18 +87,20 @@ describe('readUserPrompts (Claude)', () => {
 });
 
 describe('readUserPrompts (Codex)', () => {
-  it('reads Codex prompts and marks the delivery instruction', async () => {
+  const HANDBACK = 'Read the review conclusions in C:\\a\\b.md and apply them.';
+
+  it('reads Codex prompts; an old conclusion hand-back is a plain prompt', async () => {
     const f = join(root, 'x.jsonl');
     writeFileSync(
       f,
       codexUser('<environment_context>\n  <cwd>C:\\x</cwd>') +
         codexUser('# AGENTS.md instructions for C:\\x\n\n<INSTRUCTIONS>\n</INSTRUCTIONS>') +
         codexUser('整理 README', '2026-11-16T01:00:00.000Z') +
-        codexUser(codexInstruction('C:\\a\\b.md'), '2026-11-16T02:00:00.000Z'),
+        codexUser(HANDBACK, '2026-11-16T02:00:00.000Z'),
     );
     expect(await readUserPrompts('codex', f)).toEqual([
       { text: '整理 README', at: '2026-11-16T01:00:00.000Z' },
-      { text: codexInstruction('C:\\a\\b.md'), at: '2026-11-16T02:00:00.000Z', delivery: true },
+      { text: HANDBACK, at: '2026-11-16T02:00:00.000Z' },
     ]);
   });
 });

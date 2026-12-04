@@ -197,7 +197,6 @@ describe('GET /api/sessions with transcript meta', () => {
     files: [],
     threads: [],
     status: 'open' as const,
-    delivered: false,
     warnings: [],
     ...(transcriptPath ? { transcriptPath } : {}),
   });

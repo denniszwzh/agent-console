@@ -30,17 +30,3 @@ export function questionPrompt(anchor: Anchor, sourceLabel: string, question: st
     'Answer in the same language the question above is written in.',
   ].join('\n');
 }
-
-/** Prompt that asks the thread's agent to distill the thread into a one-line conclusion. */
-export function conclusionPrompt(childConclusions: string[]): string {
-  const lines = [
-    'This read-only review thread is now being closed. Do NOT modify any files.',
-    'Write the conclusion of this thread as exactly ONE line, with no preamble, in the language the user used in this thread.',
-    'The line must state one of: a decision, a requested change, or "clarification only, no change needed".',
-  ];
-  if (childConclusions.length) {
-    lines.push('', 'Take the conclusions of the follow-up sub-threads into account:');
-    childConclusions.forEach((c, i) => lines.push(`${i + 1}. ${c}`));
-  }
-  return lines.join('\n');
-}

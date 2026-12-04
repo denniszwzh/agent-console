@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../../src/server/app.js';
@@ -248,12 +248,62 @@ describe('activity routes', () => {
         },
       ],
       status: 'open',
-      delivered: false,
       warnings: [],
     } as never);
     const res = await app.inject({ method: 'GET', url: `/api/hooks/claude/prompt?session=${SID}`, headers });
     expect(res.json()).toMatchObject({ action: 'block' });
     expect(await activity(app)).toEqual([]);
+    await app.close();
+  });
+
+  /** Writes a unit file as a version with "integrate conclusions" left it on disk. */
+  const writeOldUnit = (over: Record<string, unknown>, threads: Record<string, unknown>[] = []) => {
+    mkdirSync(join(home, 'units'), { recursive: true });
+    const unit = {
+      id: 'u-old',
+      agent: 'claude',
+      sessionId: SID,
+      cwd: work,
+      createdAt: '2026-11-16T09:00:00.000Z',
+      reply: { id: 'r', kind: 'reply', content: 'x', blocks: [] },
+      files: [],
+      threads,
+      warnings: [],
+      ...over,
+    };
+    writeFileSync(join(home, 'units', 'u-old.json'), JSON.stringify(unit));
+  };
+  const oldThread = (status: string) => ({
+    id: 't-old',
+    unitId: 'u-old',
+    parentThreadId: null,
+    anchor: { sourceId: 'r', blockId: 'b', quote: 'x', headingPath: [], startLine: 1, endLine: 1 },
+    forkFromSessionId: SID,
+    sessionId: 'fork',
+    status,
+    messages: [],
+    conclusion: null,
+    noConclusion: false,
+  });
+
+  it('answers none for an old submitted unit whose conclusions were never delivered, and starts the turn', async () => {
+    for (const hardGate of [false, true]) {
+      writeOldUnit({ status: 'submitted', delivered: false, conclusionsPath: join(home, 'conclusions', 'u-old.md') }, [oldThread('answering')]);
+      const { app, events } = setup(hardGate);
+      const res = await app.inject({ method: 'GET', url: `/api/hooks/claude/prompt?session=${SID}&cwd=${encodeURIComponent(work)}`, headers });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ action: 'none' });
+      expect(await activity(app)).toMatchObject([{ sessionId: SID }]);
+      expect(events).toEqual([{ type: 'activity.updated', sessionId: SID }]);
+      await app.close();
+    }
+  });
+
+  it('does not block on an old unit that was left integrating its conclusions', async () => {
+    writeOldUnit({ status: 'open', delivered: false, integrating: true }, [oldThread('answering')]);
+    const { app } = setup(true);
+    const res = await app.inject({ method: 'GET', url: `/api/hooks/claude/prompt?session=${SID}`, headers });
+    expect(res.json()).toEqual({ action: 'none' });
     await app.close();
   });
 

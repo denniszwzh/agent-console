@@ -52,6 +52,9 @@ const actionsFor = () => actions;
 const turn = (i: number, over: Partial<ReviewUnit> = {}) =>
   makeUnit({ id: `u${i}`, createdAt: new Date(Date.UTC(2026, 10, 16, 0, i)).toISOString(), status: 'stale', ...over });
 const turns = (n: number, latestOpen = true) => Array.from({ length: n }, (_, i) => turn(i, i === n - 1 && latestOpen ? { status: 'open' } : {}));
+/** The same units with one answered thread on the latest turn's reply. */
+const withThread = (units: ReviewUnit[]) =>
+  units.map((u, i) => (i === units.length - 1 ? { ...u, threads: [makeThread('t1', anchorOn(u), { unitId: u.id })] } : u));
 const session: SessionSummary = { sessionId: 'sess-1', agent: 'claude', cwd: 'C:/work', lastActivity: '', project: { key: 'c:/work', root: 'C:/work' } };
 
 function view(units: ReviewUnit[], over: Partial<Parameters<typeof ConversationView>[0]> = {}) {
@@ -89,37 +92,39 @@ describe('ConversationView', () => {
     const units = turns(2);
     view(units);
     expect(screen.getAllByRole('button', { name: 'Ask about this paragraph' })).toHaveLength(units[1].reply.blocks.length);
-    expect(screen.getAllByRole('button', { name: /Integrate conclusions/ })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Integrat/ })).toBeNull();
     expect(screen.getAllByRole('button', { name: /Add file/ })).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Add file' }).classList.contains('icon-btn')).toBe(true);
   });
 
-  it('does not carry the "pressed too early" reason into the next turn', () => {
-    const { rerender } = view(turns(1));
-    fireEvent.click(screen.getByRole('button', { name: /Integrate conclusions/ }));
-    expect(screen.getByRole('status').textContent).toMatch(/Ask at least one question/);
-    rerender(<ConversationView session={session} units={turns(2)} actionsFor={actionsFor} />);
-    expect(screen.getByRole('status').textContent).toBe('');
-    fireEvent.click(screen.getByRole('button', { name: /Integrate conclusions/ }));
-    expect(screen.getByRole('status').textContent).toMatch(/Ask at least one question/);
+  it('shows the thread bar for the latest open turn only while it has threads', () => {
+    view(turns(2));
+    expect(document.querySelector('.thread-bar')).toBeNull();
+    cleanup();
+    view(withThread(turns(2)));
+    expect(screen.getByRole('contentinfo', { name: 'Threads of this turn' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '1 answered' })).toBeTruthy();
   });
 
-  it('no conclusion bar when the latest turn is stale', () => {
-    view(turns(2, false));
-    expect(screen.queryByRole('button', { name: /Integrate conclusions/ })).toBeNull();
+  it('no thread bar when the latest turn is stale, even with threads', () => {
+    view(withThread(turns(2, false)));
+    expect(document.querySelector('.thread-bar')).toBeNull();
     expect(screen.queryByRole('button', { name: /Add file/ })).toBeNull();
   });
 
-  it('publishes the conclusion bar height only while there is a bar, also across a new turn', () => {
+  it('publishes the thread bar height only while there is a bar, also across a new turn', () => {
     const barH = () => document.documentElement.style.getPropertyValue('--bar-h');
-    const { rerender, unmount } = view(turns(1));
+    const { rerender, unmount } = view(withThread(turns(1)));
     expect(barH()).toBe('100px');
     // A new turn remounts the bar (it is keyed by the turn): the old bar's cleanup must not win over the new bar.
-    rerender(<ConversationView session={session} units={turns(2)} actionsFor={actionsFor} />);
+    rerender(<ConversationView session={session} units={withThread(turns(2))} actionsFor={actionsFor} />);
     expect(barH()).toBe('100px');
+    // The new turn has no thread yet: no bar, so no height.
+    rerender(<ConversationView session={session} units={turns(3)} actionsFor={actionsFor} />);
+    expect(barH()).toBe('');
     unmount();
     expect(barH()).toBe('');
-    view(turns(2, false));
+    view(withThread(turns(2, false)));
     expect(barH()).toBe('');
   });
 
@@ -128,7 +133,7 @@ describe('ConversationView', () => {
     unit.files = [{ id: 'f1', kind: 'file', path: 'src/x.ts', content: 'line one', blocks: [], language: 'ts' }];
     unit.threads = [
       makeThread('t1', anchorOn(unit), { status: 'answering' }),
-      makeThread('t2', anchorOn(unit), { status: 'resolved', conclusion: 'ok' }),
+      makeThread('t2', anchorOn(unit), { status: 'awaiting' }),
       makeThread('t3', { ...anchorOn(unit), sourceId: 'f1' }, { status: 'answering' }),
       makeThread('t4', { ...anchorOn(unit), sourceId: 'f1' }, { status: 'answering' }),
       makeThread('t5', { ...anchorOn(unit), sourceId: 'f1' }),
@@ -840,7 +845,7 @@ describe('ConversationView file previews', () => {
   });
 });
 
-describe('ConversationView conclusion-bar chips', () => {
+describe('ConversationView thread-bar chips', () => {
   const followedUp = [
     { id: 'q1', role: 'user' as const, content: 'First?', createdAt: '' },
     assistant('a1', 'First answer.'),

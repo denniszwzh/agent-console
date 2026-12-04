@@ -53,7 +53,7 @@ describe('stop hook ingestion', () => {
     expect(res.statusCode).toBe(200);
     const { unitId } = res.json();
     const unit = store.get(unitId)!;
-    expect(unit).toMatchObject({ agent: 'claude', sessionId: 'sess-1', cwd: work, status: 'open', delivered: false, threads: [], warnings: [] });
+    expect(unit).toMatchObject({ agent: 'claude', sessionId: 'sess-1', cwd: work, status: 'open', threads: [], warnings: [] });
     expect(unit.reply.kind).toBe('reply');
     expect(unit.reply.content).toBe('# Done\n\nAll good.');
     expect(unit.reply.blocks.length).toBeGreaterThan(0);
@@ -84,11 +84,9 @@ describe('stop hook ingestion', () => {
       sessionId: null,
       status,
       messages: [],
-      conclusion: null,
-      noConclusion: false,
       anchor: { sourceId: 's', blockId: 'b', quote: '', headingPath: [], startLine: 1, endLine: 1 },
     });
-    u.threads = [mkThread('t1', 'awaiting'), mkThread('t2', 'resolved'), mkThread('t3', 'draft'), mkThread('t4', 'answering')];
+    u.threads = [mkThread('t1', 'awaiting'), mkThread('t2', 'error'), mkThread('t3', 'draft'), mkThread('t4', 'answering')];
     store.save(u);
 
     const events: ServerEvent[] = [];
@@ -97,37 +95,10 @@ describe('stop hook ingestion', () => {
 
     const old = store.get(first)!;
     expect(old.status).toBe('stale');
-    expect(old.threads.map((t) => t.status)).toEqual(['awaiting', 'resolved', 'expired', 'expired']);
+    expect(old.threads.map((t) => t.status)).toEqual(['awaiting', 'error', 'expired', 'expired']);
     expect(store.get(second)!.status).toBe('open');
     expect(events).toContainEqual({ type: 'unit.updated', unitId: first, sessionId: 'sess-1' });
     expect(events).toContainEqual({ type: 'unit.created', unitId: second, sessionId: 'sess-1' });
-  });
-
-  it('a thread being concluded when the unit goes stale keeps its answer', async () => {
-    const store = new UnitStore();
-    const bus = new EventBus();
-    const app = buildApp({ store, token: TOKEN, port: PORT, bus });
-    const first = (await stop(app)).json().unitId as string;
-    const u = store.get(first)!;
-    u.threads = [
-      {
-        id: 't1',
-        unitId: first,
-        parentThreadId: null,
-        forkFromSessionId: 'sess-1',
-        sessionId: 'fork',
-        status: 'answering',
-        messages: [],
-        conclusion: null,
-        noConclusion: false,
-        anchor: { sourceId: 's', blockId: 'b', quote: '', headingPath: [], startLine: 1, endLine: 1 },
-      },
-    ];
-    u.integrating = true;
-    store.save(u);
-    await stop(app);
-    expect(store.get(first)!.threads[0].status).toBe('awaiting');
-    expect(store.get(first)!.integrating).toBeUndefined();
   });
 
   it('ignores fork sessions', async () => {

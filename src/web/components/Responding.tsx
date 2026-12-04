@@ -26,11 +26,9 @@ export function formatElapsed(fromIso: string, nowMs: number): string {
 
 interface Props {
   activity: SessionActivity;
-  /** The unit on screen is still open: its open threads expire when the new reply arrives. */
-  unitOpen?: boolean;
 }
 
-export function RespondingBanner({ activity, unitOpen }: Props) {
+export function RespondingBanner({ activity }: Props) {
   const now = useNow();
   const quietMs = now - Date.parse(activity.lastChange);
   return (
@@ -46,7 +44,6 @@ export function RespondingBanner({ activity, unitOpen }: Props) {
           {quietMs > QUIET_MS
             ? `No activity for ${Math.floor(quietMs / 60000)} min. It may be waiting for a permission prompt, or it was interrupted.`
             : 'The new reply will appear here when it is done.'}
-          {unitOpen && ' To pass what you found in this reply to the main session, press Integrate conclusions before the new reply arrives.'}
         </div>
       </div>
     </Callout>

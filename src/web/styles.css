@@ -1609,9 +1609,6 @@ body.sidebar-resizing {
   border-radius: var(--radius-lg);
   font-size: var(--fs-base);
 }
-.thread.status-resolved {
-  border-left-color: var(--ok);
-}
 .thread.status-error {
   border-left-color: var(--danger);
 }
@@ -1725,18 +1722,6 @@ body.sidebar-resizing {
   color: var(--danger);
   font-size: var(--fs-md);
 }
-.thread-conclusion {
-  padding: 0.4rem 0.75rem;
-  border-radius: var(--radius-md);
-  background: var(--ok-soft);
-  font-size: var(--fs-md);
-}
-.thread-conclusion .label,
-.conclusion-question .label {
-  margin-right: 0.5rem;
-  font-weight: 700;
-  color: var(--ok);
-}
 .thread-actions {
   display: flex;
   gap: 0.4rem;
@@ -1760,10 +1745,6 @@ body.sidebar-resizing {
 .status-pill.status-awaiting {
   background: var(--accent-soft);
   color: var(--accent-strong);
-}
-.status-pill.status-resolved {
-  background: var(--ok-soft);
-  color: var(--ok);
 }
 .status-pill.status-error {
   background: var(--danger-soft);
@@ -1822,12 +1803,10 @@ body.sidebar-resizing {
   color: var(--muted);
 }
 
-/* ---- Conclusion bar ----------------------------------------------------- */
+/* ---- Thread bar --------------------------------------------------------- */
 
-.conclusion-bar .callout {
-  margin: 0.4rem 0 0;
-}
-.conclusion-bar {
+/* The active turn's threads by state, pinned under the conversation. */
+.thread-bar {
   position: sticky;
   bottom: 0;
   z-index: var(--z-sticky);
@@ -1835,14 +1814,6 @@ body.sidebar-resizing {
   background: var(--surface);
   border-top: 1px solid var(--border);
   box-shadow: 0 -4px 16px rgb(0 0 0 / 0.05);
-}
-.bar-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.bar-row .spacer {
-  flex: 1;
 }
 .bar-chips {
   display: flex;
@@ -1876,63 +1847,6 @@ body.sidebar-resizing {
   background: var(--danger-soft);
   color: var(--danger);
 }
-.conclusion-list {
-  max-height: 40vh;
-  overflow-y: auto;
-  margin: 0 0 0.5rem;
-  padding: 0.25rem 0 0.25rem 1.5rem;
-  border-bottom: 1px solid var(--border);
-}
-.conclusion-item {
-  padding: 0.35rem 0;
-}
-.conclusion-question {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--text-soft);
-  font-size: var(--fs-md);
-}
-.conclusion-text {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  margin-top: 0.1rem;
-  font-weight: 500;
-}
-.conclusion-tools {
-  margin-left: auto;
-  display: inline-flex;
-  gap: 0.2rem;
-}
-.conclusion-edit {
-  display: flex;
-  gap: 0.4rem;
-  margin-top: 0.2rem;
-}
-.conclusion-edit input {
-  flex: 1;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-}
-.delivery {
-  margin-top: 0.45rem;
-  padding: 0.4rem 0.75rem;
-  border-radius: var(--radius-md);
-  background: var(--ok-soft);
-  color: var(--ok);
-  font-size: var(--fs-md);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-.delivery code {
-  overflow-wrap: anywhere;
-}
-
 /* Compact layout: trim every gutter so the content uses the full screen width. */
 .layout-compact .unit-head {
   padding: 0.5rem 0.75rem 0.25rem;
@@ -1958,15 +1872,8 @@ body.sidebar-resizing {
 .layout-compact .msg-assistant .ask-btn {
   right: 0;
 }
-.layout-compact .conclusion-bar {
+.layout-compact .thread-bar {
   padding: 0.5rem 0.75rem;
-}
-.layout-compact .bar-row {
-  flex-direction: column;
-  align-items: stretch;
-}
-.layout-compact .bar-row .btn {
-  justify-content: center;
 }
 
 /* Main session working on a turn (prompt hook → Stop hook). */
@@ -2103,8 +2010,7 @@ body.sidebar-resizing {
   align-items: center;
   gap: 0.35rem;
 }
-.switcher-answering,
-.switcher-status {
+.switcher-answering {
   padding: 0 0.45rem;
   border-radius: var(--radius-pill);
   font-size: var(--fs-xs);
@@ -2113,14 +2019,6 @@ body.sidebar-resizing {
 .switcher-answering {
   background: var(--accent-faint);
   color: var(--accent);
-}
-.switcher-status {
-  background: var(--panel);
-  color: var(--muted);
-}
-.switcher-status.status-open {
-  background: var(--ok-soft);
-  color: var(--ok);
 }
 .switcher-path,
 .switcher-times {
@@ -2174,13 +2072,20 @@ body.sidebar-resizing {
 .turn-status {
   margin-left: auto;
 }
+/* Active: the turn the main session can still act on; the dot marks it as live. */
 .turn-status-open {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-.turn-status-submitted {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   background: var(--ok-soft);
   color: var(--ok);
+}
+.turn-status-open::before {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: currentColor;
 }
 .turn-status-stale {
   background: var(--warn-soft);
@@ -2215,14 +2120,6 @@ body.sidebar-resizing {
 .turn-prompt-more {
   display: block;
   margin-top: 0.25rem;
-}
-.turn-prompt-delivery {
-  background: transparent;
-  border: 1px dashed var(--border-strong);
-  flex-direction: column;
-}
-.turn-prompt-delivery .turn-prompt-text {
-  font-weight: 400;
 }
 .turn-files {
   display: flex;
@@ -2414,29 +2311,13 @@ body.reading-resizing {
   }
 }
 
-/* Conclusion bar: integration status, why it cannot start, and why the last one stopped. */
-.bar-status {
-  font-size: var(--fs-sm);
-}
-.bar-reason {
-  font-size: var(--fs-sm);
-  color: var(--text-soft);
-}
-/* Empty until the button is pressed too early: out of the layout (no gap) but still a live region for screen readers. */
-.bar-reason:empty {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
-
 /* ---- Notifications ------------------------------------------------------ */
 
 /* Finished replies and thread answers, stacked in the corner until clicked or dismissed. */
 .notifications {
   position: fixed;
   right: 1rem;
-  /* --bar-h: the conclusion bar's height (ConclusionBar.tsx). --stack-lift: room for the New reply button (ConversationView.tsx). */
+  /* --bar-h: the thread bar's height (ThreadBar.tsx). --stack-lift: room for the New reply button (ConversationView.tsx). */
   bottom: calc(var(--bar-h, 0px) + var(--stack-lift, 0px) + 1rem);
   /* Below the sidebar drawer, its backdrop and dialogs. */
   z-index: var(--z-toast);

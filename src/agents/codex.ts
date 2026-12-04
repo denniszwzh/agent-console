@@ -5,7 +5,6 @@ import type { AgentAdapter, AgentEvent, RunRequest } from './adapter.js';
 import { killTree } from './kill.js';
 
 const STDERR_TAIL_CHARS = 2000;
-const QUEUE_TIMEOUT_MS = 10_000;
 
 /**
  * Flags that keep the user's own extensions out of a read-only fork (verified against codex-cli 0.167.0,
@@ -215,62 +214,4 @@ export function createCodexAdapter(opts: CodexAdapterOptions = {}): AgentAdapter
       }
     },
   };
-}
-
-/** Text handed to the main Codex session (copy button and queue). */
-export function codexInstruction(conclusionsPath: string): string {
-  return `Read the review conclusions in ${conclusionsPath} and apply them.`;
-}
-
-const INSTRUCTION = /^Read the review conclusions in .+ and apply them\.$/s;
-
-/** True for the message codexInstruction() produces (Agent Console handing conclusions back). */
-export function isCodexInstruction(text: string): boolean {
-  return INSTRUCTION.test(text.trim());
-}
-
-/** Sends one message to a Codex thread's queue. Resolves true on success; never rejects. */
-export type CodexQueueRunner = (threadId: string, message: string) => Promise<boolean>;
-
-export function createCodexQueueRunner(opts: { bin?: string; binArgs?: string[]; timeoutMs?: number } = {}): CodexQueueRunner {
-  const bin = opts.bin ?? 'codex';
-  return (threadId, message) =>
-    new Promise<boolean>((resolve) => {
-      if (!isSafeId(threadId)) {
-        console.error('codex queue failed: invalid thread id');
-        resolve(false);
-        return;
-      }
-      let settled = false;
-      let timer: NodeJS.Timeout | undefined;
-      const finish = (ok: boolean, why?: string) => {
-        if (settled) return;
-        settled = true;
-        if (timer) clearTimeout(timer);
-        if (!ok) console.error(`codex queue failed: ${why ?? 'unknown'}`);
-        resolve(ok);
-      };
-      let child: ReturnType<typeof spawn>;
-      try {
-        child = spawn(bin, [...(opts.binArgs ?? []), 'queue', '--thread', threadId, '--message', message], {
-          stdio: ['ignore', 'ignore', 'pipe'],
-          env: { ...process.env, AGENT_CONSOLE_FORK: '1' },
-          windowsHide: true,
-        });
-      } catch (e) {
-        finish(false, (e as Error).message);
-        return;
-      }
-      timer = setTimeout(() => {
-        killTree(child);
-        finish(false, 'timed out');
-      }, opts.timeoutMs ?? QUEUE_TIMEOUT_MS);
-      let stderr = '';
-      child.stderr?.setEncoding('utf8');
-      child.stderr?.on('data', (d: string) => {
-        stderr = (stderr + d).slice(-STDERR_TAIL_CHARS);
-      });
-      child.on('error', (e) => finish(false, e.message));
-      child.on('close', (code) => finish(code === 0, `exit code ${code}. ${stderr.trim()}`));
-    });
 }

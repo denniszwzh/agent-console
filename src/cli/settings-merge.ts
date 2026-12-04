@@ -10,7 +10,7 @@ export interface HookCmds {
 
 /**
  * Codex (~/.codex/hooks.json): Stop ingests the reply; UserPromptSubmit and Interrupt only drive the
- * panel's "responding" status (conclusions go back through the copy button / queue, not a prompt hook).
+ * panel's "responding" status.
  */
 export interface CodexHookCmds {
   Stop: string;

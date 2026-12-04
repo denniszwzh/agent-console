@@ -46,7 +46,7 @@ function latestAnswerId(thread: Thread): string | undefined {
 }
 
 function replyText(unit: ReviewUnit): string {
-  const prompts = unit.prompts?.filter((p) => !p.delivery) ?? [];
+  const prompts = unit.prompts ?? [];
   const last = prompts[prompts.length - 1];
   if (last) return firstLine(last.text, 80);
   return firstLine(unit.reply.content, 80);
@@ -54,7 +54,7 @@ function replyText(unit: ReviewUnit): string {
 
 /**
  * What finished between two loads of one session's units. Nothing is reported for the first load
- * (`prev` undefined), nor for thread runs that are part of integrating conclusions.
+ * (`prev` undefined).
  */
 export function detectCompletions(prev: ReviewUnit[] | undefined, next: ReviewUnit[], now = Date.now()): Completion[] {
   if (!prev) return [];
@@ -66,8 +66,6 @@ export function detectCompletions(prev: ReviewUnit[] | undefined, next: ReviewUn
       out.push({ key: `reply:${unit.id}`, kind: 'reply', sessionId: unit.sessionId, unitId: unit.id, text: replyText(unit), at: now, once: `reply:${unit.id}` });
       continue;
     }
-    // Conclusion runs reuse the 'answering' status; their results are not answers to read.
-    if (old.integrating || unit.integrating) continue;
     const oldThreads = new Map(old.threads.map((t) => [t.id, t]));
     for (const t of unit.threads) {
       // Usually seen while answering; a run that ended within one refresh may have been seen only as a draft or not at all.

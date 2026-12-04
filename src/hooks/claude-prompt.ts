@@ -3,8 +3,7 @@ import { callServer, readStdin } from './client.js';
 
 /** Maps the prompt endpoint's answer to the hook's stdout text ('' means no output). */
 export function promptOutput(res: unknown): string {
-  const r = res as { action?: unknown; text?: unknown; reason?: unknown } | null;
-  if (r?.action === 'inject' && typeof r.text === 'string') return r.text;
+  const r = res as { action?: unknown; reason?: unknown } | null;
   if (r?.action === 'block' && typeof r.reason === 'string') {
     return JSON.stringify({ decision: 'block', reason: r.reason });
   }
@@ -33,21 +32,13 @@ function writeStdout(s: string): Promise<void> {
   return new Promise((resolve, reject) => process.stdout.write(s, (e) => (e ? reject(e) : resolve())));
 }
 
-/**
- * Two-phase delivery: fetch, write to stdout, and only then ack the unit so the server marks it
- * delivered. If we die before the ack, the next prompt injects the same conclusions again.
- */
+/** Reports the prompt to the server (for "responding"), and blocks it when the server says so. */
 export async function runPromptHook(stdin: string, call: Call = callServer, write = writeStdout): Promise<void> {
   const input = JSON.parse(stdin) as { session_id?: unknown; cwd?: unknown; transcript_path?: unknown; prompt?: unknown };
   if (typeof input?.session_id !== 'string' || !input.session_id) return;
   const res = await call('GET', `/api/hooks/claude/prompt?${promptQuery(input.session_id, input)}`);
   const out = promptOutput(res);
-  if (!out) return;
-  await write(out);
-  const unitId = (res as { action?: unknown; unitId?: unknown }).unitId;
-  if ((res as { action?: unknown }).action === 'inject' && typeof unitId === 'string') {
-    await call('POST', '/api/hooks/claude/prompt/ack', { unitId });
-  }
+  if (out) await write(out);
 }
 
 async function main(): Promise<void> {

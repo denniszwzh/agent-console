@@ -77,45 +77,42 @@ describe('hook scripts', () => {
   }
 
   it('promptOutput maps actions', () => {
-    expect(promptOutput({ action: 'inject', text: 'hi' })).toBe('hi');
     expect(JSON.parse(promptOutput({ action: 'block', reason: 'r' }))).toEqual({ decision: 'block', reason: 'r' });
     expect(promptOutput({ action: 'none' })).toBe('');
     expect(promptOutput(null)).toBe('');
+    // The server no longer injects anything; an old answer of that shape prints nothing.
+    expect(promptOutput({ action: 'inject', text: 'hi' })).toBe('');
   });
 });
 
-describe('runPromptHook two-phase delivery (R-F1)', () => {
-  it('writes the injected text first, then acks the unit', async () => {
-    const order: string[] = [];
+describe('runPromptHook', () => {
+  it('asks the prompt endpoint for the session and writes a block answer', async () => {
     const calls: [string, string, unknown][] = [];
+    const written: string[] = [];
     const call = async (method: 'GET' | 'POST', url: string, body?: unknown) => {
       calls.push([method, url, body]);
-      order.push(`${method} ${url.split('?')[0]}`);
-      return method === 'GET' ? { action: 'inject', text: 'BUNDLE', unitId: 'u1' } : { ok: true };
+      return { action: 'block', reason: 'wait' };
     };
-    const write = async (s: string) => {
-      order.push(`write ${s}`);
-    };
-    await runPromptHook('{"session_id":"sess 1"}', call, write);
-    expect(order).toEqual(['GET /api/hooks/claude/prompt', 'write BUNDLE', 'POST /api/hooks/claude/prompt/ack']);
-    expect(calls[0][1]).toBe('/api/hooks/claude/prompt?session=sess+1');
-    expect(calls[1][2]).toEqual({ unitId: 'u1' });
+    await runPromptHook('{"session_id":"sess 1"}', call, async (s) => {
+      written.push(s);
+    });
+    expect(calls).toEqual([['GET', '/api/hooks/claude/prompt?session=sess+1', undefined]]);
+    expect(written.map((s) => JSON.parse(s))).toEqual([{ decision: 'block', reason: 'wait' }]);
   });
 
-  it('does not ack a block or none answer, nor when the write fails', async () => {
-    for (const res of [{ action: 'block', reason: 'r' }, { action: 'none' }]) {
+  it('writes nothing and posts nothing for a none answer or an old inject answer', async () => {
+    for (const res of [{ action: 'none' }, { action: 'inject', text: 'x', unitId: 'u1' }]) {
       const posts: string[] = [];
-      await runPromptHook('{"session_id":"s"}', async (m, u) => (m === 'POST' ? (posts.push(u), {}) : res), async () => {});
+      const written: string[] = [];
+      await runPromptHook(
+        '{"session_id":"s"}',
+        async (m, u) => (m === 'POST' ? (posts.push(u), {}) : res),
+        async (s) => {
+          written.push(s);
+        },
+      );
       expect(posts).toEqual([]);
+      expect(written).toEqual([]);
     }
-    const posts: string[] = [];
-    await runPromptHook(
-      '{"session_id":"s"}',
-      async (m, u) => (m === 'POST' ? (posts.push(u), {}) : { action: 'inject', text: 'x', unitId: 'u1' }),
-      async () => {
-        throw new Error('EPIPE');
-      },
-    ).catch(() => {});
-    expect(posts).toEqual([]);
   });
 });

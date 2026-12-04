@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReviewUnit, SessionActivity, SessionSummary } from '../../shared/types.js';
-import { UNIT_STATUS_LABELS, formatRelative, formatTime, lastChanged, sessionTitle } from '../labels.js';
+import { formatRelative, formatTime, lastChanged, sessionTitle } from '../labels.js';
 import { answeringThreadCount } from '../unit-context.js';
 import { formatElapsed, useNow } from './Responding.js';
 
@@ -93,7 +93,6 @@ export function SessionSwitcher({ sessions, unitsBySession, activity, selectedSe
         <ul className="switcher-list">
           {sorted.map((s) => {
             const units = unitsBySession[s.sessionId];
-            const latest = units?.[units.length - 1];
             const created = s.createdAt ?? units?.[0]?.createdAt;
             const act = responding.get(s.sessionId);
             const answering = answeringThreadCount(units);
@@ -117,7 +116,6 @@ export function SessionSwitcher({ sessions, unitsBySession, activity, selectedSe
                         </span>
                       )}
                       {answering > 0 && <span className="switcher-answering">{answering} {answering === 1 ? 'thread' : 'threads'} answering</span>}
-                      {latest && <span className={`switcher-status status-${latest.status}`}>{UNIT_STATUS_LABELS[latest.status]}</span>}
                     </span>
                   </span>
                   <span className="switcher-path">

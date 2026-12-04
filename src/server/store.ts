@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isSafeId } from '../shared/ids.js';
 import type { AgentKind, ReviewUnit, SessionSummary } from '../shared/types.js';
+import { normalizeLegacyUnit } from './legacy.js';
 import { dataDir } from './paths.js';
 
 /** What the index keeps per unit: enough to list and order without reading the file. */
@@ -96,7 +97,7 @@ export class UnitStore {
       }
     }
     // Corrupt JSON is surfaced to the caller rather than hidden as "not found".
-    return JSON.parse(raw) as ReviewUnit;
+    return normalizeLegacyUnit(JSON.parse(raw) as ReviewUnit);
   }
 
   /** Reads one indexed unit for a list; an unreadable file is skipped with a warning. */

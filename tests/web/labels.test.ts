@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRelative, formatTime, sessionTitle } from '../../src/web/labels.js';
+import { THREAD_STATUS_LABELS, UNIT_STATUS_LABELS, formatRelative, formatTime, sessionTitle } from '../../src/web/labels.js';
 import type { SessionSummary } from '../../src/shared/types.js';
 
 const T0 = Date.parse('2026-11-16T10:00:00.000Z');
@@ -28,5 +28,15 @@ describe('sessionTitle', () => {
   it('uses the title, else the folder name', () => {
     expect(sessionTitle({ ...s, title: 'K棒反向交易功能' })).toBe('K棒反向交易功能');
     expect(sessionTitle(s)).toBe('stock');
+  });
+});
+
+describe('status labels', () => {
+  it('names a turn Active or Expired', () => {
+    expect(UNIT_STATUS_LABELS).toEqual({ open: 'Active', stale: 'Expired' });
+  });
+
+  it('has no concluded thread state', () => {
+    expect(THREAD_STATUS_LABELS).toEqual({ draft: 'Draft', answering: 'Answering', awaiting: 'Answered', error: 'Error', expired: 'Expired' });
   });
 });

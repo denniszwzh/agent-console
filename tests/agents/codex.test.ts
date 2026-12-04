@@ -5,9 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentEvent, RunRequest } from '../../src/agents/adapter.js';
 import {
   buildCodexArgs,
-  codexInstruction,
   createCodexAdapter,
-  createCodexQueueRunner,
   listCodexMcpServers,
   parseCodexStream,
 } from '../../src/agents/codex.js';
@@ -280,51 +278,5 @@ describe('listCodexMcpServers', () => {
     await expect(listCodexMcpServers(fakeBin('process.exit(2);'))).rejects.toThrow(/code 2/);
     await expect(listCodexMcpServers(fakeBin('console.log("Error: failed");'))).rejects.toThrow();
     await expect(listCodexMcpServers(fakeBin('console.log("{}");'))).rejects.toThrow();
-  });
-});
-
-describe('codexInstruction', () => {
-  it('has the documented English wording', () => {
-    expect(codexInstruction('C:/h/conclusions/u1.md')).toBe('Read the review conclusions in C:/h/conclusions/u1.md and apply them.');
-  });
-});
-
-describe('createCodexQueueRunner', () => {
-  let home: string;
-  beforeEach(() => {
-    home = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cq-'));
-  });
-  afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
-  const fake = (body: string, timeoutMs?: number) => {
-    const file = path.join(home, 'fake-codex.mjs');
-    fs.writeFileSync(file, body);
-    return createCodexQueueRunner({ bin: process.execPath, binArgs: [file], timeoutMs });
-  };
-
-  it('passes thread and message as arguments and resolves true on exit 0', async () => {
-    const out = path.join(home, 'argv.json');
-    const run = fake(`import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify(process.argv.slice(2)));`);
-    expect(await run('thr-1', 'hello "x"')).toBe(true);
-    expect(JSON.parse(fs.readFileSync(out, 'utf8'))).toEqual(['queue', '--thread', 'thr-1', '--message', 'hello "x"']);
-  });
-
-  it('sets AGENT_CONSOLE_FORK=1 for the queue child', async () => {
-    const out = path.join(home, 'env.txt');
-    const run = fake(`import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(out)}, String(process.env.AGENT_CONSOLE_FORK));`);
-    expect(await run('t', 'm')).toBe(true);
-    expect(fs.readFileSync(out, 'utf8')).toBe('1');
-  });
-
-  it('resolves false without spawning for a flag-like thread id', async () => {
-    const out = path.join(home, 'ran.txt');
-    const run = fake(`import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(out)}, 'x');`);
-    expect(await run('--resume', 'm')).toBe(false);
-    expect(fs.existsSync(out)).toBe(false);
-  });
-
-  it('resolves false (never rejects) on non-zero exit, spawn failure and timeout', async () => {
-    expect(await fake('process.exit(2);')('t', 'm')).toBe(false);
-    expect(await createCodexQueueRunner({ bin: path.join(home, 'nope') })('t', 'm')).toBe(false);
-    expect(await fake('setInterval(() => {}, 1000);', 300)('t', 'm')).toBe(false);
   });
 });

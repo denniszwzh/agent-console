@@ -5,8 +5,7 @@ A local review panel that sits next to the Claude Code / Codex CLI terminal.
 Every time the agent finishes a turn, a hook sends the reply (and the files it wrote that turn) to a small
 server on `127.0.0.1`. The browser panel renders it properly (Markdown, Mermaid, code highlighting, local
 images) and lets you anchor questions on any paragraph. Each question runs in its own read-only fork of the
-session, so the main conversation is never touched. When you want the main session to know what came out of them,
-one click integrates a one-line conclusion per thread and sends them back as a single bundle.
+session, so the main conversation is never touched: nothing from a thread is sent back to it.
 
 Everything runs locally: the server listens on `127.0.0.1` only, the UI is bundled (no CDN), and every
 `/api` call needs a token. An optional password-protected HTTPS entry for other computers is off by default (see
@@ -136,9 +135,8 @@ Other commands:
 
 Work in the terminal as usual (`claude` or `codex`, in any project folder). Each time the agent finishes a turn, the
 reply appears in the panel under its project, with the files it changed as tabs. Select text in the reply or a file,
-ask, and press **Send**; the answer comes from a read-only fork of that session. When you want the main session to
-act on what you found, press **Integrate conclusions** and then send your next message in the terminal (see "Asking and
-integrating conclusions" and "How the conclusions get back").
+ask, and press **Send**; the answer comes from a read-only fork of that session (see "Asking questions"). The main
+session does not see the threads; tell it in the terminal what you want it to act on.
 
 ### Update
 
@@ -177,8 +175,8 @@ from its kit folder; see [docs/install.md](docs/install.md).
 | --- | --- | --- |
 | `port` | `4317` | Port on `127.0.0.1`. |
 | `concurrency` | `3` | Maximum number of fork runs at the same time. |
-| `hardGate` | `false` | Claude only: block your next prompt while a review thread of the latest reply is still being answered, or its conclusions are being integrated. |
-| `runTimeoutMs` | `600000` | Upper bound for one fork run (answer or conclusion). On timeout the thread shows `Timed out after N min` and can be retried. |
+| `hardGate` | `false` | Claude only: block your next prompt while a review thread of the latest reply is still being answered. |
+| `runTimeoutMs` | `600000` | Upper bound for one fork run. On timeout the thread shows `Timed out after N min` and can be retried. |
 | `remote` | not set | Optional object that turns on the external (HTTPS) entry; see "Remote access". |
 | `remote.enabled` | `false` | The external entry starts only when this is exactly `true`. |
 | `remote.hostnames` | none (required) | Non-empty list of the host names or IP addresses clients use to reach this computer. Bare names only: no scheme, port, path or `%zone`. They go into the self-signed certificate and are the only `Host` values the external entry accepts. |
@@ -296,7 +294,7 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
 ### Security notes
 
 - Signing in remotely gives the same powers as the local panel: asking threads (read-only forks that run under your
-  account), sending, and integrating conclusions. Treat the password like a key to this computer's sessions and use a
+  account) and sending them. Treat the password like a key to this computer's sessions and use a
   unique one.
 - A remote sign-in can also change the sidebar settings (project order and the recent-days filter) stored in
   `ui-settings.json`.
@@ -371,7 +369,7 @@ the path the hooks report, else by searching `~/.claude/projects` (or `CLAUDE_CO
 
 Hold **Alt** and press **S** to open the quick switcher. It lists the sessions the sidebar's day filter shows, the most
 recently changed first, with its name, folder, start time, last change (e.g. "3 min ago"), and live status: Responding
-(with elapsed time), review threads being answered, and the state of the latest reply. While still holding Alt, click a session to
+(with elapsed time) while the main session works on a turn, and the number of review threads being answered. While still holding Alt, click a session to
 open it. Releasing Alt, pressing Esc, or switching away from the window closes the switcher. The shortcut
 works only while the panel's browser tab has focus.
 
@@ -400,12 +398,14 @@ not flash in the other theme.
 
 Selecting a session shows the whole session as one conversation, like the terminal: each turn's prompts, then the
 agent's reply, oldest first, opened at the bottom. Scrolling up loads earlier turns. A new reply is followed when the
-view is at the bottom; otherwise a **New reply** button appears. Only the newest turn can be reviewed while it is open:
-its changed files are tabs above the conversation, and **Integrate conclusions** and **Add file** (the + button at
-the right end of the tab strip) belong to it. Earlier turns are read-only; their changed files open as temporary tabs.
+view is at the bottom; otherwise a **New reply** button appears. Each turn's head shows its state at the right:
+**Active** for the newest turn, which is still open for questions, and **Expired** for a turn a newer reply has
+superseded. Only the active turn can be reviewed: its changed files are tabs above the conversation, and **Add file**
+(the + button at the right end of the tab strip) belongs to it. Earlier turns are read-only; their changed files open
+as temporary tabs.
 
 When a reply or a thread's answer finishes while the panel is open, a card appears at the bottom right, just above
-the conclusion bar: click it to go there, or dismiss it. An action that fails (a file that cannot be added, a
+the thread bar: click it to go there, or dismiss it. An action that fails (a file that cannot be added, a
 question the server refuses) shows a card with a red edge on top of the same stack. It stays until you dismiss it,
 and the same failure happening again is counted on its card instead of being shown twice.
 While a dialog is open (the settings, the shortcut list, a full-screen diagram), a failure is shown inside that
@@ -426,7 +426,7 @@ right to make room for it. The Alt+S switcher is not enlarged: it opens only whi
 
 The prompts come from the agent's transcript. The server reads them when a reply arrives, and fills in earlier
 replies in the background after it starts. It skips text the agents inject (system reminders, environment context,
-AGENTS.md, interrupt markers) and shows Agent Console's own "apply the review conclusions" message as a marker. The
+AGENTS.md, interrupt markers). The
 first reply of a session shows only the prompt just before it; a turn keeps at most its five newest prompts.
 
 The panel remembers the selected session and the reading position for each browser tab, so reloading a tab (F5)
@@ -521,38 +521,18 @@ folder included). Symlinks are not followed, secret-looking names (`.env*`, `*.p
 Console data folder is scanned. At most 30 files are added per turn, newest first; the panel says how many were left
 out and whether the walk ran out of budget. Deleted files are not listed.
 
-## Asking and integrating conclusions
+## Asking questions
 
 Select text in a reply, a changed file or an answer (or use the Ask button beside a paragraph; once a paragraph has threads, the button shows how many), type the question and press
 **Send**: the thread is created and its fork starts answering at once. A question on an answer opens a nested thread,
 forked from that answer's session. In an answered thread, **Follow up** continues in the same fork. Each thread is sent on
 its own, whenever you like; there are no drafts to collect first.
 
-Nothing goes back to the main session until you press **Integrate conclusions** at the bottom right of the conversation. The
-bar lists the latest reply's threads by state (answered, answering, draft, error); click one to go to the first thread in
-that state. Integrating needs at least one answered thread and no thread still being answered: if you press the button
-before that, nothing is sent and the bar says what to wait for. Agent Console then writes a one-line conclusion for every answered thread,
-reusing each thread's fork (children first, so a parent's conclusion includes its children's), and submits them
-together. Threads whose answer failed, and unsent drafts left from older versions, are left out and do not block it.
-While it runs, the bar shows the progress and the threads cannot be changed. If a conclusion fails, the integration
-stops, the thread stays answered and the bar says why; pressing it again only redoes the threads without a conclusion.
-A restart during an integration counts as such a failure.
+While the active turn has threads, the bar at the bottom of the conversation lists them by state (answered, answering,
+draft, error); click one to go to the first thread in that state.
 
-If you do not integrate and the main session moves on, the earlier reply becomes read-only history: its questions
-and answers stay readable, and nothing from them reaches the main session.
-
-## How the conclusions get back
-
-**Claude.** After the conclusions are integrated, send any next message in the terminal (for example "apply the review
-conclusions"). The `UserPromptSubmit` hook injects the bundle into that turn. Delivery is two-phase: the hook writes
-the bundle and then acknowledges it, and only the acknowledgement marks the unit as delivered, so a hook that is
-killed half-way injects the same bundle again next time rather than losing it. The bundle starts with the absolute
-path of the bundle file (`~/.agent-console/conclusions/<unit>.md`). If the session was `/clear`ed or closed, the panel
-shows that path with a copy button so you can ask Claude to read it.
-
-**Codex.** Codex has no prompt-injection hook. Once the conclusions are integrated the server tries `codex queue` once (10 s, best effort) with
-an English instruction ("Read the review conclusions in <path> and apply them."). The panel always shows the same
-instruction with a copy button; paste it into Codex if the next turn did not pick it up.
+Threads stay in the panel: nothing from them reaches the main session. When the main session moves on, the earlier
+reply becomes read-only history, and its questions and answers stay readable.
 
 ## Read-only forks
 
@@ -579,7 +559,7 @@ instruction with a copy button; paste it into Codex if the next turn did not pic
   still unsent or being answered at that point are marked expired).
 - Codex: only `apply_patch` edits are detected as changed files, also when Codex applies the patch from code mode
   (read from the rollout's `FileChange` items). Files written by shell commands are found only by the end-of-turn
-  scan (see above); add others with **Add file**. A Codex turn without a rollout path yields no files; deletions (and, in older rollouts without `FileChange` items, the source of a move) are shown as errors. `codex queue` into a running TUI is best effort.
+  scan (see above); add others with **Add file**. A Codex turn without a rollout path yields no files; deletions (and, in older rollouts without `FileChange` items, the source of a move) are shown as errors.
 - Codex forks fail with a clear error if `codex mcp list` cannot be read or an MCP server name is not a plain
   `[A-Za-z0-9_-]` key (it could not be disabled).
 - Managed (policy) Claude settings outrank the fork's own settings; a managed `disableAllHooks` would turn the guard off.

@@ -57,8 +57,6 @@ export function optimisticThread(unit: ReviewUnit, anchor: Anchor, question: str
     sessionId: null,
     status: 'answering',
     messages: [userMessage(question)],
-    conclusion: null,
-    noConclusion: false,
   };
 }
 
@@ -89,31 +87,12 @@ function applyToThread(t: Thread, ops: PendingOp[]): Thread {
   for (const op of ops) {
     if (op.kind === 'ask' || op.threadId !== t.id) continue;
     if (op.kind === 'followUp' && out.messages.length <= op.baseCount) {
-      out = { ...answering(out), messages: [...out.messages, op.message], conclusion: null, noConclusion: false };
+      out = { ...answering(out), messages: [...out.messages, op.message] };
     } else if (op.kind === 'answering' && out.status !== 'answering') {
       out = answering(out);
     }
   }
   return out;
-}
-
-/**
- * Threads that are concluded go back to awaiting from `threadId` up through its ancestors, as the server
- * does when a thread under them starts answering (its conclusion has to be written again).
- */
-function reopenChain(threads: Thread[], threadId: string | null): Thread[] {
-  const byId = new Map(threads.map((t) => [t.id, t]));
-  const visited = new Set<string>();
-  const reopen = new Set<string>();
-  for (let id = threadId; id && !visited.has(id); ) {
-    visited.add(id);
-    const t = byId.get(id);
-    if (!t) break;
-    if (t.status === 'resolved') reopen.add(id);
-    id = t.parentThreadId;
-  }
-  if (reopen.size === 0) return threads;
-  return threads.map((t) => (reopen.has(t.id) ? { ...t, status: 'awaiting', conclusion: null, noConclusion: false } : t));
 }
 
 /**
@@ -138,20 +117,6 @@ export function applyPending(units: ReviewUnit[], ops: PendingOp[]): ReviewUnit[
       threads = [...threads, op.thread];
       touched = true;
     }
-    // Whatever starts answering here reopens the concluded threads above it.
-    for (const op of ops) {
-      const start =
-        op.kind === 'ask'
-          ? op.unitId === unit.id
-            ? op.thread.parentThreadId
-            : null
-          : (threads.find((t) => t.id === op.threadId)?.parentThreadId ?? null);
-      const reopened = reopenChain(threads, start);
-      if (reopened !== threads) {
-        threads = reopened;
-        touched = true;
-      }
-    }
     if (!touched) return unit;
     changed = true;
     return { ...unit, threads };
@@ -167,7 +132,7 @@ export function upsertThread(units: ReviewUnit[], thread: Thread): ReviewUnit[] 
     changed = true;
     const at = unit.threads.findIndex((t) => t.id === thread.id);
     const threads = at === -1 ? [...unit.threads, thread] : unit.threads.map((t, i) => (i === at ? thread : t));
-    return { ...unit, threads: thread.status === 'answering' ? reopenChain(threads, thread.parentThreadId) : threads };
+    return { ...unit, threads };
   });
   return changed ? next : units;
 }

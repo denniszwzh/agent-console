@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs, { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexInstruction } from '../../src/agents/codex.js';
 import { SessionMetaService } from '../../src/server/session-meta.js';
 
 const line = (obj: unknown) => `${JSON.stringify(obj)}\n`;
@@ -182,11 +181,6 @@ describe('SessionMetaService (Codex)', () => {
         codexUser('# AGENTS.md instructions for C:\\x\n\n<INSTRUCTIONS>\nbe nice\n</INSTRUCTIONS>') +
         codexUser('整理 README'),
     );
-    expect(svc().describe('codex', CODEX_ID)).toMatchObject({ title: '整理 README', titleSource: 'prompt' });
-  });
-
-  it('skips the Codex delivery instruction for the title', () => {
-    writeFileSync(codexFile(), codexMeta + codexUser(codexInstruction('C:\\a\\b.md')) + codexUser('整理 README'));
     expect(svc().describe('codex', CODEX_ID)).toMatchObject({ title: '整理 README', titleSource: 'prompt' });
   });
 });

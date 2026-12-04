@@ -32,7 +32,6 @@ function unit(id: string, createdAt: string, over: Partial<ReviewUnit> = {}): Re
     files: [],
     threads: [],
     status: 'stale',
-    delivered: false,
     warnings: [],
     ...over,
   };

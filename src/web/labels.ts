@@ -4,14 +4,12 @@ export const THREAD_STATUS_LABELS: Record<ThreadStatus, string> = {
   draft: 'Draft',
   answering: 'Answering',
   awaiting: 'Answered',
-  resolved: 'Concluded',
   error: 'Error',
   expired: 'Expired',
 };
 
 export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
-  open: 'In review',
-  submitted: 'Sent',
+  open: 'Active',
   stale: 'Expired',
 };
 

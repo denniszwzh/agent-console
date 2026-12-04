@@ -9,12 +9,10 @@ import type { UnitStore } from './store.js';
 import { EventBus } from './events.js';
 import { projectOf } from './project.js';
 import { ActivityTracker } from './activity.js';
-import { createCodexQueueRunner, type CodexQueueRunner } from '../agents/codex.js';
 import { registerHookRoutes, type TurnScanner } from './routes/hooks.js';
 import { registerUnitRoutes } from './routes/units.js';
 import { registerUiSettingsRoutes } from './routes/ui-settings.js';
 import { UiSettingsStore } from './ui-settings.js';
-import { submitUnit } from './submit.js';
 import type { ThreadEngine } from './threads.js';
 import { readConfig } from './paths.js';
 import { SessionMetaService, defaultSessionMetaOptions } from './session-meta.js';
@@ -44,8 +42,6 @@ export interface AppDeps {
   scanFiles?: TurnScanner;
   engine?: ThreadEngine;
   config?: Config;
-  /** Sends a message to a Codex thread queue on submit; defaults to the real `codex queue`. */
-  codexQueue?: CodexQueueRunner;
   /** Reads session names and times from agent transcripts; defaults to the real ~/.claude and ~/.codex. */
   sessionMeta?: SessionMetaService;
   /** Directory of the built web UI; defaults to <package>/dist/web. */
@@ -341,15 +337,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       }
     });
 
-    // Hooks come only from local agents, and the shared engine's submitter is set once, by the local entry.
+    // Hooks come only from local agents.
     if (!remote) {
       registerHookRoutes(api, { store, bus, config: deps.config ?? readConfig(), forks: deps.forks ?? deps.engine, activity, scanFiles: deps.scanFiles });
     }
-    if (deps.engine) {
-      const codexQueue = deps.codexQueue ?? createCodexQueueRunner();
-      if (!remote) deps.engine.setSubmitter((unitId) => submitUnit({ store, bus, codexQueue }, unitId));
-      registerUnitRoutes(api, { engine: deps.engine, store, bus, codexQueue });
-    }
+    if (deps.engine) registerUnitRoutes(api, { engine: deps.engine, store, bus });
   });
 
   // The built UI is public (it holds no data); every /api call still needs the token.

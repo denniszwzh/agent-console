@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { isSafeId } from '../shared/ids.js';
 import type { AgentKind } from '../shared/types.js';
-import { isCodexInstruction } from '../agents/codex.js';
 import { acceptableTranscriptPath } from './activity.js';
 import { cleanPromptText, isSkippedClaudeRecord, userTextParts } from './turn-prompts.js';
 
@@ -62,13 +61,10 @@ interface FileState {
 
 type Rec = Record<string, unknown>;
 
-/**
- * First line of a user prompt, or undefined for empty text, injected context (see cleanPromptText) and
- * Agent Console's own conclusion instruction.
- */
+/** First line of a user prompt, or undefined for empty text and injected context (see cleanPromptText). */
 export function promptLine(text: unknown): string | undefined {
   const t = cleanPromptText(text);
-  if (!t || isCodexInstruction(t)) return undefined;
+  if (!t) return undefined;
   const first = (t.split(/\r?\n/).find((l) => l.trim()) ?? '').trim();
   return first.length > PROMPT_MAX ? `${first.slice(0, PROMPT_MAX)}…` : first;
 }

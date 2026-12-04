@@ -47,7 +47,6 @@ function setup(over: Partial<ReviewUnit> = {}) {
     files: [],
     threads: [],
     status: 'open',
-    delivered: false,
     warnings: [],
     ...over,
   };
@@ -95,7 +94,7 @@ describe('GET /api/units/:id/image', () => {
         {
           id: 't1', unitId: 'unit-1', parentThreadId: null,
           anchor: { sourceId: 'reply-1', blockId: 'b', quote: 'q', headingPath: [], startLine: 1, endLine: 1 },
-          forkFromSessionId: 'main-sess', sessionId: 's1', status: 'awaiting', conclusion: null, noConclusion: false,
+          forkFromSessionId: 'main-sess', sessionId: 's1', status: 'awaiting',
           messages: [{ id: 'm1', role: 'assistant', content: 'Look: ![b](img/b.gif)', createdAt: '' }],
         },
       ],
@@ -165,7 +164,7 @@ describe('GET /api/units/:id/image', () => {
         {
           id: 't1', unitId: 'unit-1', parentThreadId: null,
           anchor: { sourceId: 'reply-1', blockId: 'b', quote: 'q', headingPath: [], startLine: 1, endLine: 1 },
-          forkFromSessionId: 'main-sess', sessionId: 's1', status: 'awaiting', conclusion: null, noConclusion: false,
+          forkFromSessionId: 'main-sess', sessionId: 's1', status: 'awaiting',
           messages: [{ id: 'm1', role: 'assistant', content: 'Look: ![b](img/b.gif)', createdAt: '' }],
         },
       ],

@@ -146,7 +146,6 @@ describe('recoverActivity', () => {
     files: [],
     threads: [],
     status: 'open',
-    delivered: false,
     warnings: [],
   });
 

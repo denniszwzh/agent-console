@@ -17,7 +17,6 @@ export function makeUnit(over: Partial<ReviewUnit> = {}): ReviewUnit {
     files: [],
     threads: [],
     status: 'open',
-    delivered: false,
     warnings: [],
     ...over,
   };
@@ -42,8 +41,6 @@ export function makeThread(id: string, anchor: Anchor, over: Partial<Thread> = {
     sessionId: `fork-${id}`,
     status: 'awaiting',
     messages: [{ id: `${id}-q`, role: 'user', content: `Question ${id}?`, createdAt: '' }],
-    conclusion: null,
-    noConclusion: false,
     ...over,
   };
 }
@@ -55,7 +52,6 @@ export function fakeActions(): UnitActions {
     sendThread: vi.fn(async () => {}),
     followUp: vi.fn(async () => {}),
     retry: vi.fn(async () => {}),
-    integrate: vi.fn(async () => {}),
     addFile: vi.fn(async () => {}),
     openInReview: vi.fn(async () => 'file-1'),
   };

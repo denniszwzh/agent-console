@@ -24,32 +24,16 @@ function PromptText({ text }: { text: string }) {
   );
 }
 
-function DeliveryPrompt({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="turn-prompt turn-prompt-delivery">
-      <button type="button" className="btn ghost small" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        Review conclusions applied
-      </button>
-      {open && <div className="turn-prompt-text">{text}</div>}
-    </div>
-  );
-}
-
 function Prompts({ prompts, omitted }: { prompts: TurnPrompt[]; omitted: number }) {
   return (
     <div className="turn-prompts">
       {omitted > 0 && <div className="turn-prompts-omitted">{omitted} earlier {omitted === 1 ? 'prompt' : 'prompts'} not shown</div>}
-      {prompts.map((p, i) =>
-        p.delivery ? (
-          <DeliveryPrompt key={i} text={p.text} />
-        ) : (
-          <div key={i} className="turn-prompt">
-            <span className="you-label turn-prompt-who">You</span>
-            <PromptText text={p.text} />
-          </div>
-        ),
-      )}
+      {prompts.map((p, i) => (
+        <div key={i} className="turn-prompt">
+          <span className="you-label turn-prompt-who">You</span>
+          <PromptText text={p.text} />
+        </div>
+      ))}
     </div>
   );
 }

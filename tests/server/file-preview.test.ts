@@ -63,7 +63,6 @@ function setup(over: Partial<ReviewUnit> = {}, extra: ReviewUnit[] = []) {
     files: [],
     threads: [],
     status: 'open',
-    delivered: false,
     warnings: [],
     ...over,
   };
@@ -140,7 +139,7 @@ describe('GET /api/units/:id/file', () => {
         {
           id: 't1', unitId: 'unit-1', parentThreadId: null,
           anchor: { sourceId: 'reply-1', blockId: 'b', quote: 'q', headingPath: [], startLine: 1, endLine: 1 },
-          forkFromSessionId: 'main-sess', sessionId: 's1', status: 'awaiting', conclusion: null, noConclusion: false,
+          forkFromSessionId: 'main-sess', sessionId: 's1', status: 'awaiting',
           messages: [{ id: 'u1', role: 'user', content: 'See [x](src/a.ts)', createdAt: '' }],
         },
       ],
@@ -191,7 +190,7 @@ describe('GET /api/units/:id/file', () => {
         {
           id: 't1', unitId: 'unit-1', parentThreadId: null,
           anchor: { sourceId: 'reply-1', blockId: 'b', quote: 'q', headingPath: [], startLine: 1, endLine: 1 },
-          forkFromSessionId: 'main-sess', sessionId: 's1', status: 'awaiting', conclusion: null, noConclusion: false,
+          forkFromSessionId: 'main-sess', sessionId: 's1', status: 'awaiting',
           messages: [{ id: 'm1', role: 'assistant', content: 'See [x](src/a.ts)', createdAt: '' }],
         },
       ],
@@ -210,7 +209,7 @@ describe('GET /api/units/:id/file', () => {
       const unit2: ReviewUnit = {
         id: 'unit-2', agent: 'claude', sessionId: 's2', cwd: work2, createdAt: new Date().toISOString(),
         reply: { id: 'reply-2', kind: 'reply', content: 'See [a](src/a.ts:2).', blocks: [] },
-        files: [], threads: [], status: 'open', delivered: false, warnings: [],
+        files: [], threads: [], status: 'open', warnings: [],
       };
       const app = setup({}, [unit2]);
       const one = await app.inject({ method: 'GET', url: url('src/a.ts:2'), headers });

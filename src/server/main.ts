@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { createClaudeAdapter } from '../agents/claude.js';
-import { createCodexAdapter, createCodexQueueRunner } from '../agents/codex.js';
+import { createCodexAdapter } from '../agents/codex.js';
 import { ActivityTracker } from './activity.js';
 import { UiSettingsStore } from './ui-settings.js';
 import { recoverActivity } from './activity-recovery.js';
@@ -106,8 +106,8 @@ export async function start(opts: { showToken?: boolean } = {}): Promise<void> {
   const sessionMeta = new SessionMetaService(defaultSessionMetaOptions());
   const activity = new ActivityTracker(bus);
   const uiSettings = new UiSettingsStore();
-  // Both entries share every service; only the local one sets the engine's submitter and serves hooks.
-  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings, codexQueue: createCodexQueueRunner() };
+  // Both entries share every service; only the local one serves hooks.
+  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings };
   const app = buildApp({ ...shared, token });
   await app.listen({ host: '127.0.0.1', port: config.port });
   writeServerInfo(config.port);

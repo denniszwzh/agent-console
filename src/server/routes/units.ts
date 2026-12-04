@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Anchor, FilePreview } from '../../shared/types.js';
-import type { CodexQueueRunner } from '../../agents/codex.js';
 import type { EventBus } from '../events.js';
 import { resolveUnitImage } from '../images.js';
 import { fileLinkScope } from '../link-scope.js';
@@ -30,7 +29,7 @@ function isAnchor(a: unknown): a is Anchor {
 
 export function registerUnitRoutes(
   app: FastifyInstance,
-  deps: { engine: ThreadEngine; store: UnitStore; bus: EventBus; codexQueue: CodexQueueRunner },
+  deps: { engine: ThreadEngine; store: UnitStore; bus: EventBus },
 ): void {
   const { engine, store, bus } = deps;
 
@@ -170,13 +169,4 @@ export function registerUnitRoutes(
     };
     return preview;
   });
-
-  app.post('/api/units/:id/integrate', async (req, reply) =>
-    handle(reply, () => {
-      const { id } = req.params as { id: string };
-      if (!store.get(id)) throw new NotFoundError('unit not found');
-      engine.integrate(id);
-      return reply.code(202).send({ accepted: true });
-    }),
-  );
 }
