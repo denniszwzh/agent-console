@@ -1,4 +1,4 @@
-/* Agent Console — one stylesheet, no framework, no external fonts. */
+/* Agent Console — one stylesheet, no framework. Fonts are bundled, never fetched from the network. */
 
 *,
 *::before,
@@ -20,6 +20,7 @@ body {
   font-size: var(--fs-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  font-variant-ligatures: none;
 }
 
 button,

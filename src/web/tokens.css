@@ -1,9 +1,9 @@
 /* Design tokens: colours, fonts, shadow and radius. Dark values apply with prefers-color-scheme. */
 
 :root {
-  --font-sans: system-ui, -apple-system, 'Segoe UI', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'PingFang TC',
+  --font-sans: 'IBM Plex Sans Variable', system-ui, -apple-system, 'Segoe UI', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'PingFang TC',
     'Noto Sans TC', sans-serif;
-  --font-mono: 'Cascadia Code', 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace;
+  --font-mono: 'JetBrains Mono Variable', 'Cascadia Code', 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace;
 
   --bg: #f4f3ef;
   --panel: #eceae4;

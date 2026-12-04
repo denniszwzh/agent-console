@@ -460,3 +460,5 @@ instruction with a copy button; paste it into Codex if the next turn did not pic
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The panel bundles IBM Plex Sans and JetBrains Mono, both under the SIL Open Font License 1.1.

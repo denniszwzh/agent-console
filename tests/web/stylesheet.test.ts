@@ -146,3 +146,19 @@ describe('motion', () => {
     expect(rest.find((d) => d.selector === '.icon-btn:active:not(:disabled)' && d.prop === 'transform')?.value).toBe('scale(0.97)');
   });
 });
+
+describe('fonts', () => {
+  const t = themeTokens('light');
+  it('puts the bundled sans first and keeps the system and CJK fallbacks', () => {
+    expect(t['--font-sans']).toMatch(/^'IBM Plex Sans Variable', system-ui,/);
+    for (const f of ["'Segoe UI'", "'Microsoft JhengHei UI'", "'PingFang TC'", "'Noto Sans TC'"]) expect(t['--font-sans']).toContain(f);
+    expect(t['--font-sans']).toMatch(/sans-serif$/);
+  });
+  it('puts the bundled mono first and keeps the fallbacks', () => {
+    expect(t['--font-mono']).toMatch(/^'JetBrains Mono Variable', 'Cascadia Code',/);
+    expect(t['--font-mono']).toMatch(/monospace$/);
+  });
+  it('shows code without ligatures', () => {
+    expect(decls(readCss('styles.css')).find((d) => d.selector === 'body' && d.prop === 'font-variant-ligatures')?.value).toBe('none');
+  });
+});

@@ -25,9 +25,17 @@ export function useOverflowEdges(ref: RefObject<HTMLElement | null>): OverflowEd
     if (!el) return;
     const measure = () => setEdges(overflowEdges(el.scrollLeft, el.scrollWidth, el.clientWidth));
     el.addEventListener('scroll', measure, { passive: true });
+    // Web fonts change label widths without a scroll, resize or render; measure again once they are ready.
+    let active = true;
+    if (typeof document !== 'undefined') {
+      void document.fonts?.ready.then(() => {
+        if (active) measure();
+      });
+    }
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(el);
     return () => {
+      active = false;
       el.removeEventListener('scroll', measure);
       observer?.disconnect();
     };
