@@ -825,7 +825,9 @@ html {
   gap: 0.4rem;
   margin-bottom: 0.35rem;
   flex: 1;
-  min-width: 0;
+  /* Room for the field and both buttons comes first; the tab list beside it scrolls and can give way.
+     3.5rem: the menu button and the strip's two gaps. */
+  min-width: min(100% - 3.5rem, 20rem);
   max-width: 40rem;
 }
 .add-file input {
@@ -2293,10 +2295,15 @@ body.reading-resizing {
   flex-direction: column;
   gap: 0.5rem;
   width: min(22rem, calc(100vw - 2rem));
-  /* Never less than one card, however tall the bar grows on a short screen. */
-  max-height: max(6rem, calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem));
-  max-height: max(6rem, calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem));
+  max-height: calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);
   overflow-y: auto;
+}
+/* Phones: the visible height, without the part under the browser's address bar. A second max-height line in the rule
+   above would not do: a browser without dvh accepts it (it contains var()) and then drops both. */
+@supports (height: 100dvh) {
+  .notifications {
+    max-height: calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);
+  }
 }
 /* Failures on top (each one an alert), then the finished work (one polite region); the stack scrolls as a whole. */
 .notifications-errors,

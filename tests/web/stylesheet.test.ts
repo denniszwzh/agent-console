@@ -246,10 +246,10 @@ describe('conversation header and tab strip', () => {
     expect(css('.add-file-btn', 'align-self')).toBe('center');
     expect(css('.add-file', 'margin-left')).toBe('auto');
   });
-  it('lets the Add file form shrink with the tab strip so Cancel stays on screen', () => {
-    expect(css('.add-file', 'min-width')).toBe('0');
-    expect(css('.add-file input', 'min-width')).toBe('0');
-    expect(css('.add-file input', 'flex')).toBe('1');
+  it('keeps room for the Add file field and its buttons, and lets the tab list give way', () => {
+    expect(css('.add-file', 'min-width')).toBe('min(100% - 3.5rem, 20rem)');
+    expect(css('.add-file', 'flex')).toBe('1');
+    expect(css('.tab-list', 'min-width')).toBe('0');
   });
   it('has no rules left for the old header parts', () => {
     expect(readCss('styles.css')).not.toMatch(/\.conversation-(project|worktree)\b/);
@@ -435,10 +435,14 @@ describe('notification stack', () => {
     expect(css('.notifications', 'bottom')).toBe('calc(var(--bar-h, 0px) + var(--stack-lift, 0px) + 1rem)');
   });
   it('never grows past the visible screen: dvh where it exists, vh before it as the fallback', () => {
-    expect(sheet.filter((d) => d.selector === '.notifications' && d.prop === 'max-height').map((d) => d.value)).toEqual([
-      'max(6rem, calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem))',
-      'max(6rem, calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem))',
-    ]);
+    const raw = readCss('styles.css');
+    const plain = raw.match(/\r?\n\.notifications \{([^}]*)\}/)?.[1] ?? '';
+    expect(plain).toContain('max-height: calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);');
+    expect(plain.match(/max-height:/g)).toHaveLength(1);
+    expect(plain).not.toContain('dvh');
+    expect(raw).toMatch(
+      /@supports \(height: 100dvh\) \{\s*\.notifications \{\s*max-height: calc\(100dvh - var\(--bar-h, 0px\) - var\(--stack-lift, 0px\) - 2rem\);\s*\}\s*\}/,
+    );
   });
   it('pin: stays under the drawer, its backdrop and the dialogs', () => {
     expect(css('.notifications', 'z-index')).toBe('var(--z-toast)');
