@@ -85,4 +85,22 @@ describe('TurnView', () => {
     expect(screen.queryByText(/3 more changed files/)).toBeTruthy();
     expect(screen.queryByText(/with Add file \(the \+ button above the conversation\)\./)).toBeNull();
   });
+
+  it('heads the turn with its number, time, agent and state', () => {
+    const { container } = view(makeUnit({ agent: 'codex' }));
+    const head = container.querySelector('.turn-head')!;
+    expect([...head.children].map((c) => c.className)).toEqual(['turn-number', 'turn-time', 'agent-badge agent-codex', 'status-pill turn-status turn-status-open']);
+    expect(head.querySelector('.turn-number')!.textContent).toBe('Turn 3');
+    expect(head.querySelector('.turn-time')!.textContent).not.toBe('');
+    expect(head.querySelector('.status-pill')!.textContent).toBe('In review');
+    expect(container.querySelectorAll('.agent-badge')).toHaveLength(1);
+    expect(container.querySelector('.turn-divider')).toBeNull();
+  });
+
+  it.each([['submitted', 'Sent'], ['stale', 'Expired']] as const)('marks a %s turn', (status, label) => {
+    const { container } = view(makeUnit({ status }), { latest: false });
+    const pill = container.querySelector('.turn-head .status-pill')!;
+    expect(pill.textContent).toBe(label);
+    expect(pill.classList.contains(`turn-status-${status}`)).toBe(true);
+  });
 });

@@ -97,13 +97,14 @@ interface Props {
 export const TurnView = memo(function TurnView({ unit, actions, latest, turnNumber, onOpenFile }: Props) {
   return (
     <section className={`turn turn-${unit.status}`} data-unit-id={unit.id} aria-label={`Turn ${turnNumber}`}>
-      <div className="turn-divider">
+      <div className="turn-head">
+        <strong className="turn-number">Turn {turnNumber}</strong>
         <span className="turn-time">{formatTime(unit.createdAt)}</span>
-        <span className={`unit-status unit-status-${unit.status}`}>{UNIT_STATUS_LABELS[unit.status]}</span>
+        <span className={`agent-badge agent-${unit.agent}`}>{unit.agent}</span>
+        <span className={`status-pill turn-status turn-status-${unit.status}`}>{UNIT_STATUS_LABELS[unit.status]}</span>
       </div>
       {unit.prompts && unit.prompts.length > 0 && <Prompts prompts={unit.prompts} omitted={unit.promptsOmitted ?? 0} />}
       <div className="turn-reply">
-        <span className={`agent-badge agent-${unit.agent}`}>{unit.agent}</span>
         <UnitProvider unit={unit} actions={actions}>
           <SourceView source={unit.reply} />
         </UnitProvider>

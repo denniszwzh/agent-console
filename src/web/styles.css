@@ -675,20 +675,9 @@ html {
   white-space: nowrap;
   min-width: 0;
 }
-.unit-time,
-.unit-status {
+.unit-time {
   flex: none;
   white-space: nowrap;
-}
-.unit-status {
-  margin-left: auto;
-  font-weight: 600;
-}
-.unit-status-stale {
-  color: var(--warn);
-}
-.unit-status-submitted {
-  color: var(--ok);
 }
 
 .banner {
@@ -1850,31 +1839,48 @@ html {
 /* ---- Conversation turns ------------------------------------------------- */
 
 .turn {
-  padding: 0.5rem 0 1rem;
+  padding: 0 0 1rem;
 }
-.turn-divider {
+.turn-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  margin: 0.75rem 1.25rem 0.5rem;
+  gap: var(--space-2);
+  min-height: var(--turn-head-h);
+  padding: 0 1.25rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
   font-size: var(--fs-xs);
   color: var(--muted);
+  white-space: nowrap;
 }
-.turn-divider::after {
-  content: '';
-  flex: 1;
-  border-top: 1px solid var(--border);
-  order: 1;
+.turn-number {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
 }
-.turn-divider .unit-status {
-  order: 2;
-  margin-left: 0;
+.turn-status {
+  margin-left: auto;
+}
+.turn-status-open {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.turn-status-submitted {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.turn-status-stale {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 .turn-prompts {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  margin: 0 1.25rem 0.75rem;
+  margin: 0.75rem 1.25rem 0.75rem;
 }
 .turn-prompts-omitted {
   font-size: var(--fs-xs);
@@ -1907,10 +1913,6 @@ html {
 }
 .turn-prompt-delivery .turn-prompt-text {
   font-weight: 400;
-}
-.turn-reply > .agent-badge {
-  display: inline-block;
-  margin: 0 1.25rem 0.25rem;
 }
 .turn-files {
   display: flex;
@@ -1964,6 +1966,12 @@ html {
 }
 .stream {
   position: relative;
+  isolation: isolate;
+  --turn-head-h: 2.25rem;
+}
+/* The stream is its own stacking context, so this only orders the button above the turn heads. */
+.stream .ask-selection {
+  z-index: var(--z-toast);
 }
 .stream[hidden] {
   display: none;
@@ -2041,10 +2049,7 @@ body.reading-resizing {
   text-align: center;
 }
 .turn-reply {
-  padding: 0 1.25rem;
-}
-.turn-reply > .agent-badge {
-  margin: 0 0 0.35rem;
+  padding: 0.75rem 1.25rem 0;
 }
 .file-pane {
   /* Read by .file-preview-bar, which covers this padding when stuck. */
@@ -2053,6 +2058,7 @@ body.reading-resizing {
 }
 .new-turn {
   position: sticky;
+  z-index: var(--z-sticky);
   bottom: 1rem;
   display: flex;
   width: max-content;
@@ -2074,10 +2080,13 @@ body.reading-resizing {
   padding-right: 0.5rem;
 }
 .layout-compact .turn-prompts,
-.layout-compact .turn-divider,
 .layout-compact .turn-files {
   margin-left: 0.5rem;
   margin-right: 0.5rem;
+}
+.layout-compact .turn-head {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
 }
 
 /* Conclusion bar: integration status, why it cannot start, and why the last one stopped. */
@@ -2199,10 +2208,17 @@ body.reading-resizing {
     transform: translateY(0.5rem);
   }
 }
-/* Room above a turn or thread scrolled to from a notification. */
-.turn,
-.thread {
+/* Room above a thread or follow-up scrolled to from a notification, clear of the sticky turn head. */
+.thread,
+.msg {
   scroll-margin-top: 0.75rem;
+}
+.stream .thread,
+.stream .msg {
+  scroll-margin-top: calc(var(--turn-head-h) + 0.75rem);
+}
+.turn {
+  scroll-margin-top: 0;
 }
 /* The place a clicked notification led to. */
 .flash-target {

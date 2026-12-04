@@ -212,3 +212,35 @@ describe('conversation header and tab strip', () => {
     expect(readCss('styles.css')).not.toMatch(/\.conversation-(project|worktree)\b/);
   });
 });
+
+describe('turn head', () => {
+  it('sticks to the top of the stream above the content', () => {
+    expect(css('.turn-head', 'position')).toBe('sticky');
+    expect(css('.turn-head', 'top')).toBe('0');
+    expect(css('.turn-head', 'z-index')).toBe('var(--z-sticky)');
+    expect(css('.turn-head', 'background')).toBe('var(--bg)');
+    expect(css('.turn-head', 'border-bottom')).toBe('1px solid var(--border)');
+    expect(css('.turn-head', 'min-height')).toBe('var(--turn-head-h)');
+    expect(css('.turn-head', 'white-space')).toBe('nowrap');
+  });
+  it('keeps jump targets clear of the head', () => {
+    expect(css('.stream', '--turn-head-h')).toBe('2.25rem');
+    expect(css('.stream .thread, .stream .msg', 'scroll-margin-top')).toBe('calc(var(--turn-head-h) + 0.75rem)');
+    expect(css('.thread, .msg', 'scroll-margin-top')).toBe('0.75rem');
+    expect(css('.turn', 'scroll-margin-top')).toBe('0');
+  });
+  it('keeps the head under the reading-width handles and their label', () => {
+    expect(css('.stream', 'isolation')).toBe('isolate');
+  });
+  it('keeps the New reply button and the selection Ask button above the head', () => {
+    expect(css('.new-turn', 'z-index')).toBe('var(--z-sticky)');
+    expect(css('.stream .ask-selection', 'z-index')).toBe('var(--z-toast)');
+  });
+  it.each([['open', 'accent-soft', 'accent-strong'], ['submitted', 'ok-soft', 'ok'], ['stale', 'warn-soft', 'warn']])('colours the %s state', (state, bg, fg) => {
+    expect(css(`.turn-status-${state}`, 'background')).toBe(`var(--${bg})`);
+    expect(css(`.turn-status-${state}`, 'color')).toBe(`var(--${fg})`);
+  });
+  it('has no rules left for the old divider, the badge above the reply, or the old state text', () => {
+    expect(readCss('styles.css')).not.toMatch(/\.turn-divider|\.turn-reply > \.agent-badge|\.unit-status/);
+  });
+});

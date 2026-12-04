@@ -332,10 +332,11 @@ describe('reading width', () => {
    * Gives the innermost first element of turn `index` a 20px box with its top at `top()` px from the
    * view's top (every other box is empty in jsdom); its ancestors span the edge.
    */
+  const firstHeld = (el: Element) => [...el.children].find((c) => !c.classList.contains('turn-head')) as HTMLElement | undefined;
   const crossing = (index: number, top: () => number) => {
     let leaf = sections()[index];
     const chain = [leaf];
-    while (leaf.firstElementChild) chain.push((leaf = leaf.firstElementChild as HTMLElement));
+    for (let next = firstHeld(leaf); next; next = firstHeld(leaf)) chain.push((leaf = next));
     const rect = (t: number, h: number) => ({ top: t, bottom: t + h, left: 0, right: 0, width: 0, height: h, x: 0, y: t, toJSON: () => ({}) });
     for (const el of chain) el.getBoundingClientRect = el === leaf ? () => rect(top(), 20) : () => rect(-500, 2000);
     return leaf;
@@ -438,12 +439,31 @@ describe('reading width', () => {
     scrollTo(420);
     const turn = sections()[3];
     turn.getBoundingClientRect = () => ({ top: -500, bottom: 1500, left: 0, right: 0, width: 0, height: 2000, x: 0, y: -500, toJSON: () => ({}) });
-    const block = turn.firstElementChild as HTMLElement;
+    const block = firstHeld(turn)!;
     expect(getComputedStyle(block).display).toBe('block');
     let top = 30;
     block.getBoundingClientRect = () => ({ top, bottom: top + 20, left: 0, right: 0, width: 0, height: 20, x: 0, y: top, toJSON: () => ({}) });
     alt('BracketLeft');
     top = 130;
+    act(() => observers.forEach((cb) => cb()));
+    expect(stream().scrollTop).toBe(520);
+  });
+
+  it('never holds the sticky turn head, which stays at the top whatever the text does', () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { observers.push(cb); } observe() {} disconnect() {} });
+    view(turns(10), { readingWidth: null, onReadingWidthChange: vi.fn() });
+    scrollTo(420);
+    const rect = (t: number, h: number) => ({ top: t, bottom: t + h, left: 0, right: 0, width: 0, height: h, x: 0, y: t, toJSON: () => ({}) });
+    const turn = sections()[3];
+    turn.getBoundingClientRect = () => rect(-500, 2000);
+    // Stuck at the view's top edge, as a sticky head is.
+    turn.querySelector<HTMLElement>('.turn-head')!.getBoundingClientRect = () => rect(0, 36);
+    let top = 60;
+    firstHeld(turn)!.getBoundingClientRect = () => rect(top, 20);
+    alt('BracketLeft');
+    // The text moved 100px down as it rewrapped; the head did not move.
+    top = 160;
     act(() => observers.forEach((cb) => cb()));
     expect(stream().scrollTop).toBe(520);
   });

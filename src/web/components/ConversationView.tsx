@@ -278,6 +278,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
       for (const child of parent.children) {
         // Not into diagrams (SVG): an HTML box is held.
         if (!(child instanceof HTMLElement)) continue;
+        // A sticky turn head always sits at the view's top edge: holding it would hold nothing.
+        if (child.classList.contains('turn-head')) continue;
         const box = child.getBoundingClientRect();
         if (box.bottom <= top) continue;
         if (box.top <= top) {
