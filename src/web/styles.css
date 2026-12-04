@@ -153,12 +153,53 @@ html {
  * Compact layout (portrait / narrow): content takes the whole screen; the sidebar is an overlay drawer.
  */
 .app {
+  position: relative; /* for the sidebar's resizer */
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   height: 100%;
+  /* The docked sidebar's width: the stored one (--sidebar-width, set by App), overridden while its edge is dragged
+     (--sidebar-drag), and never more than half the window. In rem, so a bigger root font widens it with its text. */
+  --sidebar-shown: min(var(--sidebar-drag, var(--sidebar-width, 16.25rem)), 50vw);
 }
 .app.layout-wide.sidebar-open {
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-shown) minmax(0, 1fr);
+}
+/* The docked sidebar's right edge: drag it, or focus it and use the arrow keys. A 7px strip over the 1px border. */
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sidebar-shown) - 4px);
+  z-index: 5; /* above the sidebar's sticky foot */
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sidebar-resizer::before {
+  content: '';
+  position: absolute;
+  inset: 0 2px 0 3px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.sidebar-resizer:hover::before,
+.sidebar-resizer.active::before,
+.sidebar-resizer:focus-visible::before {
+  opacity: 1;
+}
+.sidebar-resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+body.sidebar-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-resizer::before {
+    transition: none;
+  }
 }
 .sidebar-drawer {
   position: fixed;
@@ -361,9 +402,11 @@ html {
   white-space: nowrap;
 }
 
-/* Toolbar: day filter and the fold / unfold pair. */
+/* Toolbar: day filter and the fold / unfold pair. The day menu is as wide as its longest entry and is never squeezed;
+   when the two do not fit on one line, the pair wraps below it. */
 .sidebar-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
   padding: 0 0.25rem 0.7rem 0.5rem;
@@ -372,8 +415,8 @@ html {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1;
-  min-width: 0;
+  flex: none;
+  max-width: 100%;
   height: 2rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
@@ -390,7 +433,7 @@ html {
   color: var(--accent-strong);
 }
 .sidebar-days select {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   height: 100%;
   padding: 0 1.75rem 0 1.9rem;
@@ -420,6 +463,7 @@ html {
 .fold-toggle {
   display: flex;
   flex: none;
+  margin-left: auto;
   height: 2rem;
   padding: 1px;
   border: 1px solid var(--border);
@@ -2281,6 +2325,10 @@ body.reading-resizing {
     display: none;
   }
 }
+/* Right beside the docked sidebar its edge is what is dragged; the handle on the other side still sets the reading width. */
+.app.layout-wide.sidebar-open .reading-handle.at-edge {
+  display: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .reading-handle {
     transition: none;
@@ -2802,6 +2850,12 @@ body.reading-resizing {
   }
   .sidebar .project-group .session-list {
     margin-left: 1.55rem;
+  }
+  /* A finger gets a wider strip to grab the sidebar's edge by. */
+  .sidebar-resizer::after {
+    content: '';
+    position: absolute;
+    inset: 0 -0.5rem;
   }
 }
 

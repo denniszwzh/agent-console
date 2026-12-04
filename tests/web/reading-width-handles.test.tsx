@@ -44,6 +44,21 @@ describe('ReadingWidthHandles', () => {
     expect([narrow.left.style.left, narrow.right.style.left]).toEqual(['100px', '894px']);
   });
 
+  it('marks the left handle while it sits at the frame edge, where the docked sidebar has its own edge to drag', () => {
+    const full = setup(null);
+    expect(full.left.className).toContain('at-edge');
+    expect(full.right.className).not.toContain('at-edge');
+    cleanup();
+    // 61.5rem in a 1000px frame: the left handle is 8px from the edge, still too close to tell the two apart.
+    const nearlyFull = setup(61.5);
+    expect(nearlyFull.left.style.left).toBe('8px');
+    expect(nearlyFull.left.className).toContain('at-edge');
+    cleanup();
+    const narrow = setup(50);
+    expect(narrow.left.className).not.toContain('at-edge');
+    expect(narrow.right.className).not.toContain('at-edge');
+  });
+
   it('dragging either handle changes the width symmetrically', () => {
     const { stream, right, onAdjustStart, onChange } = setup(null);
     fireEvent.pointerDown(right, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 1000 });

@@ -435,12 +435,27 @@ returns it to the same place even when other tabs show other sessions. A new tab
 Several tabs can be open at once. They share one live connection to the server (one tab holds it and passes the
 events on; when that tab closes, another takes over), so they do not use up the browser's six connections per host.
 
+### Sidebar width
+
+In the wide layout the sidebar's right edge can be moved, for example to read long session and worktree names on one
+line:
+
+- Drag the edge (a line appears when the mouse is over it). Double-click it to return to the default width.
+- Or move the keyboard focus to the edge (it comes after the sidebar in the Tab order) and press **Left** / **Right**
+  (one step), **Home** (narrowest) or **End** (widest).
+
+The sidebar takes at most half of the window; a width chosen on a bigger screen is kept and shows again there. The
+width is kept per browser and shared by its windows; the local and the remote address keep their own. The drawer of
+the portrait / narrow layout has a fixed width. The day menu is always as wide as its longest entry ("Last 30 days"
+is never cut short); in a sidebar too narrow for both, the collapse / expand buttons move below it.
+
 ### Reading width
 
 Long lines on a wide screen are tiring to read, so the conversation's text column can be made narrower:
 
 - Drag either edge of the column (faint handles appear when the mouse is over the conversation). Both edges move
-  together. Double-click a handle to return to full width.
+  together. Double-click a handle to return to full width. While the column reaches the docked sidebar, only the
+  right handle is there: at the left edge the sidebar's own edge is what is dragged.
 - Or press **Alt+[** (narrower), **Alt+]** (wider) and **Alt+0** (full width). The shortcuts do nothing while a text
   field has focus, and they use the physical bracket keys, so they work on other keyboard layouts too.
 

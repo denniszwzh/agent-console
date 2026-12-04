@@ -307,7 +307,7 @@ export function Sidebar({
   const still = drag !== null && reduceMotion();
 
   return (
-    <aside ref={asideRef} className={`sidebar${drawer ? ' sidebar-drawer' : ''}${drag ? ' is-dragging' : ''}`}>
+    <aside ref={asideRef} id="sidebar" className={`sidebar${drawer ? ' sidebar-drawer' : ''}${drag ? ' is-dragging' : ''}`}>
       <div className="sidebar-title">
         <span>Agent Console</span>
         <span className="sidebar-title-actions">
