@@ -8,6 +8,7 @@ import { Login } from './components/Login.js';
 import { Notifications } from './components/Notifications.js';
 import { RespondingBanner, useNow } from './components/Responding.js';
 import { SessionSwitcher, useHoldSwitcher } from './components/SessionSwitcher.js';
+import { Skeleton } from './components/Skeleton.js';
 import { SettingsDialog } from './components/SettingsDialog.js';
 import { Sidebar } from './components/Sidebar.js';
 import { sessionTitle } from './labels.js';
@@ -51,6 +52,8 @@ export function App() {
   // How this entry authenticates; null until known (or when the server does not say).
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // The first load failed: say so and offer Retry instead of a skeleton that never ends.
+  const [loadFailed, setLoadFailed] = useState(false);
   // Finished replies and thread answers waiting to be looked at, oldest first.
   const [notes, setNotes] = useState<Completion[]>([]);
   // Where the conversation should go after a notification was clicked.
@@ -107,6 +110,7 @@ export function App() {
     setActivity([]);
     setSelected(null);
     setLoaded(false);
+    setLoadFailed(false);
     setErrors([]);
     setNotes([]);
     setFocus(null);
@@ -177,6 +181,7 @@ export function App() {
   const loadActivity = useCallback(() => latest('activity', api.activity, setActivity), [latest]);
 
   const loadAll = useCallback(async () => {
+    setLoadFailed(false);
     try {
       const [list] = await Promise.all([loadSessions(), loadActivity()]);
       await Promise.all(list.map((s) => loadUnits(s.sessionId)));
@@ -186,6 +191,7 @@ export function App() {
       if (!modeRef.current) void fetchMode();
     } catch (e) {
       reportError(e);
+      if (!(e instanceof ApiError && e.status === 401)) setLoadFailed(true);
     }
   }, [loadSessions, loadActivity, loadUnits, reportError, fetchMode]);
 
@@ -509,7 +515,18 @@ export function App() {
           <>
             {navToggle && <div className="tabs">{navToggle}</div>}
             {selectedActivity && <RespondingBanner activity={selectedActivity} />}
-            <div className="placeholder">{!loaded || selected ? 'Loading…' : 'Select a conversation in the sidebar to start reviewing.'}</div>
+            {loadFailed && !loaded ? (
+              <div className="placeholder">
+                <p>Could not load the conversations.</p>
+                <button type="button" className="btn" onClick={() => void loadAll()}>
+                  Retry
+                </button>
+              </div>
+            ) : !loaded || selected ? (
+              <Skeleton kind="conversation" />
+            ) : (
+              <div className="placeholder">Select a conversation in the sidebar to start reviewing.</div>
+            )}
           </>
         )}
       </div>

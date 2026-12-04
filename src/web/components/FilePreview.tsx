@@ -5,6 +5,7 @@ import { Callout } from './Callout.js';
 import { CodeBlock } from './CodeBlock.js';
 import { CopyButton } from './CopyButton.js';
 import { Markdown } from './Markdown.js';
+import { Skeleton } from './Skeleton.js';
 
 /** Files with more lines than this are shown without syntax colouring. */
 export const PREVIEW_HIGHLIGHT_MAX_LINES = 5000;
@@ -59,7 +60,7 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
   }, [preview, target.path, target.line, target.endLine]);
 
   if (error) return <Callout tone="danger">{error}</Callout>;
-  if (!preview) return <div className="muted">Loading…</div>;
+  if (!preview) return <Skeleton kind="file" />;
 
   return (
     <div className="file-preview">

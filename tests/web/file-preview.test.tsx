@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FilePreview } from '../../src/shared/types.js';
 import {
   FilePreviewView,
@@ -12,6 +12,7 @@ import {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 });
 
@@ -28,6 +29,25 @@ function preview(over: Partial<FilePreview> = {}): FilePreview {
 }
 
 describe('FilePreviewView', () => {
+  it('shows a skeleton only after 300 ms while the file loads', () => {
+    vi.useFakeTimers();
+    const { container } = render(<FilePreviewView preview={null} target={{ path: 'src/a.txt' }} />);
+    const skeleton = container.querySelector('.skeleton-file')!;
+    expect(skeleton.getAttribute('aria-busy')).toBe('true');
+    expect(skeleton.textContent).toBe('Loading');
+    expect(container.querySelector('.skeleton-line')).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(container.querySelectorAll('.skeleton-line').length).toBeGreaterThan(0);
+  });
+
+  it('shows the error instead of a skeleton when the file could not be loaded', () => {
+    const { container } = render(<FilePreviewView preview={null} error="File not found or not readable" target={{ path: 'src/a.txt' }} />);
+    expect(screen.getByText('File not found or not readable')).toBeTruthy();
+    expect(container.querySelector('.skeleton')).toBeNull();
+  });
+
   it('highlights the target line and scrolls it into view', () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;

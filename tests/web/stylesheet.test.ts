@@ -470,3 +470,24 @@ describe('notification stack', () => {
     expect(css('.notification-body', 'min-width')).toBe('0');
   });
 });
+
+describe('skeleton', () => {
+  it('draws quiet bars from the border colour and the radius scale, and pulses them', () => {
+    expect(css('.skeleton-head, .skeleton-line', 'background')).toBe('var(--border-strong)');
+    expect(css('.skeleton-head, .skeleton-line', 'border-radius')).toBe('var(--radius-sm)');
+    expect(css('.skeleton-body', 'animation')).toBe('pulse 1.4s ease-in-out infinite');
+  });
+  it('lines the conversation skeleton up with the conversation, and leaves the file pane its own padding', () => {
+    expect(css('.skeleton-conversation', 'padding')).toBe('var(--space-4) var(--space-5)');
+    expect(css('.layout-compact .skeleton-conversation', 'padding')).toBe('var(--space-3) var(--space-2)');
+    expect(css('.skeleton-file', 'padding')).toBeUndefined();
+  });
+  it('lives in its own section, before the Settings dialog section', () => {
+    const raw = readCss('styles.css');
+    expect(raw.indexOf('/* ---- Skeleton')).toBeGreaterThan(raw.indexOf('/* ---- Notifications'));
+    expect(raw.indexOf('/* ---- Skeleton')).toBeLessThan(raw.indexOf('/* ---- Settings dialog'));
+  });
+  it('sets the Retry button of a failed load apart from its message', () => {
+    expect(css('.placeholder .btn', 'margin-top')).toBe('var(--space-3)');
+  });
+});

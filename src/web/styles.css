@@ -209,6 +209,9 @@ html {
   color: var(--text);
   font-size: var(--fs-2xl);
 }
+.placeholder .btn {
+  margin-top: var(--space-3);
+}
 
 .login {
   margin: 18vh auto 0;
@@ -2435,6 +2438,37 @@ body.reading-resizing {
   .flash-target {
     box-shadow: 0 0 0 3px var(--you);
   }
+}
+
+/* ---- Skeleton ----------------------------------------------------------- */
+
+/* Stands in for a conversation or a file while it loads. The bars appear only after 300 ms (Skeleton.tsx). */
+.skeleton-conversation {
+  padding: var(--space-4) var(--space-5);
+}
+.layout-compact .skeleton-conversation {
+  padding: var(--space-3) var(--space-2);
+}
+.skeleton-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 46rem;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.skeleton-head,
+.skeleton-line {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: var(--border-strong);
+}
+.skeleton-head {
+  width: 40%;
+  height: 1.25rem;
+  margin-bottom: var(--space-2);
+}
+.skeleton-line {
+  height: 0.75rem;
 }
 
 /* ---- Settings dialog ------------------------------------------------------ */
