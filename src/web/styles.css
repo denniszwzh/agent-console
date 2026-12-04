@@ -1191,8 +1191,14 @@ html {
   font-style: var(--shiki-light-font-style);
   font-weight: var(--shiki-light-font-weight);
 }
+/* Dark code colours: with a forced dark theme, or a dark system that no forced light theme overrides. */
+:root[data-theme='dark'] .code-block span[style] {
+  color: var(--shiki-dark);
+  font-style: var(--shiki-dark-font-style);
+  font-weight: var(--shiki-dark-font-weight);
+}
 @media (prefers-color-scheme: dark) {
-  .code-block span[style] {
+  :root:not([data-theme='light']) .code-block span[style] {
     color: var(--shiki-dark);
     font-style: var(--shiki-dark-font-style);
     font-weight: var(--shiki-dark-font-weight);

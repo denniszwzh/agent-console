@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, decls, readCss, stripDeferred, themeTokens } from './css.js';
+import { contrast, darkBlocks, decls, readCss, stripDeferred, themeTokens } from './css.js';
 
 const sheet = decls(readCss('styles.css'));
 /** One declaration's value in styles.css: the first rule whose selector is exactly `selector` and that sets `prop`. */
@@ -62,6 +62,39 @@ describe('colour tokens', () => {
   });
   it('resolves var() references', () => {
     expect(themeTokens('light')['--agent-codex']).toBe(themeTokens('light')['--ok']);
+  });
+});
+
+describe('themes', () => {
+  it('lists the dark values twice and identically: forced by the setting, and from the system unless light is forced', () => {
+    const { forced, system } = darkBlocks();
+    expect(forced).toHaveLength(28);
+    expect(system).toEqual(forced.map((d) => ({ ...d, selector: ":root:not([data-theme='light'])" })));
+    expect(forced.find((d) => d.prop === 'color-scheme')?.value).toBe('dark');
+  });
+  it('pin: keeps light as the base, so a forced light theme needs no block of its own', () => {
+    const tokens = decls(readCss('tokens.css'));
+    expect(tokens.find((d) => d.selector === ':root' && d.prop === 'color-scheme')?.value).toBe('light');
+    expect(readCss('tokens.css')).not.toMatch(/\[data-theme='light'\]\s*\{/);
+  });
+  it('has no dark rule left that looks at the system only', () => {
+    expect(readCss('tokens.css')).not.toMatch(/@media \(prefers-color-scheme: dark\) \{\s*:root \{/);
+    expect(readCss('styles.css')).not.toMatch(/@media \(prefers-color-scheme: dark\) \{\s*\.code-block/);
+  });
+  it('still reads both themes', () => {
+    expect(themeTokens('light')['--bg']).toBe('#f4f3ef');
+    expect(themeTokens('dark')['--bg']).toBe('#15171a');
+    expect(themeTokens('dark')['--radius-md']).toBe('6px');
+  });
+  it('switches the code colours with the effective theme', () => {
+    const forced = ":root[data-theme='dark'] .code-block span[style]";
+    expect(css('.code-block span[style]', 'color')).toBe('var(--shiki-light)');
+    expect(css(forced, 'color')).toBe('var(--shiki-dark)');
+    expect(css(forced, 'font-style')).toBe('var(--shiki-dark-font-style)');
+    expect(css(forced, 'font-weight')).toBe('var(--shiki-dark-font-weight)');
+    expect(readCss('styles.css')).toMatch(
+      /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme='light'\]\) \.code-block span\[style\] \{\s*color: var\(--shiki-dark\);\s*font-style: var\(--shiki-dark-font-style\);\s*font-weight: var\(--shiki-dark-font-weight\);/,
+    );
   });
 });
 
