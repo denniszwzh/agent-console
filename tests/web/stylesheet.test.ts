@@ -757,6 +757,52 @@ describe('theme switch', () => {
   });
 });
 
+describe('settings dialog', () => {
+  it('takes every font size, radius, layer and transition time in the Settings dialog section from the scales', () => {
+    expect(offScale(decls(section('Settings dialog')))).toEqual([]);
+  });
+  it('opens on the modal layer, above the sidebar drawer', () => {
+    expect(css('.settings-backdrop', 'z-index')).toBe('var(--z-modal)');
+    const t = themeTokens('light');
+    expect(Number(t['--z-modal'])).toBeGreaterThan(Number(t['--z-drawer']));
+  });
+  it('uses the shared icon button: no close-button or svg rules of its own', () => {
+    expect(sheet.filter((d) => /\.settings-close|\.settings-dialog svg/.test(d.selector))).toEqual([]);
+    expect(css('.day-chip-remove', 'color')).toBe('inherit');
+    expect(css('.day-chip-remove', 'opacity')).toBeUndefined();
+    expect(css('.day-chip-remove:disabled', 'opacity')).toBe('0.25');
+  });
+  it('sets its text from the type scale', () => {
+    expect(css('.settings-head h2', 'font-size')).toBe('var(--fs-lg)');
+    expect(css('.settings-section h3', 'font-size')).toBe('var(--fs-md)');
+    expect(css('.settings-hint', 'font-size')).toBe('var(--fs-sm)');
+    expect(css('.day-chip', 'font-size')).toBe('var(--fs-sm)');
+    expect(css('.day-add-input', 'font-size')).toBe('var(--fs-md)');
+    expect(css('.day-add-error', 'font-size')).toBe('var(--fs-sm)');
+  });
+  it('sizes the chips and the add row so that they can grow for fingers', () => {
+    // The touch rules come before this section: a height, min-height or width set here on the same things would undo them.
+    expect(css('.day-chip', 'min-height')).toBe('2rem');
+    expect(css('.day-chip', 'height')).toBeUndefined();
+    expect(css('.day-chip-remove', 'width')).toBeUndefined();
+    expect(css('.day-chip-remove', 'height')).toBeUndefined();
+    expect(css('.day-add', 'align-items')).toBe('stretch');
+    expect(css('.day-add-input', 'height')).toBe('2rem');
+    expect(css('.day-add-input', 'min-height')).toBeUndefined();
+    expect(css('.day-add .btn', 'height')).toBeUndefined();
+    expect(css('.day-add .btn', 'min-height')).toBeUndefined();
+  });
+  it('pin: is a bottom sheet on a narrow or portrait screen', () => {
+    expect(section('Settings dialog')).toMatch(
+      /@media \(max-width: 900px\), \(orientation: portrait\) \{\s*\.settings-backdrop \{\s*padding: 0;\s*place-items: end stretch;/,
+    );
+  });
+  it('pin: stays the last section of the file', () => {
+    const raw = readCss('styles.css');
+    expect(raw.lastIndexOf('/* ---- ')).toBe(raw.indexOf('/* ---- Settings dialog'));
+  });
+});
+
 describe('touch targets', () => {
   const raw = readCss('styles.css');
   // The block's own closing brace is the first one at the start of a line.
