@@ -512,7 +512,7 @@ instruction with a copy button; paste it into Codex if the next turn did not pic
   guard against the real CLI (it costs real tokens).
 - Codex forks run with `-s read-only`, `--disable plugins`, `--disable apps`, `-c features.hooks=false` and every
   configured MCP server disabled by name.
-- Before and after every run the server fingerprints `git status`; any change shows as a red warning in the panel.
+- Before and after every run the server fingerprints `git status`; any change shows as a warning in the turn.
 
 ## Known limitations
 

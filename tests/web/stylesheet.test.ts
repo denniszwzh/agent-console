@@ -155,6 +155,14 @@ describe('callouts', () => {
     expect(css('.callout .hint', 'color')).toBe('var(--text-soft)');
     expect(css('.callout .hint', 'opacity')).toBeUndefined();
   });
+  it.each([['info', 'accent-strong'], ['warn', 'warn'], ['danger', 'danger']])('colours the %s icon', (tone, c) => {
+    expect(css(`.callout-${tone} .callout-icon`, 'color')).toBe(`var(--${c})`);
+  });
+  it('gives only the notices that sit directly in a turn its gutter, and the responding dot no offset', () => {
+    expect(css('.turn > .callout', 'margin-left')).toBe('1.25rem');
+    expect(css('.layout-compact .turn > .callout', 'margin-left')).toBe('0.5rem');
+    expect(readCss('styles.css')).not.toMatch(/\.turn \.callout|\.banner-responding \.responding-dot/);
+  });
   it('has no banner or note rules left', () => {
     expect(readCss('styles.css')).not.toMatch(/\.banner-(danger|scan|stale)|\.banner \.hint|\.banner \{|^\.note/m);
   });

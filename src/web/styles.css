@@ -1767,7 +1767,7 @@ html {
 .layout-compact .tabs {
   padding: 0 0.5rem;
 }
-.layout-compact .turn .callout {
+.layout-compact .turn > .callout {
   margin-left: 0.5rem;
   margin-right: 0.5rem;
 }
@@ -1790,9 +1790,6 @@ html {
 }
 
 /* Main session working on a turn (prompt hook → Stop hook). */
-.banner-responding .responding-dot {
-  margin-top: 0.4rem;
-}
 .responding-text {
   display: flex;
   flex-wrap: wrap;
@@ -2046,7 +2043,7 @@ html {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.turn .callout {
+.turn > .callout {
   margin-left: 1.25rem;
   margin-right: 1.25rem;
 }
