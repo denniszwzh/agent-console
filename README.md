@@ -398,6 +398,11 @@ view is at the bottom; otherwise a **New reply** button appears. Only the newest
 its changed files are tabs above the conversation, and **Integrate conclusions** and **Add file** (the + button at
 the right end of the tab strip) belong to it. Earlier turns are read-only; their changed files open as temporary tabs.
 
+When a reply or a thread's answer finishes while the panel is open, a card appears at the bottom right, just above
+the conclusion bar: click it to go there, or dismiss it. An action that fails (a file that cannot be added, a
+question the server refuses) shows a red card on top of the same stack. It stays until you dismiss it, and the same
+failure happening again is counted on its card instead of being shown twice.
+
 The prompts come from the agent's transcript. The server reads them when a reply arrives, and fills in earlier
 replies in the background after it starts. It skips text the agents inject (system reminders, environment context,
 AGENTS.md, interrupt markers) and shows Agent Console's own "apply the review conclusions" message as a marker. The

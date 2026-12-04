@@ -14,6 +14,7 @@ const PAIRS: [fg: string, bg: string][] = [
   ['--text', '--accent-faint'], ['--text', '--warn-soft'], ['--text', '--danger-soft'], ['--text-soft', '--accent-faint'], ['--text-soft', '--warn-soft'], ['--text-soft', '--danger-soft'], ['--accent-strong', '--accent-faint'],
   ['--danger', '--danger-soft'], ['--warn', '--warn-soft'], ['--ok', '--ok-soft'],
   ['--surface', '--you'], ['--you', '--you-soft'],
+  ['--danger', '--surface'], ['--ok', '--surface'],
 ];
 
 describe('css helpers', () => {
@@ -440,5 +441,32 @@ describe('notification stack', () => {
   it('lines the state icon up with the label', () => {
     expect(css('.notification-label', 'display')).toBe('inline-flex');
     expect(css('.notification-label', 'gap')).toBe('var(--space-1)');
+  });
+  it('draws a failure as the same card with the danger edge and label', () => {
+    expect(css('.notification-failed, .notification-error', 'border-left-color')).toBe('var(--danger)');
+    expect(css('.notification-failed .notification-label, .notification-error .notification-label', 'color')).toBe('var(--danger)');
+  });
+  it('shows the whole error message, wrapped, in a box that scrolls when it is very long', () => {
+    expect(css('.notification-message', 'overflow-wrap')).toBe('anywhere');
+    expect(css('.notification-message', 'max-height')).toBe('8rem');
+    expect(css('.notification-message', 'overflow-y')).toBe('auto');
+    expect(css('.notification-message', 'font-size')).toBe('var(--fs-sm)');
+    expect(css('.notification-message', 'color')).toBe('var(--text-soft)');
+  });
+  it('has no rule left for the old error banner', () => {
+    expect(readCss('styles.css')).not.toMatch(/\.toast\b/);
+  });
+  it('stacks the failures and the finished work as two groups with the gap of the stack', () => {
+    expect(css('.notifications', 'gap')).toBe('0.5rem');
+    expect(css('.notifications-errors, .notifications-finished', 'display')).toBe('flex');
+    expect(css('.notifications-errors, .notifications-finished', 'flex-direction')).toBe('column');
+    // --space-2 is 8px: the 0.5rem of .notifications at the 16px root size.
+    expect(css('.notifications-errors, .notifications-finished', 'gap')).toBe('var(--space-2)');
+    expect(themeTokens('light')['--space-2']).toBe('8px');
+  });
+  it('spaces the content of a failure card with the spacing tokens', () => {
+    expect(css('.notification-body', 'gap')).toBe('var(--space-1)');
+    expect(css('.notification-body', 'padding')).toBe('var(--space-2) var(--space-2) var(--space-2) var(--space-3)');
+    expect(css('.notification-body', 'min-width')).toBe('0');
   });
 });

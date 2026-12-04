@@ -269,20 +269,6 @@ html {
   border-top: 1px solid var(--border);
 }
 
-.toast {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-toast);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.5rem 1.25rem;
-  background: var(--danger-soft);
-  color: var(--danger);
-  border-bottom: 1px solid var(--danger);
-}
-
 /* ---- Sidebar ------------------------------------------------------------ */
 
 .sidebar {
@@ -2300,6 +2286,13 @@ body.reading-resizing {
   max-height: calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);
   overflow-y: auto;
 }
+/* Failures on top (each one an alert), then the finished work (one polite region); the stack scrolls as a whole. */
+.notifications-errors,
+.notifications-finished {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
 .notifications-head {
   display: flex;
   align-items: center;
@@ -2323,7 +2316,8 @@ body.reading-resizing {
   box-shadow: var(--shadow);
   animation: notification-in var(--dur-slow) var(--ease-out);
 }
-.notification-failed {
+.notification-failed,
+.notification-error {
   border-left-color: var(--danger);
 }
 .notification-open {
@@ -2344,6 +2338,23 @@ body.reading-resizing {
 .notification-open:hover {
   background: var(--accent-faint);
 }
+/* A failed action: nothing to open, so the content is not a button. */
+.notification-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+}
+.notification-message {
+  max-height: 8rem;
+  overflow-y: auto;
+  font-size: var(--fs-sm);
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .notification-top {
   display: flex;
   align-items: center;
@@ -2358,7 +2369,8 @@ body.reading-resizing {
   font-weight: 700;
   color: var(--ok);
 }
-.notification-failed .notification-label {
+.notification-failed .notification-label,
+.notification-error .notification-label {
   color: var(--danger);
 }
 .notification-time {

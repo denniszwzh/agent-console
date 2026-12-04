@@ -17,7 +17,7 @@ import { answeringThreadCount } from './unit-context.js';
 import { useSidebarLayout } from './layout.js';
 import { useReadingWidth } from './reading-width.js';
 import { applyPending, optimisticThread, pendingKey, upsertThread, userMessage, type PendingOp } from './pending.js';
-import { detectCompletions, mergeSeen, stackCompletions, unshown, type Completion, type FocusTarget } from './notifications.js';
+import { detectCompletions, mergeSeen, stackCompletions, stackErrors, unshown, type Completion, type ErrorNote, type FocusTarget } from './notifications.js';
 import type { UnitActions } from './unit-context.js';
 import { loadViewState, saveViewState } from './view-state.js';
 
@@ -46,7 +46,7 @@ export function App() {
   unitsRef.current = units;
   const [activity, setActivity] = useState<SessionActivity[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<ErrorNote[]>([]);
   const [unauthorized, setUnauthorized] = useState(false);
   // How this entry authenticates; null until known (or when the server does not say).
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
@@ -107,7 +107,7 @@ export function App() {
     setActivity([]);
     setSelected(null);
     setLoaded(false);
-    setError(null);
+    setErrors([]);
     setNotes([]);
     setFocus(null);
     // The next sign-in starts like a fresh page: what finished meanwhile is part of the first load, not news.
@@ -118,12 +118,18 @@ export function App() {
     if (!modeRef.current) await fetchMode();
   }, [fetchMode]);
 
+  // One card per message: a refresh that keeps failing while the server is down raises a count instead of piling up.
+  const pushError = useCallback((e: unknown) => {
+    const message = e instanceof Error ? e.message : String(e);
+    setErrors((prev) => stackErrors(prev, message));
+  }, []);
+
   const reportError = useCallback(
     (e: unknown) => {
       if (e instanceof ApiError && e.status === 401) void markUnauthorized();
-      else setError(e instanceof Error ? e.message : String(e));
+      else pushError(e);
     },
-    [markUnauthorized],
+    [markUnauthorized, pushError],
   );
 
   const ui = useUiSettings(UI_SETTINGS_CLIENT, reportError);
@@ -140,11 +146,11 @@ export function App() {
     try {
       await api.logout();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      pushError(e);
       return;
     }
     await markUnauthorized();
-  }, [markUnauthorized]);
+  }, [markUnauthorized, pushError]);
 
   const latest = useCallback(<T,>(key: string, load: () => Promise<T>, apply: (v: T) => void) => {
     const n = (seq.current.get(key) ?? 0) + 1;
@@ -481,16 +487,10 @@ export function App() {
         onOpen={openNote}
         onDismiss={(key) => setNotes((prev) => prev.filter((n) => n.key !== key))}
         onClear={() => setNotes([])}
+        errors={errors}
+        onDismissError={(message) => setErrors((prev) => prev.filter((e) => e.message !== message))}
       />
       <div className="main">
-        {error && (
-          <div className="toast" role="alert">
-            <span>Action failed: {error}</span>
-            <button type="button" className="btn ghost small" onClick={() => setError(null)}>
-              Close
-            </button>
-          </div>
-        )}
         {showConversation ? (
           <ConversationView
             key={selected}
