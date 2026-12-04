@@ -3,6 +3,7 @@ import type { FileHref } from '../../shared/file-links.js';
 import type { FilePreview } from '../../shared/types.js';
 import { Callout } from './Callout.js';
 import { CodeBlock } from './CodeBlock.js';
+import { CopyButton } from './CopyButton.js';
 import { Markdown } from './Markdown.js';
 
 /** Files with more lines than this are shown without syntax colouring. */
@@ -47,6 +48,7 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
   const end = Math.max(target.endLine ?? line ?? 0, line ?? 0);
   // A binary preview shows no lines, so no line is past its end.
   const past = line !== undefined && preview !== null && !preview.binary && line > total;
+  const codeLang = colour ? preview?.language : undefined;
   const asDocument = !!preview && (preview.language === 'md' || preview.language === 'markdown') && line === undefined;
 
   useLayoutEffect(() => {
@@ -64,6 +66,14 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
       <div className="file-preview-bar">
         <span className="file-preview-path">{preview.absolutePath}</span>
         <span>Showing the file as it is now; lines may have moved since this reply.</span>
+        {codeLang && !preview.binary && !asDocument && <span className="code-lang">{codeLang}</span>}
+        {!preview.binary && (
+          <CopyButton
+            variant="icon"
+            text={preview.content}
+            label={preview.truncated ? 'Copy the part shown (first 1 MB)' : 'Copy file contents'}
+          />
+        )}
         {review && (
           <button type="button" className="btn primary" onClick={review.onClick} disabled={review.busy}>
             {review.label}
@@ -86,7 +96,7 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
           ) : (
             <CodeBlock
               code={text}
-              lang={colour ? preview.language : undefined}
+              lang={codeLang}
               startLine={1}
               highlight={line !== undefined && !past ? { start: line, end } : undefined}
             />

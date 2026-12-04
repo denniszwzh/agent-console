@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FilePreview } from '../../src/shared/types.js';
 import {
   FilePreviewView,
@@ -166,5 +166,33 @@ describe('FilePreviewView', () => {
     rerender(<FilePreviewView preview={p} target={{ path: 'src/a.txt', line: 4 }} />);
     expect(scroll).toHaveBeenCalledTimes(2);
     expect(container.querySelector('.line.hl .ln')!.textContent).toBe('4');
+  });
+
+  it('offers to copy the previewed file, with the language label to the left of the button', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<FilePreviewView preview={preview({ language: 'js', content: 'const a = 1;' })} target={{ path: 'src/a.js' }} />);
+    const copy = screen.getByRole('button', { name: 'Copy file contents' });
+    const bar = copy.closest('.file-preview-bar')!;
+    const lang = bar.querySelector('.code-lang')!;
+    expect(lang.textContent).toBe('js');
+    expect(lang.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('.code-block .code-lang')).toBeNull();
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('const a = 1;'));
+  });
+
+  // Pin: passes before and after this task (it guards the conditions on the two new bar items).
+  it('offers no copy and no language label for a binary preview', () => {
+    render(<FilePreviewView preview={preview({ binary: true, language: 'js', content: '' })} target={{ path: 'src/a.bin' }} />);
+    expect(screen.queryByRole('button', { name: /^Copy/ })).toBeNull();
+    expect(document.querySelector('.code-lang')).toBeNull();
+  });
+
+  it('says so when only the loaded part of a large file can be copied', () => {
+    render(<FilePreviewView preview={preview({ truncated: true })} target={{ path: 'src/a.txt' }} />);
+    const copy = screen.getByRole('button', { name: 'Copy the part shown (first 1 MB)' });
+    expect(copy.getAttribute('title')).toBe('Copy the part shown (first 1 MB)');
+    expect(screen.queryByRole('button', { name: 'Copy file contents' })).toBeNull();
   });
 });

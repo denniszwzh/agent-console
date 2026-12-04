@@ -1,8 +1,28 @@
+import { Fragment } from 'react';
 import type { Source } from '../../shared/types.js';
+import { countLines, uncoveredLines } from '../source-lines.js';
 import { useUnit } from '../unit-context.js';
 import { BlockView } from './BlockView.js';
 import { Callout } from './Callout.js';
+import { CopyButton } from './CopyButton.js';
 import { ThreadView } from './ThreadView.js';
+
+/** Numbered blank lines between blocks, shown by the code frame so every line of the file has a number. */
+function GapLines({ numbers }: { numbers: number[] }) {
+  if (numbers.length === 0) return null;
+  return (
+    <pre className="code-block numbered source-gap" aria-hidden="true">
+      <code>
+        {numbers.map((n) => (
+          <span className="line" key={n}>
+            <span className="ln">{n}</span>
+            {'\n'}
+          </span>
+        ))}
+      </code>
+    </pre>
+  );
+}
 
 function isMarkdownSource(source: Source): boolean {
   return source.kind === 'reply' || source.language === 'md' || source.language === 'markdown';
@@ -16,12 +36,26 @@ export function SourceView({ source }: { source: Source }) {
     (t) => t.parentThreadId === null && t.anchor.sourceId === source.id && !blockIds.has(t.anchor.blockId),
   );
   const markdown = isMarkdownSource(source);
+  const asText = source.kind === 'file' && !source.binary && !source.image && !source.error;
+  const views = source.blocks.map((b) => (
+    <BlockView key={b.id} block={b} sourceId={source.id} mode={markdown ? 'markdown' : 'code'} lang={source.language} />
+  ));
+  const gaps = markdown ? null : uncoveredLines(source.blocks, countLines(source.content));
 
   return (
     <div className={`source ${markdown ? 'source-markdown' : 'source-code'}`}>
       {source.kind === 'file' && (
-        <div className="source-path" title={source.path}>
-          {source.path}
+        <div className="source-head">
+          <div className="source-path" title={source.path}>
+            {source.path}
+          </div>
+          {asText && (
+            <CopyButton
+              variant="icon"
+              text={source.content}
+              label={source.truncated ? 'Copy the part shown (first 1 MB)' : 'Copy file contents'}
+            />
+          )}
         </div>
       )}
       {source.detectedBy === 'git' && (
@@ -43,15 +77,19 @@ export function SourceView({ source }: { source: Source }) {
       ) : source.binary ? (
         <Callout tone="info">Binary file; the content is not shown.</Callout>
       ) : (
-        source.blocks.map((b) => (
-          <BlockView
-            key={b.id}
-            block={b}
-            sourceId={source.id}
-            mode={markdown ? 'markdown' : 'code'}
-            lang={source.language}
-          />
-        ))
+        markdown || !gaps || source.blocks.length + gaps.tail.length === 0 ? (
+          views
+        ) : (
+          <div className="source-file">
+            {views.map((v, i) => (
+              <Fragment key={v.key}>
+                <GapLines numbers={gaps.before[i]} />
+                {v}
+              </Fragment>
+            ))}
+            <GapLines numbers={gaps.tail} />
+          </div>
+        )
       )}
       {!source.error && !source.binary && !source.image && source.blocks.length === 0 && (
         <Callout tone="info">(empty)</Callout>

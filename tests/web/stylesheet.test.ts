@@ -331,3 +331,37 @@ describe('threads and colour use', () => {
     }
   });
 });
+
+describe('code and file view', () => {
+  it('draws a code file as one frame; its blocks have no frame or gap of their own', () => {
+    expect(css('.source-file', 'background')).toBe('var(--code-bg)');
+    expect(css('.source-file', 'border')).toBe('1px solid var(--border)');
+    expect(css('.source-code .code-block', 'border')).toBe('0');
+    expect(css('.source-code .code-block', 'margin')).toBe('0');
+    expect(css('.source-code .code-block', 'background')).toBe('transparent');
+    // Pin: already true before this task.
+    expect(css('.source-code .block + .block', 'margin-top')).toBe('0');
+  });
+  it('keeps the language label beside the copy button, not on top of the code', () => {
+    expect(css('.code-lang', 'position')).toBeUndefined();
+    expect(css('.code-head', 'min-height')).toBe('1.75rem');
+    expect(css('.file-preview-bar .code-lang', 'margin-left')).toBe('auto');
+    // Without a language label the copy button itself is pushed to the right end.
+    expect(css('.file-preview-bar .copy-btn', 'margin-left')).toBe('auto');
+    expect(css('.file-preview-bar .code-lang + .copy-btn', 'margin-left')).toBe('0');
+    expect(sheet.some((d) => d.selector === '.source-code .code-lang')).toBe(false);
+  });
+  it('shows the copy button of a code block on hover or focus, and always on touch screens', () => {
+    expect(css('.code-head .copy-btn', 'opacity')).toBe('0');
+    // The opacity fade must not drop the icon button's own transitions.
+    expect(css('.code-head .copy-btn', 'transition')).toBe(
+      'opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out)',
+    );
+    expect(css('.code-frame:hover .copy-btn, .code-head .copy-btn:focus-visible', 'opacity')).toBe('1');
+    expect(readCss('styles.css')).toMatch(/@media \(hover: none\) \{\s*\.code-head \.copy-btn \{\s*opacity: 1;/);
+  });
+  it('shows line numbers at full strength', () => {
+    expect(css('.code-block.numbered .ln', 'color')).toBe('var(--muted)');
+    expect(css('.code-block.numbered .ln', 'opacity')).toBeUndefined();
+  });
+});

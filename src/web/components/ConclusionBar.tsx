@@ -4,6 +4,7 @@ import type { ReviewUnit, Thread } from '../../shared/types.js';
 import { firstLine } from '../labels.js';
 import { fire, useUnit } from '../unit-context.js';
 import { Callout } from './Callout.js';
+import { CopyButton } from './CopyButton.js';
 import { Icon } from './Icon.js';
 
 /** One concluded thread in the read-only list shown after the conclusions were handed back. */
@@ -19,24 +20,6 @@ function ConclusionItem({ thread }: { thread: Thread }) {
         <span className={text === null ? 'muted' : undefined}>{text ?? '(no conclusion)'}</span>
       </div>
     </li>
-  );
-}
-
-/** A copy-to-clipboard button that confirms with Copied. */
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
-  return (
-    <button type="button" className="btn small" onClick={() => void copy()}>
-      {copied ? 'Copied' : 'Copy'}
-    </button>
   );
 }
 

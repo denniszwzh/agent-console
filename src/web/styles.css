@@ -865,8 +865,16 @@ html {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
 }
-.source-path {
+.source-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
   margin: -0.75rem 0 1.25rem;
+}
+.source-path {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   color: var(--muted);
@@ -1131,6 +1139,45 @@ html {
 
 /* ---- Code --------------------------------------------------------------- */
 
+/* Fenced code in replies and answers: the frame carries the look, the head row holds the language and copy button. */
+.code-frame {
+  margin: 0 0 1rem;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.code-frame > .code-block {
+  margin: 0;
+  padding-top: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-height: 1.75rem;
+  padding-right: var(--space-1);
+}
+.code-head .copy-btn {
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.code-frame:hover .copy-btn,
+.code-head .copy-btn:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .code-head .copy-btn {
+    opacity: 1;
+  }
+}
 .code-block {
   position: relative;
   margin: 0 0 1rem;
@@ -1163,9 +1210,6 @@ html {
   }
 }
 .code-lang {
-  position: absolute;
-  top: 0.2rem;
-  right: 0.5rem;
   font-family: var(--font-sans);
   font-size: var(--fs-xs);
   color: var(--muted);
@@ -1177,7 +1221,6 @@ html {
   margin-right: 1.25ch;
   text-align: right;
   color: var(--muted);
-  opacity: 0.7;
   user-select: none;
 }
 .code-block .line.hl {
@@ -1209,17 +1252,32 @@ html {
   color: var(--text);
   word-break: break-all;
 }
+.file-preview-bar .code-lang {
+  margin-left: auto;
+}
+.file-preview-bar .copy-btn {
+  margin-left: auto;
+}
+.file-preview-bar .code-lang + .copy-btn {
+  margin-left: 0;
+}
 .file-preview-note {
   margin: 0 0 0.5rem;
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.source-code .code-block {
-  margin-bottom: 0.75rem;
+.source-file {
+  padding: 0.6rem 0;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
-/* The file path above already names the language. */
-.source-code .code-lang {
-  display: none;
+.source-code .code-block {
+  margin: 0;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .mermaid,
