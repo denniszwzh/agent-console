@@ -72,3 +72,33 @@ describe('styles.css uses the tokens', () => {
     expect(all.find((d) => d.selector === '.agent-badge.agent-claude' && d.prop === 'color')?.value).toBe('var(--agent-claude-text)');
   });
 });
+
+describe('scale tokens (outside the parts left for batch 4)', () => {
+  const rest = decls(stripDeferred(readCss('styles.css')));
+  it('sets every font size from the type scale or in em', () => {
+    const bad = rest.filter((d) => d.prop === 'font-size' && !/^var\(--fs-(xs|sm|md|base|lg|xl|2xl|3xl)\)$/.test(d.value) && !/^[\d.]+em$/.test(d.value));
+    expect(bad).toEqual([]);
+  });
+  it('sets every radius from the radius scale', () => {
+    const ok = /^(var\(--radius-(sm|md|lg|pill)\)|0|50%)$/;
+    const bad = rest.filter((d) => d.prop === 'border-radius' && !d.value.split(/\s+/).every((part) => ok.test(part)));
+    expect(bad).toEqual([]);
+  });
+  it('sets every z-index from the layer scale, or 1-5 inside a component', () => {
+    const bad = rest.filter((d) => d.prop === 'z-index' && !/^(var\(--z-(sticky|toast|backdrop|drawer|modal|fullscreen)\)|[1-5])$/.test(d.value));
+    expect(bad).toEqual([]);
+  });
+  it('keeps --radius as an alias for rules that still use it', () => {
+    expect(readCss('tokens.css')).toMatch(/--radius:\s*var\(--radius-lg\)/);
+    expect(themeTokens('light')['--radius']).toBe('10px');
+  });
+  it('declares .main and .turn-prompt-text once each', () => {
+    for (const sel of ['.main', '.turn-prompt-text']) {
+      expect(readCss('styles.css').match(new RegExp(`^${sel.replace('.', '\.')} \{`, 'gm'))).toHaveLength(1);
+    }
+  });
+  it('keeps the body text at the base size and no smaller size than 12px exists', () => {
+    expect(rest.find((d) => d.selector === 'body' && d.prop === 'font-size')?.value).toBe('var(--fs-base)');
+    expect(themeTokens('light')['--fs-xs']).toBe('0.75rem');
+  });
+});
