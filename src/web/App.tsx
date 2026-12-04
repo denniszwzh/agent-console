@@ -21,6 +21,7 @@ import { answeringThreadCount } from './unit-context.js';
 import { useSidebarLayout } from './layout.js';
 import { useReadingWidth } from './reading-width.js';
 import { applyPending, optimisticThread, pendingKey, upsertThread, userMessage, type PendingOp } from './pending.js';
+import { ErrorsContext } from './components/DialogErrors.js';
 import { detectCompletions, mergeSeen, stackCompletions, stackErrors, unshown, type Completion, type ErrorNote, type FocusTarget } from './notifications.js';
 import type { UnitActions } from './unit-context.js';
 import { loadViewState, saveViewState } from './view-state.js';
@@ -457,106 +458,108 @@ export function App() {
   const showConversation = selected !== null && (selectedUnits !== undefined || respondingOnly);
 
   return (
-    <div className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ' sidebar-open' : ''}`}>
-      {layout.open && (
-        <Sidebar
-          sessions={sidebarSessions}
-          shownSessions={shownSessions}
-          projectOrder={ui.settings.projectOrder}
-          recentDays={ui.settings.recentDays}
-          recentDaysOptions={ui.settings.recentDaysOptions}
-          onRecentDaysChange={(days) => ui.change({ kind: 'recentDays', days })}
-          onMoveProject={(move, presentKeys) => ui.change({ kind: 'move', move, presentKeys })}
-          responding={respondingIds}
-          unitsBySession={shownUnits}
-          listState={loaded ? 'ready' : loadFailed ? 'failed' : 'loading'}
-          selectedSession={selected}
-          drawer={layout.compact}
-          onHide={layout.hide}
-          theme={ui.settings.theme}
-          onThemeChange={(theme) => ui.change({ kind: 'theme', theme })}
-          onSignOut={authMode?.mode === 'password' ? () => void signOut() : undefined}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onSelect={(session) => {
-            selectSession(session);
-            // In the drawer, picking a session returns the full screen to the content.
-            if (layout.compact) layout.hide();
-          }}
-        />
-      )}
-      {layout.compact && layout.open && <div className="drawer-backdrop" aria-hidden="true" onClick={layout.hide} />}
-      {switcher.open && (
-        <SessionSwitcher
-          sessions={shownSessions}
-          emptyText={
-            sidebarSessions.length > 0 && shownSessions.length === 0
-              ? `No conversations in the last ${ui.settings.recentDays} day(s).`
-              : undefined
-          }
-          unitsBySession={shownUnits}
-          activity={activity}
-          selectedSession={selected}
-          onSelect={(session) => {
-            selectSession(session);
-            switcher.close();
-            if (layout.compact) layout.hide();
-          }}
-        />
-      )}
-      {settingsOpen && (
-        <SettingsDialog
-          recentDaysOptions={ui.settings.recentDaysOptions}
-          onAddDays={(days) => ui.change({ kind: 'dayOptions', op: 'add', days })}
-          onRemoveDays={(days) => ui.change({ kind: 'dayOptions', op: 'remove', days })}
-          onReset={() => ui.change({ kind: 'dayOptions', op: 'reset' })}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
-      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
-      <Notifications
-        items={notes}
-        titleOf={titleOf}
-        onOpen={openNote}
-        onDismiss={(key) => setNotes((prev) => prev.filter((n) => n.key !== key))}
-        onClear={() => setNotes([])}
-        errors={errors}
-        onDismissError={(message) => setErrors((prev) => prev.filter((e) => e.message !== message))}
-      />
-      <div className="main">
-        {showConversation ? (
-          <ConversationView
-            key={selected}
-            session={selectedSummary}
-            units={selectedUnits ?? []}
-            actionsFor={actionsFor}
-            navToggle={navToggle}
-            responding={selectedActivity}
-            initialAnchor={selected === restored.session ? initialAnchor : null}
-            onAnchorChange={(anchor) => saveViewState({ session: selected, anchor })}
-            focus={focus?.sessionId === selected ? focus : null}
-            readingWidth={reading.width}
-            onReadingWidthChange={reading.setWidth}
-            onShowShortcuts={() => setShortcutsOpen(true)}
+    <ErrorsContext.Provider value={errors}>
+      <div className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ' sidebar-open' : ''}`}>
+        {layout.open && (
+          <Sidebar
+            sessions={sidebarSessions}
+            shownSessions={shownSessions}
+            projectOrder={ui.settings.projectOrder}
+            recentDays={ui.settings.recentDays}
+            recentDaysOptions={ui.settings.recentDaysOptions}
+            onRecentDaysChange={(days) => ui.change({ kind: 'recentDays', days })}
+            onMoveProject={(move, presentKeys) => ui.change({ kind: 'move', move, presentKeys })}
+            responding={respondingIds}
+            unitsBySession={shownUnits}
+            listState={loaded ? 'ready' : loadFailed ? 'failed' : 'loading'}
+            selectedSession={selected}
+            drawer={layout.compact}
+            onHide={layout.hide}
+            theme={ui.settings.theme}
+            onThemeChange={(theme) => ui.change({ kind: 'theme', theme })}
+            onSignOut={authMode?.mode === 'password' ? () => void signOut() : undefined}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onSelect={(session) => {
+              selectSession(session);
+              // In the drawer, picking a session returns the full screen to the content.
+              if (layout.compact) layout.hide();
+            }}
           />
-        ) : (
-          <>
-            {navToggle && <div className="tabs">{navToggle}</div>}
-            {selectedActivity && <RespondingBanner activity={selectedActivity} />}
-            {loadFailed && !loaded ? (
-              <div className="placeholder">
-                <p>Could not load the conversations.</p>
-                <button type="button" className="btn" onClick={() => void loadAll()}>
-                  Retry
-                </button>
-              </div>
-            ) : !loaded || selected ? (
-              <Skeleton kind="conversation" />
-            ) : (
-              <div className="placeholder">Select a conversation in the sidebar to start reviewing.</div>
-            )}
-          </>
         )}
+        {layout.compact && layout.open && <div className="drawer-backdrop" aria-hidden="true" onClick={layout.hide} />}
+        {switcher.open && (
+          <SessionSwitcher
+            sessions={shownSessions}
+            emptyText={
+              sidebarSessions.length > 0 && shownSessions.length === 0
+                ? `No conversations in the last ${ui.settings.recentDays} day(s).`
+                : undefined
+            }
+            unitsBySession={shownUnits}
+            activity={activity}
+            selectedSession={selected}
+            onSelect={(session) => {
+              selectSession(session);
+              switcher.close();
+              if (layout.compact) layout.hide();
+            }}
+          />
+        )}
+        {settingsOpen && (
+          <SettingsDialog
+            recentDaysOptions={ui.settings.recentDaysOptions}
+            onAddDays={(days) => ui.change({ kind: 'dayOptions', op: 'add', days })}
+            onRemoveDays={(days) => ui.change({ kind: 'dayOptions', op: 'remove', days })}
+            onReset={() => ui.change({ kind: 'dayOptions', op: 'reset' })}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+        {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+        <Notifications
+          items={notes}
+          titleOf={titleOf}
+          onOpen={openNote}
+          onDismiss={(key) => setNotes((prev) => prev.filter((n) => n.key !== key))}
+          onClear={() => setNotes([])}
+          errors={errors}
+          onDismissError={(message) => setErrors((prev) => prev.filter((e) => e.message !== message))}
+        />
+        <div className="main">
+          {showConversation ? (
+            <ConversationView
+              key={selected}
+              session={selectedSummary}
+              units={selectedUnits ?? []}
+              actionsFor={actionsFor}
+              navToggle={navToggle}
+              responding={selectedActivity}
+              initialAnchor={selected === restored.session ? initialAnchor : null}
+              onAnchorChange={(anchor) => saveViewState({ session: selected, anchor })}
+              focus={focus?.sessionId === selected ? focus : null}
+              readingWidth={reading.width}
+              onReadingWidthChange={reading.setWidth}
+              onShowShortcuts={() => setShortcutsOpen(true)}
+            />
+          ) : (
+            <>
+              {navToggle && <div className="tabs">{navToggle}</div>}
+              {selectedActivity && <RespondingBanner activity={selectedActivity} />}
+              {loadFailed && !loaded ? (
+                <div className="placeholder">
+                  <p>Could not load the conversations.</p>
+                  <button type="button" className="btn" onClick={() => void loadAll()}>
+                    Retry
+                  </button>
+                </div>
+              ) : !loaded || selected ? (
+                <Skeleton kind="conversation" />
+              ) : (
+                <div className="placeholder">Select a conversation in the sidebar to start reviewing.</div>
+              )}
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </ErrorsContext.Provider>
   );
 }

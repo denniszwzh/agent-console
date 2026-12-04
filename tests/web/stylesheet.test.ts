@@ -540,6 +540,45 @@ describe('notification stack', () => {
   });
 });
 
+describe('errors in dialogs', () => {
+  it('draws a failure inside a dialog as a readable danger note', () => {
+    expect(css('.dialog-error', 'background')).toBe('var(--danger-soft)');
+    expect(css('.dialog-error', 'color')).toBe('var(--text)');
+    expect(css('.dialog-error', 'font-size')).toBe('var(--fs-md)');
+    expect(css('.dialog-error', 'border-radius')).toBe('var(--radius-md)');
+    expect(css('.dialog-error', 'overflow-wrap')).toBe('anywhere');
+    // Never squeezed by the list it is in: a list that is too long scrolls.
+    expect(css('.dialog-error', 'flex')).toBe('none');
+    expect(css('.dialog-error .icon', 'color')).toBe('var(--danger)');
+    for (const theme of ['light', 'dark'] as const) {
+      const t = themeTokens(theme);
+      expect(contrast(t['--text']!, t['--danger-soft']!)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t['--danger']!, t['--danger-soft']!)).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it('floats them at the bottom of a full-screen diagram, clear of its tools at the top', () => {
+    const sel = '.diagram-overlay > .dialog-errors';
+    expect(css(sel, 'position')).toBe('absolute');
+    expect(css(sel, 'bottom')).toBe('var(--space-2)');
+    expect(css(sel, 'left')).toBe('50%');
+    expect(css(sel, 'transform')).toBe('translateX(-50%)');
+    expect(css(sel, 'width')).toBe('min(30rem, calc(100% - 2rem))');
+    expect(css(sel, 'z-index')).toBe('1');
+    expect(css('.diagram-full .diagram-toolbar', 'right')).toBe('0.4rem');
+  });
+  it('lets a long list over a full-screen diagram scroll instead of covering the diagram', () => {
+    const sel = '.diagram-overlay > .dialog-errors';
+    expect(css(sel, 'max-height')).toBe('40%');
+    expect(css(sel, 'overflow-y')).toBe('auto');
+    // Inside the two dialogs the dialog itself scrolls, so the list has no limit of its own there.
+    expect(css('.dialog-errors', 'max-height')).toBeUndefined();
+  });
+  it('keeps the rules in the Notifications section', () => {
+    expect(section('Notifications')).toMatch(/^\.dialog-errors \{/m);
+    expect(offScale(decls(section('Notifications')))).toEqual([]);
+  });
+});
+
 describe('skeleton', () => {
   it('draws quiet bars from the border colour and the radius scale, and pulses them', () => {
     expect(css('.skeleton-head, .skeleton-line', 'background')).toBe('var(--border-strong)');

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { DEFAULT_RECENT_DAYS_OPTIONS } from '../../shared/ui-settings.js';
 import { dayCount, parseDayOption } from '../day-options.js';
 import { useModal } from '../modal.js';
+import { DialogErrors } from './DialogErrors.js';
 import { Icon } from './Icon.js';
 
 interface Props {
@@ -72,6 +73,7 @@ export function SettingsDialog({ recentDaysOptions, onAddDays, onRemoveDays, onR
             <Icon name="x" />
           </button>
         </div>
+        <DialogErrors />
         <section className="settings-section">
           <h3 id={`${titleId}-days`}>Time filter options</h3>
           <p className="settings-hint">The day counts the sidebar&apos;s time filter offers. All time is always there.</p>

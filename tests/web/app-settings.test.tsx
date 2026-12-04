@@ -87,4 +87,20 @@ describe('App settings panel', () => {
     fireEvent.keyDown(window, { key: 's', code: 'KeyS', altKey: true });
     expect(document.querySelector('.switcher')).not.toBeNull();
   });
+  it('shows a failed save inside the settings, where it can be seen and heard, and keeps its card for afterwards', async () => {
+    h.saveUiSettings.mockReset().mockRejectedValue(new Error('offline'));
+    render(<App />);
+    await screen.findByText('alpha', { selector: '.project-name' });
+    await openSettings();
+    const box = screen.getByLabelText('Days to add');
+    fireEvent.change(box, { target: { value: '10' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    await waitFor(() => expect(dialog.querySelector('.dialog-errors')?.textContent).toBe('offline'));
+    expect(dialog.querySelector('.dialog-error')!.getAttribute('role')).toBe('alert');
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('.dialog-errors')).toBeNull();
+    expect(document.querySelector('.notification-error .notification-message')!.textContent).toBe('offline');
+  });
 });

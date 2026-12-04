@@ -2,6 +2,7 @@ import { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useModal } from '../modal.js';
 import { SHORTCUTS } from '../shortcuts.js';
+import { DialogErrors } from './DialogErrors.js';
 import { Icon } from './Icon.js';
 
 /** The list of keyboard shortcuts. Closes with Escape, the close button or a click outside. */
@@ -18,6 +19,7 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
             <Icon name="x" />
           </button>
         </div>
+        <DialogErrors />
         <dl className="shortcuts-list">
           {SHORTCUTS.map((s) => (
             <div key={s.label} className="shortcuts-row">

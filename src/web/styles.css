@@ -2541,6 +2541,45 @@ body.reading-resizing {
   }
 }
 
+/* Failures reported while a modal dialog is open, shown inside it: the stack is behind the backdrop and inert then. */
+.dialog-errors {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+.dialog-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--text);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+  flex: none; /* never squeezed: a list that is too long scrolls instead */
+}
+.dialog-error .icon {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--danger);
+}
+/* A full-screen diagram has no dialog body to hold them: they float at its bottom edge, clear of the tools, and a
+   long list scrolls instead of covering the diagram. */
+.diagram-overlay > .dialog-errors {
+  position: absolute;
+  bottom: var(--space-2);
+  left: 50%;
+  z-index: 1;
+  width: min(30rem, calc(100% - 2rem));
+  max-height: 40%;
+  margin: 0;
+  overflow-y: auto;
+  transform: translateX(-50%);
+}
+
 /* ---- Skeleton ----------------------------------------------------------- */
 
 /* Stands in for a conversation, a file or the session list while it loads. The bars appear only after 300 ms (Skeleton.tsx). */

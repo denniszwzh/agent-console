@@ -408,6 +408,8 @@ When a reply or a thread's answer finishes while the panel is open, a card appea
 the conclusion bar: click it to go there, or dismiss it. An action that fails (a file that cannot be added, a
 question the server refuses) shows a card with a red edge on top of the same stack. It stays until you dismiss it,
 and the same failure happening again is counted on its card instead of being shown twice.
+While a dialog is open (the settings, the shortcut list, a full-screen diagram), a failure is shown inside that
+dialog as well; its card is still in the stack when the dialog closes.
 
 While the session list, the conversations or a file preview load, a grey placeholder is shown (only when loading takes
 longer than about a third of a second); the sidebar does not say "No replies yet" before the list has arrived. If the
