@@ -115,7 +115,7 @@ describe('sign-in screen', () => {
   });
 
   it('a successful login loads the stored ui settings', async () => {
-    server.settings = { revision: 1, projectOrder: [], recentDays: 3, recentDaysOptions: [1, 3, 7, 14, 30] };
+    server.settings = { revision: 1, projectOrder: [], recentDays: 3, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' };
     render(<App />);
     await screen.findByRole('heading', { name: 'Sign in' });
     typeCredentials('me', 'correct horse battery');

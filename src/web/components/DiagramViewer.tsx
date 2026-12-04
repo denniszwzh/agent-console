@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { svgDataUrl } from '../svg.js';
+import { DialogErrors } from './DialogErrors.js';
 import { Icon } from './Icon.js';
 
 export const MIN_ZOOM = 0.1;
@@ -366,6 +367,7 @@ function FullScreen({ svg, url, size, onClose }: { svg: string; url: string; siz
       onPointerDown={onBackdropDown}
       onClick={onBackdropClick}
     >
+      <DialogErrors />
       <ZoomFrame
         url={url}
         alt="Mermaid diagram"

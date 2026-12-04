@@ -14,8 +14,8 @@ let followUp: (threadId: string, text: string) => Promise<Thread>;
 vi.mock('../../src/web/api.js', async (orig) => ({
   ...(await orig<typeof import('../../src/web/api.js')>()),
   api: {
-    uiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] }),
-    saveUiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] }),
+    uiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' }),
+    saveUiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' }),
     authMode: async () => ({ mode: 'token' }),
     sessions: async () => sessions,
     activity: async () => [],
@@ -55,7 +55,7 @@ afterEach(() => {
 
 async function askAbout(paragraph: string, question: string) {
   const block = (await screen.findByText(paragraph)).closest('.block') as HTMLElement;
-  fireEvent.click(within(block).getByRole('button', { name: 'Ask' }));
+  fireEvent.click(within(block).getByRole('button', { name: 'Ask about this paragraph' }));
   fireEvent.change(within(block).getByPlaceholderText('Ask about this passage…'), { target: { value: question } });
   await act(async () => {
     fireEvent.click(within(block).getByRole('button', { name: 'Send' }));
@@ -72,7 +72,7 @@ describe('App shows questions before the server answers', () => {
 
     // The server has not answered yet.
     expect(within(block).queryByPlaceholderText('Ask about this passage…')).toBeNull();
-    expect(within(block).getByText('Why first?')).toBeTruthy();
+    expect(within(block).getByText('Why first?', { selector: '.msg-user-text' })).toBeTruthy();
     expect(within(block).getByText('Answering…')).toBeTruthy();
 
     const real = makeThread('t-real', anchorOn(unit), {
@@ -85,7 +85,8 @@ describe('App shows questions before the server answers', () => {
       slow.resolve(real);
     });
     await waitFor(() => expect(document.querySelector('[data-thread-id="t-real"]')).not.toBeNull());
-    expect(within(block).getAllByText('Why first?')).toHaveLength(1);
+    expect(block.querySelectorAll('[data-thread-id]')).toHaveLength(1);
+    expect(within(block).getAllByText('Why first?', { selector: '.msg-user-text' })).toHaveLength(1);
   });
 
   it('a question the server refuses is withdrawn and put back in the composer', async () => {
@@ -102,6 +103,27 @@ describe('App shows questions before the server answers', () => {
     expect(within(block).queryByText('Answering…')).toBeNull();
     const textarea = within(block).getByPlaceholderText('Ask about this passage…') as HTMLTextAreaElement;
     expect(textarea.value).toBe('Why first?');
+  });
+
+  it('a refused question is reported in a card that counts a second try and stays until dismissed', async () => {
+    addThread = vi.fn(async () => {
+      throw new ApiError('parent thread is busy', 409);
+    });
+    render(<App />);
+    const block = await askAbout('First paragraph.', 'Why first?');
+    const errors = () => [...document.querySelectorAll<HTMLElement>('.notification-error')];
+    await waitFor(() => expect(errors()).toHaveLength(1));
+    expect(screen.getByRole('alert').textContent).toContain('parent thread is busy');
+
+    // The composer came back with the question: send it again.
+    await act(async () => {
+      fireEvent.click(within(block).getByRole('button', { name: 'Send' }));
+    });
+    await waitFor(() => expect(errors()[0]!.textContent).toContain('Action failed (2 times)'));
+    expect(errors()).toHaveLength(1);
+
+    fireEvent.click(within(errors()[0]!).getByRole('button', { name: 'Dismiss' }));
+    expect(errors()).toHaveLength(0);
   });
 
   it('a follow-up is shown answering at once and comes back to the composer if it fails', async () => {
@@ -139,7 +161,7 @@ describe('App keeps text typed while an earlier question was pending', () => {
     addThread = vi.fn(() => slow.promise);
     render(<App />);
     const block = await askAbout('First paragraph.', 'Why first?');
-    fireEvent.click(within(block).getByRole('button', { name: 'Ask' }));
+    fireEvent.click(within(block).getByRole('button', { name: '1 thread; ask another question' }));
     fireEvent.change(within(block).getByPlaceholderText('Ask about this passage…'), { target: { value: 'Something else' } });
     await act(async () => {
       slow.reject(new ApiError('boom', 500));

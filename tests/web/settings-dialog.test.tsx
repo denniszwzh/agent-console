@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SettingsDialog } from '../../src/web/components/SettingsDialog.js';
@@ -154,6 +156,17 @@ describe('SettingsDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves an Escape that belongs to an input-method composition alone', () => {
+    const { onClose } = renderDialog();
+    const composing = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(composing);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(composing.defaultPrevented).toBe(false);
+    const plain = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    window.dispatchEvent(plain);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps Tab inside the dialog', () => {
     renderDialog();
     const focusable = [...screen.getByRole('dialog').querySelectorAll<HTMLElement>('button:not(:disabled), input')];
@@ -175,5 +188,26 @@ describe('SettingsDialog', () => {
     unmount();
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+
+  it('draws its close and remove buttons as icon buttons with the shared icon', () => {
+    renderDialog();
+    const close = screen.getByRole('button', { name: 'Close settings' });
+    expect(close.className).toBe('icon-btn');
+    expect(close.getAttribute('title')).toBe('Close (Esc)');
+    expect(close.querySelector('svg.icon[aria-hidden="true"]')).not.toBeNull();
+    const remove = screen.getByRole('button', { name: 'Remove 7 days' });
+    expect(remove.className).toBe('icon-btn day-chip-remove');
+    expect(remove.getAttribute('title')).toBe('Remove');
+    expect(remove.querySelector('svg.icon')).not.toBeNull();
+    expect(document.querySelectorAll('.settings-dialog svg:not(.icon)')).toHaveLength(0);
+  });
+
+  it('shares its modal behaviour with the other dialogs instead of keeping a copy', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/web/components/SettingsDialog.tsx'), 'utf8');
+    expect(src).toContain('useModal(dialogRef, onClose,');
+    expect(src).not.toContain("addEventListener('keydown'");
+    expect(src).not.toContain("setAttribute('inert'");
+    expect(src).not.toContain('<svg');
   });
 });

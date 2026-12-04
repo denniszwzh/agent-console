@@ -32,6 +32,7 @@ export function ThreadView({ thread, blockText }: Props) {
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const question = thread.messages.find((m) => m.role === 'user')?.content ?? '';
   const { status } = thread;
+  const summary = firstLine(question, 80);
 
   // A notification for this thread (or one under it) was clicked: unfold so it can be shown.
   const reveal = useReveal();
@@ -47,7 +48,7 @@ export function ThreadView({ thread, blockText }: Props) {
       <header className="thread-head">
         <button
           type="button"
-          className="icon-btn thread-toggle"
+          className="thread-toggle"
           aria-expanded={open}
           onClick={() => {
             const next = !open;
@@ -56,10 +57,12 @@ export function ThreadView({ thread, blockText }: Props) {
           }}
         >
           <Icon name={open ? 'chevron-down' : 'chevron-right'} />
-          <span className="sr-only">{open ? 'Collapse' : 'Expand'}</span>
+          <StatusPill status={status} />
+          {summary && <span className="thread-summary">{summary}</span>}
+          <span className="thread-count">
+            {thread.messages.length} {thread.messages.length === 1 ? 'message' : 'messages'}
+          </span>
         </button>
-        <StatusPill status={status} />
-        {!open && <span className="thread-summary">{firstLine(question, 80)}</span>}
       </header>
       {open && (
         <div className={`thread-body${revealed ? ' thread-reveal' : ''}`}>

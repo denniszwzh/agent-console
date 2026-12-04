@@ -1,9 +1,16 @@
 // Starts Agent Console against a throwaway data directory filled with demo sessions, so UI changes can be
 // checked by eye. Only use it with a disposable directory: the script wipes and rewrites <home>/units.
-// Usage: node scripts/demo-panel.mjs [--home <dir>] [--port <n>]
-//   Defaults: home = <os.tmpdir()>/agent-console-demo, port = 4427.
+// Usage: node scripts/demo-panel.mjs [--home <dir>] [--port <n>] [--slow <ms>] [--finish]
+//   Defaults: home = <os.tmpdir()>/agent-console-demo, port = 4427, slow = 0.
+//   --slow <ms>: delay every /api/ request by this many milliseconds (0 to 10000), so the loading skeletons can be seen.
+//   --finish: start no server; mark one thread of unit-a3 answered and one failed, to look at the notification and
+//     error cards. Run it while the demo panel runs in another process. --finish must use the same --home as the
+//     running panel, and accepts no --port or --slow.
 // Run "npm run build" first; the server is started from dist/.
+// Review-surface states seeded on purpose: an expired thread (unit-a1), a nested thread plus a plain-text file whose
+// change was only detected by mtime (unit-a3), and a conclusion-run error banner (unit-b1).
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -20,13 +27,22 @@ function fail(message) {
 }
 
 function parseArgs(argv) {
-  const out = { home: path.join(os.tmpdir(), 'agent-console-demo'), port: 4427 };
+  const out = { home: path.join(os.tmpdir(), 'agent-console-demo'), port: 4427, slow: 0, finish: false, portGiven: false, slowGiven: false };
+  const usage = 'Usage: node scripts/demo-panel.mjs [--home <dir>] [--port <n>] [--slow <ms>] [--finish]';
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--home' && argv[i + 1]) out.home = argv[++i];
-    else if (argv[i] === '--port' && argv[i + 1]) out.port = Number(argv[++i]);
-    else fail(`Unknown or incomplete argument: ${argv[i]}\nUsage: node scripts/demo-panel.mjs [--home <dir>] [--port <n>]`);
+    else if (argv[i] === '--port' && argv[i + 1]) {
+      out.port = Number(argv[++i]);
+      out.portGiven = true;
+    } else if (argv[i] === '--slow' && argv[i + 1]) {
+      out.slow = Number(argv[++i]);
+      out.slowGiven = true;
+    } else if (argv[i] === '--finish') out.finish = true;
+    else fail(`Unknown or incomplete argument: ${argv[i]}\n${usage}`);
   }
+  if (out.finish && (out.portGiven || out.slowGiven)) fail('--finish starts no server: use it with --home only.');
   if (!Number.isInteger(out.port) || out.port < 1 || out.port > 65535) fail('Invalid --port.');
+  if (!Number.isInteger(out.slow) || out.slow < 0 || out.slow > 10000) fail('Invalid --slow.');
   return out;
 }
 
@@ -41,7 +57,7 @@ function canonical(p) {
 }
 
 // Step 1: argument parsing and the two guards. Nothing is written before both pass.
-const { home: homeArg, port } = parseArgs(process.argv.slice(2));
+const { home: homeArg, port, slow, finish } = parseArgs(process.argv.slice(2));
 const home = path.resolve(homeArg);
 
 const realHomes = [path.join(os.homedir(), '.agent-console')];
@@ -62,6 +78,26 @@ if (!fs.existsSync(path.join(repo, 'dist/server/main.js'))) fail('Run "npm run b
 
 // Step 3: marker, fresh units directory, config.
 const { splitBlocks } = await import(pathToFileURL(path.join(repo, 'dist/shared/blocks.js')).href);
+
+// --finish: edit the units of the demo panel that is already running, then stop. Runs after the guards and before the
+// units directory is wiped. It must not use anything declared below (msg, ago, reply, file, thread).
+if (finish) {
+  const f = path.join(home, 'units', 'unit-a3.json');
+  if (!fs.existsSync(path.join(home, MARKER)) || !fs.existsSync(f)) fail('Start the demo panel first (node scripts/demo-panel.mjs).');
+  const u = JSON.parse(fs.readFileSync(f, 'utf8'));
+  const t = u.threads[1];
+  const draft = u.threads.find((x) => x.status === 'draft');
+  if (t.status !== 'answering' || !draft) fail('Already finished: restart the demo panel first.');
+  t.status = 'awaiting';
+  const content = 'The first one. The other two only made it hard to see.';
+  t.messages.push({ id: `${t.id}-m1`, role: 'assistant', content, createdAt: new Date().toISOString(), blocks: splitBlocks(content, 'markdown') });
+  draft.status = 'error';
+  draft.error = 'the fork exited with code 1 (rate limited)';
+  fs.writeFileSync(f, JSON.stringify(u));
+  console.log('Marked one thread answered and one failed in unit-a3. The panel shows them after its next reload of that conversation (any action in it, such as adding a file).');
+  process.exit(0);
+}
+
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(path.join(home, MARKER), 'Created by scripts/demo-panel.mjs. Safe to delete.\n');
 const unitsDir = path.join(home, 'units');
@@ -92,11 +128,12 @@ const msg = (id, role, content, min) => ({
 let tn = 0;
 function thread(unit, source, blockIndex, status, messages, extra = {}) {
   const b = source.blocks[Math.min(blockIndex, source.blocks.length - 1)];
-  const id = `th-${++tn}`;
+  // An explicit id does not advance the counter, so the auto-numbered ids of the other threads stay put.
+  const id = extra.id ?? `th-${++tn}`;
   return {
     id,
     unitId: unit,
-    parentThreadId: null,
+    parentThreadId: extra.parentThreadId ?? null,
     anchor: { sourceId: source.id, blockId: b.id, quote: extra.quote ?? b.text, headingPath: b.headingPath, startLine: b.startLine, endLine: b.endLine },
     forkFromSessionId: 'fork-src',
     sessionId: `fork-${id}`,
@@ -192,7 +229,8 @@ const cwdA = repo;
 // Session A, turn 1: expired.
 {
   const r = reply('reply', `I looked at the three failing tests. All of them build a path with a hard-coded \`/\` separator, which is why they only fail on Windows.\n\nI have not changed anything yet. Should I switch them to \`path.join\`?`);
-  units.push({ id: 'unit-a1', agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(190), reply: r, files: [], threads: [], status: 'stale', delivered: false, warnings: [], prompts: [{ text: 'Why do the link-scope tests fail on Windows only?', at: ago(195) }] });
+  const expired = thread('unit-a1', r, 1, 'expired', [['user', 'Which of the three tests fails first?'], ['assistant', 'The one in `link-scope.test.ts`, line 12.']], { id: 'th-expired' });
+  units.push({ id: 'unit-a1', agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(190), reply: r, files: [], threads: [expired], status: 'stale', delivered: false, warnings: [], prompts: [{ text: 'Why do the link-scope tests fail on Windows only?', at: ago(195) }] });
 }
 // Session A, turn 2: submitted with conclusions.
 {
@@ -207,6 +245,8 @@ const cwdA = repo;
   const r = reply('reply', RICH);
   const f1 = file('f1', 'src/server/link-scope.ts', CODE, 'ts');
   const f2 = file('f2', 'docs/release-notes.md', NOTES, 'md', { detectedBy: 'git' });
+  const TODO = `\n\nShip the link-scope fix\nRedeploy on port 4317\n\nCheck macOS case-insensitive volumes\n\n\nAsk about the Windows UNC case\nWrite the release notes\n\n\n`;
+  const f3 = file('f3', 'notes/todo.txt', TODO, undefined, { detectedBy: 'mtime' });
   const u = 'unit-a3';
   const threads = [
     thread(u, r, 1, 'awaiting', [
@@ -220,7 +260,10 @@ const cwdA = repo;
     thread(u, r, 8, 'error', [['user', 'Is AppData blocked on macOS too?']], { error: 'the fork exited with code 1 (rate limited)' }),
     thread(u, r, 12, 'awaiting', [['user', 'Why not check macOS?'], ['assistant', 'No macOS machine was available in this session.']]),
   ];
-  units.push({ id: u, agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(12), reply: r, files: [f1, f2], threads, status: 'open', delivered: false, warnings: [{ at: ago(5), threadId: 'th-3', paths: ['src/server/link-scope.ts'] }], scanNotice: { omitted: 4, incomplete: false }, prompts: [{ text: 'The preview tab is empty when I click a file link from a worktree session. Find out why and fix it.\nKeep the sensitive file block.', at: ago(40) }, { text: 'Also tell me what you did not verify.', at: ago(38) }] });
+  // A thread on a block of the first thread's first answer; appended last so threads[1] keeps its place.
+  const answer = threads[0].messages[1];
+  threads.push(thread(u, { id: `msg:${answer.id}`, blocks: answer.blocks }, 1, 'awaiting', [['user', 'Which of the two steps should I fix first?'], ['assistant', 'The early return: it is the one that hides the file.']], { id: 'th-nested', parentThreadId: threads[0].id }));
+  units.push({ id: u, agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(12), reply: r, files: [f1, f2, f3], threads, status: 'open', delivered: false, warnings: [{ at: ago(5), threadId: 'th-3', paths: ['src/server/link-scope.ts'] }], scanNotice: { omitted: 4, incomplete: false }, prompts: [{ text: 'The preview tab is empty when I click a file link from a worktree session. Find out why and fix it.\nKeep the sensitive file block.', at: ago(40) }, { text: 'Also tell me what you did not verify.', at: ago(38) }] });
 }
 
 // Session B (codex), same project, main checkout.
@@ -230,7 +273,7 @@ const cwdA = repo;
   const r = reply('reply', `Added the sidebar toolbar with **Collapse all** and **Expand all**.\n\nThe buttons live in \`SidebarToolbar.tsx\`. State is saved to \`ui-settings.json\` so every tab stays in sync.\n\n- 362 web tests pass.\n- Light and dark themes checked.`);
   const u = 'unit-b1';
   const t = thread(u, r, 1, 'awaiting', [['user', 'Why server-side storage rather than localStorage?'], ['assistant', 'So the remote entry and the local entry show the same order.']]);
-  units.push({ id: u, agent: 'codex', sessionId: B, cwd: cwdB, createdAt: ago(55), reply: r, files: [], threads: [t], status: 'open', delivered: false, warnings: [], prompts: [{ text: 'Add collapse/expand all buttons to the sidebar.', at: ago(70) }] });
+  units.push({ id: u, agent: 'codex', sessionId: B, cwd: cwdB, createdAt: ago(55), reply: r, files: [], threads: [t], status: 'open', delivered: false, integrationError: 'the conclusion run for 1 thread timed out', warnings: [], prompts: [{ text: 'Add collapse/expand all buttons to the sidebar.', at: ago(70) }] });
 }
 
 // Other projects, to fill the sidebar.
@@ -253,6 +296,17 @@ for (const u of units) fs.writeFileSync(path.join(unitsDir, `${u.id}.json`), JSO
 
 // Step 4: start the server (it does not open a browser) against the demo directory.
 process.env.AGENT_CONSOLE_HOME = home;
+if (slow > 0) {
+  // Demo only: lets the loading skeletons be seen. Fastify handles requests through the http server's "request" event.
+  const emit = http.Server.prototype.emit;
+  http.Server.prototype.emit = function (name, ...args) {
+    if (name === 'request' && typeof args[0]?.url === 'string' && args[0].url.startsWith('/api/')) {
+      setTimeout(() => emit.call(this, name, ...args), slow);
+      return true;
+    }
+    return emit.call(this, name, ...args);
+  };
+}
 const { start } = await import(pathToFileURL(path.join(repo, 'dist/server/main.js')).href);
 await start();
 

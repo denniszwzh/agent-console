@@ -326,6 +326,7 @@ describe('static web UI', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('Agent Console');
     expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(res.headers['content-security-policy']).toMatch(/(^|; )script-src 'self'(;|$)/);
     expect((await app.inject({ method: 'GET', url: '/', headers: { host: 'evil.com' } })).statusCode).toBe(403);
     expect((await app.inject({ method: 'GET', url: '/api/sessions', headers: { host: HOST } })).statusCode).toBe(401);
   });

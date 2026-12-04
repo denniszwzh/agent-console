@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ReviewUnit } from '../../shared/types.js';
-import { DEFAULT_RECENT_DAYS_OPTIONS } from '../../shared/ui-settings.js';
+import { DEFAULT_RECENT_DAYS_OPTIONS, type Theme } from '../../shared/ui-settings.js';
 import type { SessionSummary } from '../api.js';
 import { groupSessions, readCollapsedGroups, writeCollapsedGroups } from '../grouping.js';
-import { formatTime, sessionTitle } from '../labels.js';
+import { formatRelative, formatTime, lastChanged, sessionTitle } from '../labels.js';
 import {
   dragShift,
   dragTargetIndex,
@@ -14,7 +14,12 @@ import {
   type Span,
 } from '../project-order.js';
 import { answeringThreadCount } from '../unit-context.js';
+import { Icon } from './Icon.js';
+import { useNow } from './Responding.js';
+import { Skeleton } from './Skeleton.js';
 import { SidebarToolbar } from './SidebarToolbar.js';
+import { ThemeSwitch } from './ThemeSwitch.js';
+import { WorktreeChip } from './WorktreeChip.js';
 
 interface Props {
   /** All sessions, unfiltered. */
@@ -34,6 +39,8 @@ interface Props {
   /** Session ids whose main session is working on a turn right now. */
   responding?: ReadonlySet<string>;
   unitsBySession: Record<string, ReviewUnit[] | undefined>;
+  /** Where the first load stands. Until it is `ready`, an empty list is not yet "no replies". Defaults to `ready`. */
+  listState?: 'loading' | 'failed' | 'ready';
   selectedSession: string | null;
   onSelect(sessionId: string): void;
   /** Hides the sidebar (collapse when docked, close when shown as a drawer). */
@@ -42,6 +49,10 @@ interface Props {
   drawer?: boolean;
   /** Opens the settings; without it the Settings button is not shown. */
   onOpenSettings?(): void;
+  /** The stored theme; with `onThemeChange`, shows the theme switch at the bottom. */
+  theme?: Theme;
+  /** Without it the theme switch is not shown. */
+  onThemeChange?(theme: Theme): void;
   /** Present on the password-protected entry: shows a Sign out button at the bottom. */
   onSignOut?(): void;
 }
@@ -92,14 +103,19 @@ export function Sidebar({
   onMoveProject,
   responding,
   unitsBySession,
+  listState = 'ready',
   selectedSession,
   onSelect,
   onHide,
   drawer,
   onOpenSettings,
+  theme = 'system',
+  onThemeChange,
   onSignOut,
 }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsedGroups);
+  // The rows say how long ago each session last changed; half a minute is fine enough for "N min ago".
+  const now = useNow(30_000);
   // Units still loading count as replied, so the groups do not reorder while the page loads.
   const hasReplies = (id: string) => {
     const units = unitsBySession[id];
@@ -296,16 +312,13 @@ export function Sidebar({
         <span>Agent Console</span>
         <span className="sidebar-title-actions">
           {onOpenSettings && (
-            <button type="button" className="btn ghost small sidebar-settings" aria-label="Settings" title="Settings" onClick={onOpenSettings}>
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-                <path d="M4 7h9M19 7h1M4 17h3M13 17h7" />
-                <path d="M16 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M10 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5" />
-              </svg>
+            <button type="button" className="icon-btn sidebar-settings" aria-label="Settings" title="Settings" onClick={onOpenSettings}>
+              <Icon name="settings" />
             </button>
           )}
           {onHide && (
-            <button type="button" className="btn ghost small sidebar-hide" aria-label="Hide sidebar" title="Hide sidebar" onClick={onHide}>
-              «
+            <button type="button" className="icon-btn sidebar-hide" aria-label="Hide sidebar" title="Hide sidebar" onClick={onHide}>
+              <Icon name="panel-left" />
             </button>
           )}
         </span>
@@ -317,7 +330,9 @@ export function Sidebar({
         onCollapseAll={() => setAll(new Set(allGroups.map((g) => g.key)))}
         onExpandAll={() => setAll(new Set())}
       />
-      {sessions.length === 0 && (
+      {sessions.length === 0 && listState === 'loading' && <Skeleton kind="sidebar" />}
+      {sessions.length === 0 && listState === 'failed' && <p className="sidebar-empty">The conversations could not be loaded.</p>}
+      {sessions.length === 0 && listState === 'ready' && (
         <p className="sidebar-empty">No replies yet. Talk to Claude Code or Codex in the terminal and the replies show up here.</p>
       )}
       {sessions.length > 0 && shownSessions.length === 0 && (
@@ -361,9 +376,9 @@ export function Sidebar({
                   </span>
                 )}
                 <button type="button" className="project-head" aria-expanded={isOpen} title={g.root} onClick={() => toggle(g.key)}>
-                  <svg className="project-caret" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
-                    <path d="m9 6 6 6-6 6" />
-                  </svg>
+                  <span className="project-caret">
+                    <Icon name="chevron-right" size={14} />
+                  </span>
                   <span className="project-name">{g.name}</span>
                   {open > 0 && <span className="open-count">{open} answering</span>}
                 </button>
@@ -374,21 +389,31 @@ export function Sidebar({
                     const sessionOpen = answeringThreadCount(unitsBySession[s.sessionId]);
                     const selected = s.sessionId === selectedSession;
                     const worktree = s.project?.worktree;
+                    // The same time the day filter and the switcher go by, so the three never disagree.
+                    const changedAt = lastChanged(s);
+                    const changed = formatRelative(changedAt, now);
                     return (
                       <li key={s.sessionId} className={`session${selected ? ' selected' : ''}`}>
                         <button
                           type="button"
                           className="session-btn"
-                          title={`${sessionTitle(s)}\n${s.cwd}\n${s.sessionId}`}
+                          title={`${sessionTitle(s)}\n${changed ? `Changed ${formatTime(changedAt)}\n` : ''}${s.cwd}\n${s.sessionId}`}
                           aria-current={selected ? 'true' : undefined}
                           onClick={() => onSelect(s.sessionId)}
                         >
                           <span className={`agent-dot agent-${s.agent}`} aria-hidden="true" />
                           <span className="session-name">
-                            <span className={`session-project${s.titleSource === 'prompt' ? ' untitled' : ''}`}>{sessionTitle(s)}</span>
-                            {worktree && <span className="session-meta session-worktree">worktree: {worktree}</span>}
+                            <span className="session-top">
+                              <span className={`session-project${s.titleSource === 'prompt' ? ' untitled' : ''}`}>{sessionTitle(s)}</span>
+                              {changed && (
+                                <span className="session-time" title={formatTime(changedAt)}>
+                                  {changed}
+                                </span>
+                              )}
+                            </span>
                             <span className="session-meta">
-                              {s.agent} · {formatTime(s.lastActivity)}
+                              <span className="session-agent">{s.agent}</span>
+                              {worktree && <WorktreeChip name={worktree} />}
                             </span>
                             {/* Badges sit under the name so they never squeeze it. */}
                             {(responding?.has(s.sessionId) || sessionOpen > 0) && (
@@ -422,11 +447,14 @@ export function Sidebar({
           {hiddenCount} older {hiddenCount === 1 ? 'conversation' : 'conversations'} hidden
         </p>
       )}
-      {onSignOut && (
+      {(onThemeChange || onSignOut) && (
         <div className="sidebar-foot">
-          <button type="button" className="btn ghost small" onClick={onSignOut}>
-            Sign out
-          </button>
+          {onThemeChange && <ThemeSwitch theme={theme} onChange={onThemeChange} />}
+          {onSignOut && (
+            <button type="button" className="btn ghost small" onClick={onSignOut}>
+              Sign out
+            </button>
+          )}
         </div>
       )}
     </aside>

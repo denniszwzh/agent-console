@@ -5,6 +5,7 @@ import {
   MAX_RECENT_DAYS_OPTIONS,
   isUiSettings,
   sortDayOptions,
+  type Theme,
   type UiSettings,
   type UiSettingsPatch,
 } from '../shared/ui-settings.js';
@@ -17,7 +18,9 @@ export type UiIntent =
   | { kind: 'move'; move: ProjectMove; presentKeys: string[] }
   // Edits to the day menu's options, kept as edits (not a whole list) so a replay keeps another tab's changes.
   | { kind: 'dayOptions'; op: 'add' | 'remove'; days: number }
-  | { kind: 'dayOptions'; op: 'reset' };
+  | { kind: 'dayOptions'; op: 'reset' }
+  // The colour theme; shown at once like every other change.
+  | { kind: 'theme'; theme: Theme };
 
 /** The answers are validated with `isUiSettings` before use. */
 export interface UiSettingsClient {
@@ -34,6 +37,8 @@ export function applyIntent(settings: UiSettings, intent: UiIntent): UiSettings 
       return { ...settings, projectOrder: applyMove(settings.projectOrder, intent.presentKeys, intent.move) };
     case 'dayOptions':
       return { ...settings, recentDaysOptions: applyDayOption(settings.recentDaysOptions, intent) };
+    case 'theme':
+      return { ...settings, theme: intent.theme };
   }
 }
 
@@ -55,13 +60,21 @@ function patchFor(base: UiSettings, intent: UiIntent): UiSettingsPatch {
       return { revision: base.revision, projectOrder: next.projectOrder };
     case 'dayOptions':
       return { revision: base.revision, recentDaysOptions: next.recentDaysOptions };
+    case 'theme':
+      return { revision: base.revision, theme: next.theme };
   }
 }
 
 /** Whether the intent changes `base` at all; one that does not is not sent (it would only bump the revision). */
 function changes(base: UiSettings, intent: UiIntent): boolean {
   const field = (s: UiSettings) =>
-    intent.kind === 'recentDays' ? s.recentDays : intent.kind === 'move' ? s.projectOrder : s.recentDaysOptions;
+    intent.kind === 'recentDays'
+      ? s.recentDays
+      : intent.kind === 'move'
+        ? s.projectOrder
+        : intent.kind === 'theme'
+          ? s.theme
+          : s.recentDaysOptions;
   return JSON.stringify(field(applyIntent(base, intent))) !== JSON.stringify(field(base));
 }
 
@@ -103,8 +116,15 @@ interface Deferred {
  * answer a GET) after the write but before the PUT answer, so taking them at once would apply the in-flight intent
  * twice, and taking a forced reload read before the write would undo it. Once the PUT settles its answer is taken
  * first, then the held-back value.
+ *
+ * `initialTheme` is the theme to show until the server's settings arrive (what the page was painted with). It is
+ * read once: a later change of the argument is ignored.
  */
-export function useUiSettings(client: UiSettingsClient, onError: (e: unknown) => void): UiSettingsSync {
+export function useUiSettings(
+  client: UiSettingsClient,
+  onError: (e: unknown) => void,
+  initialTheme: Theme = 'system',
+): UiSettingsSync {
   const clientRef = useRef(client);
   clientRef.current = client;
   const onErrorRef = useRef(onError);
@@ -112,6 +132,7 @@ export function useUiSettings(client: UiSettingsClient, onError: (e: unknown) =>
 
   const confirmedRef = useRef<UiSettings>({
     ...DEFAULT_UI_SETTINGS,
+    theme: initialTheme,
     projectOrder: [],
     recentDaysOptions: [...DEFAULT_UI_SETTINGS.recentDaysOptions],
   });

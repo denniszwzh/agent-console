@@ -7,15 +7,19 @@ import { anchorOn, makeThread, makeUnit } from './fixtures.js';
 let sessions: SessionSummary[] = [];
 let unitsBy: Record<string, ReviewUnit[]> = {};
 let emit: (e: ServerEvent) => void = () => {};
+let failUnits: string | null = null;
 
 vi.mock('../../src/web/api.js', async (orig) => ({
   ...(await orig<typeof import('../../src/web/api.js')>()),
   api: {
-    uiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] }),
-    saveUiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] }),
+    uiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' }),
+    saveUiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' }),
     sessions: async () => sessions,
     activity: async () => [],
-    units: async (sid: string) => unitsBy[sid] ?? [],
+    units: async (sid: string) => {
+      if (failUnits) throw new Error(failUnits);
+      return unitsBy[sid] ?? [];
+    },
     authMode: async () => ({ mode: 'password', signedIn: true }),
     login: async () => {},
     logout: async () => {},
@@ -38,8 +42,14 @@ beforeEach(() => {
   sessionStorage.clear();
   sessions = [session('s1', 'one'), session('s2', 'two')];
   unitsBy = { s1: [makeUnit({ id: 's1-u1', sessionId: 's1' })], s2: [makeUnit({ id: 's2-u1', sessionId: 's2' })] };
+  failUnits = null;
+  // jsdom has none; opening a card starts a jump that scrolls to its target.
+  Element.prototype.scrollIntoView = vi.fn();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
+});
 
 const cards = () => [...document.querySelectorAll('.notification')];
 const selectedTitle = () => document.querySelector('.session.selected .session-project')?.textContent;
@@ -114,6 +124,32 @@ describe('App completion notifications', () => {
       await new Promise((r) => setTimeout(r, 200));
     });
     expect(cards()).toHaveLength(0);
+  });
+  it('reports a refresh that keeps failing once, with a count, and does not bring it back after signing in again', async () => {
+    render(<App />);
+    await waitFor(() => expect(selectedTitle()).toBe('one'));
+    const errors = () => [...document.querySelectorAll('.notification-error')];
+    failUnits = 'server unreachable';
+    await event({ type: 'unit.updated', unitId: 's1-u1', sessionId: 's1' });
+    expect(errors()).toHaveLength(1);
+    expect(screen.getByRole('alert').textContent).toContain('server unreachable');
+    await event({ type: 'unit.updated', unitId: 's1-u1', sessionId: 's1' });
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0]!.textContent).toContain('Action failed (2 times)');
+    expect(document.querySelector('.toast')).toBeNull();
+
+    // Signed out, then in again: the sign-in screen draws no stack at all, so the check that counts is after it.
+    failUnits = null;
+    await event({ type: 'auth.revoked' });
+    await screen.findByRole('heading', { name: 'Sign in' });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'user' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'a-long-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(selectedTitle()).toBe('one'));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(errors()).toHaveLength(0);
   });
   it('keeps cleared notifications gone when later updates arrive', async () => {
     const base = makeUnit();

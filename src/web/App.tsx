@@ -8,16 +8,21 @@ import { Login } from './components/Login.js';
 import { Notifications } from './components/Notifications.js';
 import { RespondingBanner, useNow } from './components/Responding.js';
 import { SessionSwitcher, useHoldSwitcher } from './components/SessionSwitcher.js';
+import { Skeleton } from './components/Skeleton.js';
 import { SettingsDialog } from './components/SettingsDialog.js';
+import { ShortcutsDialog } from './components/ShortcutsDialog.js';
 import { Sidebar } from './components/Sidebar.js';
 import { sessionTitle } from './labels.js';
 import { filterRecent } from './session-filter.js';
+import { isShortcutsKey } from './shortcuts.js';
 import { useUiSettings } from './ui-settings.js';
+import { applyTheme, readCachedTheme } from './theme.js';
 import { answeringThreadCount } from './unit-context.js';
 import { useSidebarLayout } from './layout.js';
 import { useReadingWidth } from './reading-width.js';
 import { applyPending, optimisticThread, pendingKey, upsertThread, userMessage, type PendingOp } from './pending.js';
-import { detectCompletions, mergeSeen, stackCompletions, unshown, type Completion, type FocusTarget } from './notifications.js';
+import { ErrorsContext } from './components/DialogErrors.js';
+import { detectCompletions, mergeSeen, stackCompletions, stackErrors, unshown, type Completion, type ErrorNote, type FocusTarget } from './notifications.js';
 import type { UnitActions } from './unit-context.js';
 import { loadViewState, saveViewState } from './view-state.js';
 
@@ -46,11 +51,13 @@ export function App() {
   unitsRef.current = units;
   const [activity, setActivity] = useState<SessionActivity[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<ErrorNote[]>([]);
   const [unauthorized, setUnauthorized] = useState(false);
   // How this entry authenticates; null until known (or when the server does not say).
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // The first load failed: say so and offer Retry instead of a skeleton that never ends.
+  const [loadFailed, setLoadFailed] = useState(false);
   // Finished replies and thread answers waiting to be looked at, oldest first.
   const [notes, setNotes] = useState<Completion[]>([]);
   // Where the conversation should go after a notification was clicked.
@@ -68,11 +75,26 @@ export function App() {
   const layout = useSidebarLayout();
   const reading = useReadingWidth(layout.compact);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Alt+S must not open the switcher over the settings.
-  const switcher = useHoldSwitcher(settingsOpen);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // Alt+S must not open the switcher over the settings or the shortcut list.
+  const switcher = useHoldSwitcher(settingsOpen || shortcutsOpen);
   // Signed out (or the token was revoked): the settings must not reopen after signing back in.
   useEffect(() => {
-    if (unauthorized) setSettingsOpen(false);
+    if (!unauthorized) return;
+    setSettingsOpen(false);
+    setShortcutsOpen(false);
+  }, [unauthorized]);
+  // "?" lists the shortcuts. Not on the sign-in screens, and not while another dialog (the settings, the switcher,
+  // a full-screen diagram, the list itself) is open: that dialog owns the keyboard.
+  useEffect(() => {
+    if (unauthorized) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isShortcutsKey(e) || document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      setShortcutsOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [unauthorized]);
   // Request counters so a slow, older response never overwrites a newer one.
   const seq = useRef(new Map<string, number>());
@@ -107,7 +129,8 @@ export function App() {
     setActivity([]);
     setSelected(null);
     setLoaded(false);
-    setError(null);
+    setLoadFailed(false);
+    setErrors([]);
     setNotes([]);
     setFocus(null);
     // The next sign-in starts like a fresh page: what finished meanwhile is part of the first load, not news.
@@ -118,17 +141,27 @@ export function App() {
     if (!modeRef.current) await fetchMode();
   }, [fetchMode]);
 
+  // One card per message: a refresh that keeps failing while the server is down raises a count instead of piling up.
+  const pushError = useCallback((e: unknown) => {
+    const message = e instanceof Error ? e.message : String(e);
+    setErrors((prev) => stackErrors(prev, message));
+  }, []);
+
   const reportError = useCallback(
     (e: unknown) => {
       if (e instanceof ApiError && e.status === 401) void markUnauthorized();
-      else setError(e instanceof Error ? e.message : String(e));
+      else pushError(e);
     },
-    [markUnauthorized],
+    [markUnauthorized, pushError],
   );
 
-  const ui = useUiSettings(UI_SETTINGS_CLIENT, reportError);
+  // What theme-init.js painted the page with. The settings start from it, so the page does not flip while they load.
+  const [initialTheme] = useState(readCachedTheme);
+  const ui = useUiSettings(UI_SETTINGS_CLIENT, reportError, initialTheme);
   // Stable callbacks: the effect below must not restart when the settings value changes.
   const { reload: reloadUi, receive: receiveUi } = ui;
+  // The page's theme follows the settings: the remembered one at first, then the server's, and a pick at once.
+  useEffect(() => applyTheme(ui.settings.theme), [ui.settings.theme]);
   const now = useNow(60_000);
 
   // Learn the entry's mode up front: the Sign out button exists only on the password entry.
@@ -140,11 +173,11 @@ export function App() {
     try {
       await api.logout();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      pushError(e);
       return;
     }
     await markUnauthorized();
-  }, [markUnauthorized]);
+  }, [markUnauthorized, pushError]);
 
   const latest = useCallback(<T,>(key: string, load: () => Promise<T>, apply: (v: T) => void) => {
     const n = (seq.current.get(key) ?? 0) + 1;
@@ -171,6 +204,7 @@ export function App() {
   const loadActivity = useCallback(() => latest('activity', api.activity, setActivity), [latest]);
 
   const loadAll = useCallback(async () => {
+    setLoadFailed(false);
     try {
       const [list] = await Promise.all([loadSessions(), loadActivity()]);
       await Promise.all(list.map((s) => loadUnits(s.sessionId)));
@@ -180,6 +214,7 @@ export function App() {
       if (!modeRef.current) void fetchMode();
     } catch (e) {
       reportError(e);
+      if (!(e instanceof ApiError && e.status === 401)) setLoadFailed(true);
     }
   }, [loadSessions, loadActivity, loadUnits, reportError, fetchMode]);
 
@@ -423,96 +458,108 @@ export function App() {
   const showConversation = selected !== null && (selectedUnits !== undefined || respondingOnly);
 
   return (
-    <div className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ' sidebar-open' : ''}`}>
-      {layout.open && (
-        <Sidebar
-          sessions={sidebarSessions}
-          shownSessions={shownSessions}
-          projectOrder={ui.settings.projectOrder}
-          recentDays={ui.settings.recentDays}
-          recentDaysOptions={ui.settings.recentDaysOptions}
-          onRecentDaysChange={(days) => ui.change({ kind: 'recentDays', days })}
-          onMoveProject={(move, presentKeys) => ui.change({ kind: 'move', move, presentKeys })}
-          responding={respondingIds}
-          unitsBySession={shownUnits}
-          selectedSession={selected}
-          drawer={layout.compact}
-          onHide={layout.hide}
-          onSignOut={authMode?.mode === 'password' ? () => void signOut() : undefined}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onSelect={(session) => {
-            selectSession(session);
-            // In the drawer, picking a session returns the full screen to the content.
-            if (layout.compact) layout.hide();
-          }}
-        />
-      )}
-      {layout.compact && layout.open && <div className="drawer-backdrop" aria-hidden="true" onClick={layout.hide} />}
-      {switcher.open && (
-        <SessionSwitcher
-          sessions={shownSessions}
-          emptyText={
-            sidebarSessions.length > 0 && shownSessions.length === 0
-              ? `No conversations in the last ${ui.settings.recentDays} day(s).`
-              : undefined
-          }
-          unitsBySession={shownUnits}
-          activity={activity}
-          selectedSession={selected}
-          onSelect={(session) => {
-            selectSession(session);
-            switcher.close();
-            if (layout.compact) layout.hide();
-          }}
-        />
-      )}
-      {settingsOpen && (
-        <SettingsDialog
-          recentDaysOptions={ui.settings.recentDaysOptions}
-          onAddDays={(days) => ui.change({ kind: 'dayOptions', op: 'add', days })}
-          onRemoveDays={(days) => ui.change({ kind: 'dayOptions', op: 'remove', days })}
-          onReset={() => ui.change({ kind: 'dayOptions', op: 'reset' })}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
-      <Notifications
-        items={notes}
-        titleOf={titleOf}
-        onOpen={openNote}
-        onDismiss={(key) => setNotes((prev) => prev.filter((n) => n.key !== key))}
-        onClear={() => setNotes([])}
-      />
-      <div className="main">
-        {error && (
-          <div className="toast" role="alert">
-            <span>Action failed: {error}</span>
-            <button type="button" className="btn ghost small" onClick={() => setError(null)}>
-              Close
-            </button>
-          </div>
-        )}
-        {showConversation ? (
-          <ConversationView
-            key={selected}
-            session={selectedSummary}
-            units={selectedUnits ?? []}
-            actionsFor={actionsFor}
-            navToggle={navToggle}
-            responding={selectedActivity}
-            initialAnchor={selected === restored.session ? initialAnchor : null}
-            onAnchorChange={(anchor) => saveViewState({ session: selected, anchor })}
-            focus={focus?.sessionId === selected ? focus : null}
-            readingWidth={reading.width}
-            onReadingWidthChange={reading.setWidth}
+    <ErrorsContext.Provider value={errors}>
+      <div className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ' sidebar-open' : ''}`}>
+        {layout.open && (
+          <Sidebar
+            sessions={sidebarSessions}
+            shownSessions={shownSessions}
+            projectOrder={ui.settings.projectOrder}
+            recentDays={ui.settings.recentDays}
+            recentDaysOptions={ui.settings.recentDaysOptions}
+            onRecentDaysChange={(days) => ui.change({ kind: 'recentDays', days })}
+            onMoveProject={(move, presentKeys) => ui.change({ kind: 'move', move, presentKeys })}
+            responding={respondingIds}
+            unitsBySession={shownUnits}
+            listState={loaded ? 'ready' : loadFailed ? 'failed' : 'loading'}
+            selectedSession={selected}
+            drawer={layout.compact}
+            onHide={layout.hide}
+            theme={ui.settings.theme}
+            onThemeChange={(theme) => ui.change({ kind: 'theme', theme })}
+            onSignOut={authMode?.mode === 'password' ? () => void signOut() : undefined}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onSelect={(session) => {
+              selectSession(session);
+              // In the drawer, picking a session returns the full screen to the content.
+              if (layout.compact) layout.hide();
+            }}
           />
-        ) : (
-          <>
-            {navToggle && <div className="tabs">{navToggle}</div>}
-            {selectedActivity && <RespondingBanner activity={selectedActivity} />}
-            <div className="placeholder">{!loaded || selected ? 'Loading…' : 'Select a conversation in the sidebar to start reviewing.'}</div>
-          </>
         )}
+        {layout.compact && layout.open && <div className="drawer-backdrop" aria-hidden="true" onClick={layout.hide} />}
+        {switcher.open && (
+          <SessionSwitcher
+            sessions={shownSessions}
+            emptyText={
+              sidebarSessions.length > 0 && shownSessions.length === 0
+                ? `No conversations in the last ${ui.settings.recentDays} day(s).`
+                : undefined
+            }
+            unitsBySession={shownUnits}
+            activity={activity}
+            selectedSession={selected}
+            onSelect={(session) => {
+              selectSession(session);
+              switcher.close();
+              if (layout.compact) layout.hide();
+            }}
+          />
+        )}
+        {settingsOpen && (
+          <SettingsDialog
+            recentDaysOptions={ui.settings.recentDaysOptions}
+            onAddDays={(days) => ui.change({ kind: 'dayOptions', op: 'add', days })}
+            onRemoveDays={(days) => ui.change({ kind: 'dayOptions', op: 'remove', days })}
+            onReset={() => ui.change({ kind: 'dayOptions', op: 'reset' })}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+        {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+        <Notifications
+          items={notes}
+          titleOf={titleOf}
+          onOpen={openNote}
+          onDismiss={(key) => setNotes((prev) => prev.filter((n) => n.key !== key))}
+          onClear={() => setNotes([])}
+          errors={errors}
+          onDismissError={(message) => setErrors((prev) => prev.filter((e) => e.message !== message))}
+        />
+        <div className="main">
+          {showConversation ? (
+            <ConversationView
+              key={selected}
+              session={selectedSummary}
+              units={selectedUnits ?? []}
+              actionsFor={actionsFor}
+              navToggle={navToggle}
+              responding={selectedActivity}
+              initialAnchor={selected === restored.session ? initialAnchor : null}
+              onAnchorChange={(anchor) => saveViewState({ session: selected, anchor })}
+              focus={focus?.sessionId === selected ? focus : null}
+              readingWidth={reading.width}
+              onReadingWidthChange={reading.setWidth}
+              onShowShortcuts={() => setShortcutsOpen(true)}
+            />
+          ) : (
+            <>
+              {navToggle && <div className="tabs">{navToggle}</div>}
+              {selectedActivity && <RespondingBanner activity={selectedActivity} />}
+              {loadFailed && !loaded ? (
+                <div className="placeholder">
+                  <p>Could not load the conversations.</p>
+                  <button type="button" className="btn" onClick={() => void loadAll()}>
+                    Retry
+                  </button>
+                </div>
+              ) : !loaded || selected ? (
+                <Skeleton kind="conversation" />
+              ) : (
+                <div className="placeholder">Select a conversation in the sidebar to start reviewing.</div>
+              )}
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </ErrorsContext.Provider>
   );
 }

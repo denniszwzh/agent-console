@@ -33,6 +33,17 @@ describe('topAnchor', () => {
   it('returns null without turns', () => {
     expect(topAnchor(document.createElement('div'))).toBeNull();
   });
+
+  it('measures the turn, not the sticky head inside it', () => {
+    const el = stream([50, 150]);
+    const head = el.children[1]!.appendChild(document.createElement('div'));
+    head.className = 'turn-head';
+    head.setAttribute('data-unit-id', 'not-a-turn');
+    Object.defineProperty(head, 'offsetTop', { value: 170 });
+    Object.defineProperty(head, 'offsetHeight', { value: 36 });
+    el.scrollTop = 170;
+    expect(topAnchor(el)).toEqual({ unitId: 'u1', offset: 20 });
+  });
 });
 
 describe('scrollToAnchor', () => {

@@ -6,6 +6,7 @@ import {
   isValidRecentDays,
   isValidRecentDaysOptions,
   isValidRevision,
+  isValidTheme,
   sortDayOptions,
   type UiSettings,
   type UiSettingsPatch,
@@ -14,7 +15,7 @@ import { dataDir } from './paths.js';
 import { writeFileAtomic } from './remote/fs-atomic.js';
 
 function copy(s: UiSettings): UiSettings {
-  return { revision: s.revision, projectOrder: [...s.projectOrder], recentDays: s.recentDays, recentDaysOptions: [...s.recentDaysOptions] };
+  return { revision: s.revision, projectOrder: [...s.projectOrder], recentDays: s.recentDays, recentDaysOptions: [...s.recentDaysOptions], theme: s.theme };
 }
 
 function sleep(ms: number): void {
@@ -44,6 +45,7 @@ export class UiSettingsStore {
       recentDays: patch.recentDays !== undefined ? patch.recentDays : this.settings.recentDays,
       recentDaysOptions:
         patch.recentDaysOptions !== undefined ? sortDayOptions(patch.recentDaysOptions) : [...this.settings.recentDaysOptions],
+      theme: patch.theme !== undefined ? patch.theme : this.settings.theme,
     };
     this.write(next);
     this.settings = next;
@@ -79,6 +81,8 @@ export class UiSettingsStore {
         recentDaysOptions: isValidRecentDaysOptions(o.recentDaysOptions)
           ? sortDayOptions(o.recentDaysOptions)
           : [...DEFAULT_UI_SETTINGS.recentDaysOptions],
+        // Files written before themes existed, or holding a value this version does not know, follow the system.
+        theme: isValidTheme(o.theme) ? o.theme : DEFAULT_UI_SETTINGS.theme,
       };
     } catch (e) {
       console.warn(`[ui-settings] using defaults, cannot load ${this.file}: ${(e as Error).message}`);
@@ -96,6 +100,7 @@ export class UiSettingsStore {
         projectOrder: s.projectOrder,
         recentDays: s.recentDays,
         recentDaysOptions: s.recentDaysOptions,
+        theme: s.theme,
       }),
     );
   }

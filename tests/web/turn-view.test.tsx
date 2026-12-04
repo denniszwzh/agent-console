@@ -12,6 +12,12 @@ const view = (unit: ReviewUnit, over: { latest?: boolean; onOpenFile?: (u: strin
   render(<TurnView unit={unit} actions={fakeActions()} latest={over.latest ?? true} turnNumber={3} onOpenFile={over.onOpenFile ?? (() => {})} />);
 
 describe('TurnView', () => {
+  it('keeps the whole time in a tooltip, for when a narrow head cuts it', () => {
+    const { container } = view(makeUnit());
+    const time = container.querySelector('.turn-time')!;
+    expect(time.textContent).not.toBe('');
+    expect(time.getAttribute('title')).toBe(time.textContent);
+  });
   it('shows the prompts before the reply', () => {
     const { container } = view(makeUnit({ prompts: [prompt('幫我寫計畫')] }));
     const section = container.querySelector('section.turn')!;
@@ -51,7 +57,7 @@ describe('TurnView', () => {
     const unit = makeUnit({ status: 'stale' });
     unit.threads = [makeThread('t1', anchorOn(unit), { status: 'expired' })];
     view(unit, { latest: false });
-    expect(screen.queryAllByRole('button', { name: 'Ask' })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: 'Ask about this paragraph' })).toHaveLength(0);
     expect(screen.queryByText('已過期：主對話已進入下一輪')).toBeNull();
     expect(screen.getAllByText('Expired').length).toBeGreaterThan(0);
   });
@@ -59,7 +65,7 @@ describe('TurnView', () => {
   it('open latest turn offers ask buttons', () => {
     const unit = makeUnit();
     view(unit);
-    expect(screen.getAllByRole('button', { name: 'Ask' })).toHaveLength(unit.reply.blocks.length);
+    expect(screen.getAllByRole('button', { name: 'Ask about this paragraph' })).toHaveLength(unit.reply.blocks.length);
   });
 
   it('lists changed files and opens one', () => {
@@ -74,15 +80,38 @@ describe('TurnView', () => {
     view(makeUnit({ warnings: [{ at: '2026-11-15T10:01:00.000Z', threadId: 't1', paths: ['src/a.ts'] }] }));
     expect(screen.getByText(/Files changed while a thread was running/)).toBeTruthy();
     expect(screen.getByText('src/a.ts')).toBeTruthy();
+    const box = screen.getByText('Files changed while a thread was running').closest('.callout')!;
+    expect(box.classList.contains('callout-warn')).toBe(true);
+    expect(box.getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows the add-file hint only on the latest open turn', () => {
     const scanNotice = { omitted: 3, incomplete: false };
     view(makeUnit({ scanNotice }));
-    expect(screen.queryByText(/with \+ Add file/)).toBeTruthy();
+    expect(screen.queryByText(/with Add file \(the \+ button above the conversation\)\./)).toBeTruthy();
+    expect(screen.getByText(/3 more changed files/).closest('.callout')!.classList.contains('callout-info')).toBe(true);
     cleanup();
     view(makeUnit({ scanNotice, status: 'stale' }), { latest: false });
     expect(screen.queryByText(/3 more changed files/)).toBeTruthy();
-    expect(screen.queryByText(/with \+ Add file/)).toBeNull();
+    expect(screen.queryByText(/with Add file \(the \+ button above the conversation\)\./)).toBeNull();
+  });
+
+  it('heads the turn with its number, time, agent and state', () => {
+    const { container } = view(makeUnit({ agent: 'codex' }));
+    const head = container.querySelector('.turn-head')!;
+    expect([...head.children].map((c) => c.className)).toEqual(['turn-number', 'turn-time', 'agent-badge agent-codex', 'status-pill turn-status turn-status-open']);
+    expect(head.querySelector('.turn-number')!.textContent).toBe('Turn 3');
+    expect(head.querySelector('.turn-time')!.textContent).not.toBe('');
+    expect(head.querySelector('.status-pill')!.textContent).toBe('In review');
+    expect(container.querySelectorAll('.agent-badge')).toHaveLength(1);
+    expect(container.querySelector('.turn-divider')).toBeNull();
+  });
+
+  it.each([['submitted', 'Sent'], ['stale', 'Expired']] as const)('marks a %s turn', (status, label) => {
+    const { container } = view(makeUnit({ status }), { latest: false });
+    const pill = container.querySelector('.turn-head .status-pill')!;
+    expect(pill.textContent).toBe(label);
+    expect(pill.classList.contains(`turn-status-${status}`)).toBe(true);
   });
 });

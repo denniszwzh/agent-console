@@ -150,3 +150,23 @@ export function threadChain(unit: ReviewUnit, threadId: string): string[] {
   }
   return chain;
 }
+
+/** An action that failed, shown as a card on top of the stack until it is dismissed. */
+export interface ErrorNote {
+  /** What went wrong; also what identifies the card (one card per message). */
+  message: string;
+  /** How many times this message was reported while its card was shown. */
+  count: number;
+  /** When it was last reported (ms since epoch). */
+  at: number;
+}
+
+/** A memory bound, not a display limit: failures stay until dismissed, and only beyond this many different ones is the oldest dropped. */
+export const MAX_ERRORS = 20;
+
+/** Adds a failure as the newest. The same message again raises the count of its card and makes it the newest. */
+export function stackErrors(stack: ErrorNote[], message: string, now = Date.now()): ErrorNote[] {
+  const same = stack.find((e) => e.message === message);
+  const rest = stack.filter((e) => e !== same);
+  return [...rest, { message, count: (same?.count ?? 0) + 1, at: now }].slice(-MAX_ERRORS);
+}

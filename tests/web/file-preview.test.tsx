@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FilePreview } from '../../src/shared/types.js';
 import {
   FilePreviewView,
@@ -12,6 +12,7 @@ import {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 });
 
@@ -28,6 +29,25 @@ function preview(over: Partial<FilePreview> = {}): FilePreview {
 }
 
 describe('FilePreviewView', () => {
+  it('shows a skeleton only after 300 ms while the file loads', () => {
+    vi.useFakeTimers();
+    const { container } = render(<FilePreviewView preview={null} target={{ path: 'src/a.txt' }} />);
+    const skeleton = container.querySelector('.skeleton-file')!;
+    expect(skeleton.getAttribute('aria-busy')).toBe('true');
+    expect(skeleton.textContent).toBe('Loading');
+    expect(container.querySelector('.skeleton-line')).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(container.querySelectorAll('.skeleton-line').length).toBeGreaterThan(0);
+  });
+
+  it('shows the error instead of a skeleton when the file could not be loaded', () => {
+    const { container } = render(<FilePreviewView preview={null} error="File not found or not readable" target={{ path: 'src/a.txt' }} />);
+    expect(screen.getByText('File not found or not readable')).toBeTruthy();
+    expect(container.querySelector('.skeleton')).toBeNull();
+  });
+
   it('highlights the target line and scrolls it into view', () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
@@ -113,7 +133,7 @@ describe('FilePreviewView', () => {
     const { container } = render(
       <FilePreviewView preview={preview()} error="File not found or not readable" target={{ path: 'src/a.txt' }} />,
     );
-    expect(screen.getByText('File not found or not readable').className).toBe('note error');
+    expect(screen.getByText('File not found or not readable').closest('.callout')!.classList.contains('callout-danger')).toBe(true);
     expect(container.querySelector('.code-block')).toBeNull();
   });
 
@@ -166,5 +186,33 @@ describe('FilePreviewView', () => {
     rerender(<FilePreviewView preview={p} target={{ path: 'src/a.txt', line: 4 }} />);
     expect(scroll).toHaveBeenCalledTimes(2);
     expect(container.querySelector('.line.hl .ln')!.textContent).toBe('4');
+  });
+
+  it('offers to copy the previewed file, with the language label to the left of the button', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<FilePreviewView preview={preview({ language: 'js', content: 'const a = 1;' })} target={{ path: 'src/a.js' }} />);
+    const copy = screen.getByRole('button', { name: 'Copy file contents' });
+    const bar = copy.closest('.file-preview-bar')!;
+    const lang = bar.querySelector('.code-lang')!;
+    expect(lang.textContent).toBe('js');
+    expect(lang.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('.code-block .code-lang')).toBeNull();
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('const a = 1;'));
+  });
+
+  // Pin: passes before and after this task (it guards the conditions on the two new bar items).
+  it('offers no copy and no language label for a binary preview', () => {
+    render(<FilePreviewView preview={preview({ binary: true, language: 'js', content: '' })} target={{ path: 'src/a.bin' }} />);
+    expect(screen.queryByRole('button', { name: /^Copy/ })).toBeNull();
+    expect(document.querySelector('.code-lang')).toBeNull();
+  });
+
+  it('says so when only the loaded part of a large file can be copied', () => {
+    render(<FilePreviewView preview={preview({ truncated: true })} target={{ path: 'src/a.txt' }} />);
+    const copy = screen.getByRole('button', { name: 'Copy the part shown (first 1 MB)' });
+    expect(copy.getAttribute('title')).toBe('Copy the part shown (first 1 MB)');
+    expect(screen.queryByRole('button', { name: 'Copy file contents' })).toBeNull();
   });
 });

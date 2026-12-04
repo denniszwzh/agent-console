@@ -312,12 +312,12 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
   VPN). Do not forward it to the internet.
 - Signing in is what protects your files. Anyone signed in (locally with the token, remotely with the password) can
   preview any file on this computer that a reply, message or Markdown file links to, and add any file with
-  **+ Add file**, apart from the sensitive places listed below. That list is a second line of defence: it cannot
+  **Add file**, apart from the sensitive places listed below. That list is a second line of defence: it cannot
   recognise every file that holds a secret. Give access only to yourself or to people you would trust with this
   account's files.
-- File previews and **+ Add file** (see "File links") work the same locally and remotely. A file may lie in any folder,
+- File previews and **Add file** (see "File links") work the same locally and remotely. A file may lie in any folder,
   not only the session's folder; a preview needs the clicked reply, message or file to actually link to it, while
-  **+ Add file** takes any path and needs no link. These places are blocked:
+  **Add file** takes any path and needs no link. These places are blocked:
   - Folders blocked anywhere in a path: `.git`, `.ssh`, `.aws` and `.gnupg`. Agent Console's own data folder is
     blocked as well.
   - In the home folder, every entry whose name starts with a dot (`.config`, `.docker`, `.kube`, `.git-credentials`,
@@ -334,7 +334,7 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
     `plugins/marketplaces` are readable (the rest of `plugins`, such as plugin data, is blocked).
 
   A path that leads into a blocked place through a junction or symbolic link is answered as if the file did not
-  exist ("File not found or not readable" in a preview, "file not found" for **+ Add file**). Older versions limited
+  exist ("File not found or not readable" in a preview, "file not found" for **Add file**). Older versions limited
   both to the session's folder, its project root and its git work tree root.
 
 ## Hook time budget
@@ -346,18 +346,18 @@ what). Forked sessions (`AGENT_CONSOLE_FORK=1`) are ignored by the hooks.
 ## "Responding" status
 
 When you send a prompt in a Claude or Codex session, the `UserPromptSubmit` hook tells the server. The sidebar marks the
-session **Responding** (a session with no reply yet is listed too), and a banner above the reply shows the elapsed time and
-the start of the prompt. If the session transcript has not grown for 3 minutes, the banner says the turn may be
-waiting for a permission prompt or may have been interrupted. The `Stop` hook clears the status when the new reply
-arrives. When you interrupt a turn, Codex runs its `Interrupt` hook, which clears the status. Claude Code has no such
-hook and does not run `Stop` on an interrupt, so for Claude the server watches the lines appended to the transcript
-and clears the status on the interrupt record. A turn whose transcript stays unchanged for an hour is dropped. The
-state is kept in memory. After a restart the server reads the end of each known session's transcript (changed in the
-last hour): a turn started after the session's last reply and not yet ended (Claude: no Stop, end-of-turn or interrupt
-record; Codex: a `task_started` without `task_complete` or `turn_aborted`) is marked responding again, from its
-original start time. A session that has never replied is not known after a restart and shows up again with its next
-prompt. A turn started by another session's message or a background task shows that as its label instead of the raw
-message. The Codex hooks print nothing, so they add nothing to the model's context.
+session **Responding** (a session with no reply yet is listed too), and a banner at the end of the conversation shows
+the elapsed time and the start of the prompt. If the session transcript has not grown for 3 minutes, the banner says the
+turn may be waiting for a permission prompt or may have been interrupted. The `Stop` hook clears the status when the new
+reply arrives. When you interrupt a turn, Codex runs its `Interrupt` hook, which clears the status. Claude Code has no
+such hook and does not run `Stop` on an interrupt, so for Claude the server watches the lines appended to the transcript
+and clears the status on the interrupt record. A turn whose transcript stays unchanged for an hour is dropped. The state
+is kept in memory. After a restart the server reads the end of each known session's transcript (changed in the last
+hour): a turn started after the session's last reply and not yet ended (Claude: no Stop, end-of-turn or interrupt
+record; Codex: a `task_started` without `task_complete` or `turn_aborted`) is marked responding again, from its original
+start time. A session that has never replied is not known after a restart and shows up again with its next prompt. A
+turn started by another session's message or a background task shows that as its label instead of the raw message. The
+Codex hooks print nothing, so they add nothing to the model's context.
 
 ## Session names and the quick switcher
 
@@ -381,7 +381,9 @@ The sidebar groups sessions by project. A session's project is the folder holdin
 Claude Code's `.claude/worktrees/<name>`, even after it was deleted) is listed under its main repository with the
 worktree name on its second line. Groups are ordered the way you arranged them; projects you have not placed yet
 sit on top, newest reply first. Each group can be collapsed (the panel remembers it). Claude sessions are marked in
-orange, Codex sessions in green.
+orange, Codex sessions in green. Each session shows how long ago it last changed (hover over it for the exact time);
+the selected one is tinted with a bar at its left edge. A long worktree name wraps in the list, so it can always be
+read in full.
 
 The toolbar above the list has a day menu (by default 1, 3, 7, 14 or 30 days, or all time) that hides conversations
 with no change in that period, together with projects left empty by it. A conversation that is responding, selected,
@@ -389,14 +391,38 @@ or has a thread answering stays listed regardless. **Collapse all** / **Expand a
 project by its handle (the dots left of its name; touch works too) to reorder projects: it lifts, the others make
 room, and it settles where you let go. The **Settings** button (next to the sidebar's title) edits the day menu's
 options: up to 10 whole numbers of days from 1 to 365, or back to the defaults; all time is always offered. The order,
-the day setting and the day options are stored in `~/.agent-console/ui-settings.json`, shared by the local and the
-remote entry, and synced live between open panels.
+the day setting, the day options and the theme are stored in `~/.agent-console/ui-settings.json`, shared by the local
+and the remote entry, and synced live between open panels.
+
+The switch at the bottom of the sidebar picks the theme: follow the system (the default), light or dark. The choice
+is saved with the other settings, so every open panel follows it; each browser also remembers it, so a reload does
+not flash in the other theme.
 
 Selecting a session shows the whole session as one conversation, like the terminal: each turn's prompts, then the
 agent's reply, oldest first, opened at the bottom. Scrolling up loads earlier turns. A new reply is followed when the
-view is at the bottom; otherwise a **↓ New reply** button appears. Only the newest turn can be reviewed while it is open:
-its changed files are tabs above the conversation, and **Integrate conclusions** and **+ Add file** belong to it. Earlier
-turns are read-only; their changed files open as temporary tabs.
+view is at the bottom; otherwise a **New reply** button appears. Only the newest turn can be reviewed while it is open:
+its changed files are tabs above the conversation, and **Integrate conclusions** and **Add file** (the + button at
+the right end of the tab strip) belong to it. Earlier turns are read-only; their changed files open as temporary tabs.
+
+When a reply or a thread's answer finishes while the panel is open, a card appears at the bottom right, just above
+the conclusion bar: click it to go there, or dismiss it. An action that fails (a file that cannot be added, a
+question the server refuses) shows a card with a red edge on top of the same stack. It stays until you dismiss it,
+and the same failure happening again is counted on its card instead of being shown twice.
+While a dialog is open (the settings, the shortcut list, a full-screen diagram), a failure is shown inside that
+dialog as well; its card is still in the stack when the dialog closes.
+
+While the session list, the conversations or a file preview load, a grey placeholder is shown (only when loading takes
+longer than about a third of a second); the sidebar does not say "No replies yet" before the list has arrived. If the
+first load fails, the main view says "Could not load the conversations." with a **Retry** button, the sidebar says
+"The conversations could not be loaded.", the reason is on an error card, and the panel also loads again by itself
+when a lost connection to the server comes back. On screens up to 480px wide the header shows the title and the agent
+only (the worktree name is hidden; it is still listed in the sidebar).
+
+On touch screens the controls are at least 40px tall: the buttons, tabs and thread heads of the main view, the buttons
+on the notification cards, the settings and shortcut dialogs, the sidebar (its buttons, rows, day menu and theme
+switch), the sign-in and "Can't reach Agent Console" screens, and the tools of a full-screen diagram. The drag handle
+of a project group keeps its size and gets a 40px touch area; the group names and the session rows move 8px to the
+right to make room for it. The Alt+S switcher is not enlarged: it opens only while Alt is held on a keyboard.
 
 The prompts come from the agent's transcript. The server reads them when a reply arrives, and fills in earlier
 replies in the background after it starts. It skips text the agents inject (system reminders, environment context,
@@ -422,6 +448,13 @@ The width is a maximum, not a share of the screen: on a screen narrower than the
 the screen. The wide layout and the portrait / narrow layout remember separate widths (the latter starts at full width),
 so tuning one never squeezes the other. The width is kept per browser and shared by all sessions; the local and the
 remote address keep their own. File tabs always use the full width.
+
+### Keyboard shortcuts
+
+Press **?** (outside a text field) or the keyboard button at the right end of the conversation header to list the
+shortcuts: **Alt+S** (hold) for the quick switcher, **Alt+[**, **Alt+]** and **Alt+0** for the reading width,
+**Ctrl+Enter** to send the question or follow-up you are typing, and **Esc** to cancel it or close a dialog. Esc or a
+click outside closes the list. The buttons these keys stand for say so in their tooltips.
 
 ### File links
 
@@ -467,14 +500,15 @@ out and whether the walk ran out of budget. Deleted files are not listed.
 
 ## Asking and integrating conclusions
 
-Select text in a reply, a changed file or an answer (or use **Ask** on a paragraph), type the question and press
+Select text in a reply, a changed file or an answer (or use the Ask button beside a paragraph; once a paragraph has threads, the button shows how many), type the question and press
 **Send**: the thread is created and its fork starts answering at once. A question on an answer opens a nested thread,
 forked from that answer's session. In an answered thread, **Follow up** continues in the same fork. Each thread is sent on
 its own, whenever you like; there are no drafts to collect first.
 
-Nothing goes back to the main session until you press **Integrate conclusions** at the bottom right of the conversation. It can be
-pressed when the latest reply is still under review, at least one thread has its answer, and no thread is still being
-answered (the bar says how many are). Agent Console then writes a one-line conclusion for every answered thread,
+Nothing goes back to the main session until you press **Integrate conclusions** at the bottom right of the conversation. The
+bar lists the latest reply's threads by state (answered, answering, draft, error); click one to go to the first thread in
+that state. Integrating needs at least one answered thread and no thread still being answered: if you press the button
+before that, nothing is sent and the bar says what to wait for. Agent Console then writes a one-line conclusion for every answered thread,
 reusing each thread's fork (children first, so a parent's conclusion includes its children's), and submits them
 together. Threads whose answer failed, and unsent drafts left from older versions, are left out and do not block it.
 While it runs, the bar shows the progress and the threads cannot be changed. If a conclusion fails, the integration
@@ -512,7 +546,7 @@ instruction with a copy button; paste it into Codex if the next turn did not pic
   guard against the real CLI (it costs real tokens).
 - Codex forks run with `-s read-only`, `--disable plugins`, `--disable apps`, `-c features.hooks=false` and every
   configured MCP server disabled by name.
-- Before and after every run the server fingerprints `git status`; any change shows as a red warning in the panel.
+- Before and after every run the server fingerprints `git status`; any change shows as a warning in the turn.
 
 ## Known limitations
 
@@ -522,7 +556,7 @@ instruction with a copy button; paste it into Codex if the next turn did not pic
   still unsent or being answered at that point are marked expired).
 - Codex: only `apply_patch` edits are detected as changed files, also when Codex applies the patch from code mode
   (read from the rollout's `FileChange` items). Files written by shell commands are found only by the end-of-turn
-  scan (see above); add others with **+ Add file**. A Codex turn without a rollout path yields no files; deletions (and, in older rollouts without `FileChange` items, the source of a move) are shown as errors. `codex queue` into a running TUI is best effort.
+  scan (see above); add others with **Add file**. A Codex turn without a rollout path yields no files; deletions (and, in older rollouts without `FileChange` items, the source of a move) are shown as errors. `codex queue` into a running TUI is best effort.
 - Codex forks fail with a clear error if `codex mcp list` cannot be read or an MCP server name is not a plain
   `[A-Za-z0-9_-]` key (it could not be disabled).
 - Managed (policy) Claude settings outrank the fork's own settings; a managed `disableAllHooks` would turn the guard off.

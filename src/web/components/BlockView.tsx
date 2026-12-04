@@ -4,6 +4,7 @@ import { OpenFileLinkContext } from '../file-link-context.js';
 import { useUnit } from '../unit-context.js';
 import { CodeBlock } from './CodeBlock.js';
 import { Composer } from './Composer.js';
+import { Icon } from './Icon.js';
 import { Markdown } from './Markdown.js';
 import { ThreadView } from './ThreadView.js';
 
@@ -49,6 +50,10 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const [selectionAsk, setSelectionAsk] = useState<SelectionAsk | null>(null);
   const threads = threadsAt(sourceId, block.id);
+  const askLabel =
+    threads.length === 0
+      ? 'Ask about this paragraph'
+      : `${threads.length} ${threads.length === 1 ? 'thread' : 'threads'}; ask another question`;
   const showingSelectionAsk = selectionAsk !== null;
 
   // Drop the floating button once the selection collapses or moves out of this block.
@@ -61,7 +66,7 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
     return () => document.removeEventListener('selectionchange', onChange);
   }, [showingSelectionAsk]);
 
-  const onMouseUp = () => {
+  const onPointerUp = () => {
     if (readOnly) return;
     const range = selectedRangeIn(bodyRef.current);
     const quote = range ? range.toString().trim() : '';
@@ -102,8 +107,8 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
   };
 
   return (
-    <div ref={rootRef} className={`block block-${block.kind}${threads.length ? ' has-threads' : ''}`} data-block-id={block.id}>
-      <div ref={bodyRef} className="block-body" onMouseUp={onMouseUp}>
+    <div ref={rootRef} className={`block block-${block.kind}`} data-block-id={block.id}>
+      <div ref={bodyRef} className="block-body" onPointerUp={onPointerUp}>
         {mode === 'code' ? (
           <CodeBlock code={block.text} lang={lang} startLine={block.startLine} />
         ) : (
@@ -115,8 +120,15 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
         )}
       </div>
       {!readOnly && (
-        <button type="button" className="ask-btn" title="Ask about this paragraph" onClick={() => openComposer(block.text)}>
-          Ask
+        <button
+          type="button"
+          className={`ask-btn${threads.length ? ' has-threads' : ''}`}
+          aria-label={askLabel}
+          title={askLabel}
+          onClick={() => openComposer(block.text)}
+        >
+          <Icon name={threads.length ? 'message' : 'message-plus'} size={16} />
+          {threads.length > 0 && <span className="ask-count">{threads.length}</span>}
         </button>
       )}
       {!readOnly && selectionAsk && (

@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { ThemedToken } from 'shiki/core';
 import { highlight, normalizeLang } from '../highlight.js';
+import { CopyButton } from './CopyButton.js';
 
 interface Props {
   code: string;
@@ -9,11 +10,13 @@ interface Props {
   startLine?: number;
   /** Marks the lines whose number (startLine + index) is within start..end, inclusive. */
   highlight?: { start: number; end: number };
+  /** Adds a row above the code with the language label and a copy button (fenced code in replies and answers). */
+  head?: boolean;
 }
 
 type Line = { content: string; htmlStyle?: ThemedToken['htmlStyle'] }[];
 
-export function CodeBlock({ code, lang, startLine, highlight: marked }: Props) {
+export function CodeBlock({ code, lang, startLine, highlight: marked, head }: Props) {
   const name = normalizeLang(lang);
   const [tokens, setTokens] = useState<ThemedToken[][] | null>(null);
 
@@ -33,9 +36,8 @@ export function CodeBlock({ code, lang, startLine, highlight: marked }: Props) {
 
   const lines: Line[] = tokens ?? code.split('\n').map((l) => [{ content: l }]);
 
-  return (
+  const pre = (
     <pre className={`code-block${startLine !== undefined ? ' numbered' : ''}`}>
-      {lang && <span className="code-lang">{lang}</span>}
       <code>
         {lines.map((line, i) => (
           <span
@@ -53,5 +55,15 @@ export function CodeBlock({ code, lang, startLine, highlight: marked }: Props) {
         ))}
       </code>
     </pre>
+  );
+  if (!head) return pre;
+  return (
+    <div className="code-frame">
+      <div className="code-head">
+        {lang && <span className="code-lang">{lang}</span>}
+        <CopyButton variant="icon" text={code} label="Copy code" />
+      </div>
+      {pre}
+    </div>
   );
 }

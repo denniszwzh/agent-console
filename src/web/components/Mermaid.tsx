@@ -1,30 +1,13 @@
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { readableMermaid } from '../mermaidContrast.js';
 import { configFor, contrastPalette, LABEL_FIT, measureLabelText } from '../mermaidConfig.js';
 import { fitFlowchartLabels } from '../mermaidLabels.js';
 import { wellFormedSvg } from '../svg.js';
 import { DiagramViewer } from './DiagramViewer.js';
+import { useDarkTheme } from '../theme.js';
 
 type MermaidApi = typeof import('mermaid').default;
 let mermaidReady: Promise<MermaidApi> | null = null;
-
-const DARK_QUERY = '(prefers-color-scheme: dark)';
-
-function darkQuery(): MediaQueryList | null {
-  return typeof window.matchMedia === 'function' ? window.matchMedia(DARK_QUERY) : null;
-}
-
-/** Follows the OS colour scheme, so diagrams switch theme together with the page. */
-function usePrefersDark(): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      const q = darkQuery();
-      q?.addEventListener?.('change', onChange);
-      return () => q?.removeEventListener?.('change', onChange);
-    },
-    () => darkQuery()?.matches ?? false,
-  );
-}
 
 // Mermaid is large, so it is loaded on first use (still from the local bundle).
 function loadMermaid(): Promise<MermaidApi> {
@@ -32,16 +15,18 @@ function loadMermaid(): Promise<MermaidApi> {
   return mermaidReady;
 }
 
-type State = { kind: 'loading' } | { kind: 'ok'; svg: string } | { kind: 'error'; message: string };
+type State = { kind: 'loading' } | { kind: 'ok'; svg: string; code: string } | { kind: 'error'; message: string };
 
 export function Mermaid({ code }: { code: string }) {
   const id = `mmd-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [state, setState] = useState<State>({ kind: 'loading' });
-  const dark = usePrefersDark();
+  const dark = useDarkTheme();
 
   useEffect(() => {
     let live = true;
-    setState({ kind: 'loading' });
+    // The same code drawn again (the theme changed) keeps the drawing on screen until the new one is ready, so a
+    // full-screen view and its zoom survive; only new code starts from the loading line.
+    setState((s) => (s.kind === 'ok' && s.code === code ? s : { kind: 'loading' }));
     loadMermaid()
       .then((m) => {
         // Labels broken into lines by their measured width; the wrapping width keeps those lines.
@@ -51,10 +36,11 @@ export function Mermaid({ code }: { code: string }) {
         return m.render(id, readableMermaid(fitted.code, contrastPalette(dark)));
       })
       .then(({ svg }) => {
-        if (live) setState({ kind: 'ok', svg: wellFormedSvg(svg) });
+        if (live) setState({ kind: 'ok', svg: wellFormedSvg(svg), code });
       })
       .catch((e: unknown) => {
-        if (live) setState({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+        // A failed redraw for the new theme keeps the drawing that is already there.
+        if (live) setState((s) => (s.kind === 'ok' && s.code === code ? s : { kind: 'error', message: e instanceof Error ? e.message : String(e) }));
       });
     return () => {
       live = false;
