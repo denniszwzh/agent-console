@@ -131,3 +131,10 @@ describe('SourceTabs wheel scrolling', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 });
+
+describe('SourceTabs close button', () => {
+  it('pin: is an icon button, so it gets the icon-button sizes', () => {
+    const { container } = render(<SourceTabs tabs={[{ id: 'a', label: 'a.ts', closable: true, closeLabel: 'Close a.ts' }]} activeId="a" onSelect={() => {}} onClose={() => {}} />);
+    expect(container.querySelector('.tab-close')!.classList.contains('icon-btn')).toBe(true);
+  });
+});

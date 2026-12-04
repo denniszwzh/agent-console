@@ -99,7 +99,7 @@ export const TurnView = memo(function TurnView({ unit, actions, latest, turnNumb
     <section className={`turn turn-${unit.status}`} data-unit-id={unit.id} aria-label={`Turn ${turnNumber}`}>
       <div className="turn-head">
         <strong className="turn-number">Turn {turnNumber}</strong>
-        <span className="turn-time">{formatTime(unit.createdAt)}</span>
+        <span className="turn-time" title={formatTime(unit.createdAt)}>{formatTime(unit.createdAt)}</span>
         <span className={`agent-badge agent-${unit.agent}`}>{unit.agent}</span>
         <span className={`status-pill turn-status turn-status-${unit.status}`}>{UNIT_STATUS_LABELS[unit.status]}</span>
       </div>

@@ -12,6 +12,12 @@ const view = (unit: ReviewUnit, over: { latest?: boolean; onOpenFile?: (u: strin
   render(<TurnView unit={unit} actions={fakeActions()} latest={over.latest ?? true} turnNumber={3} onOpenFile={over.onOpenFile ?? (() => {})} />);
 
 describe('TurnView', () => {
+  it('keeps the whole time in a tooltip, for when a narrow head cuts it', () => {
+    const { container } = view(makeUnit());
+    const time = container.querySelector('.turn-time')!;
+    expect(time.textContent).not.toBe('');
+    expect(time.getAttribute('title')).toBe(time.textContent);
+  });
   it('shows the prompts before the reply', () => {
     const { container } = view(makeUnit({ prompts: [prompt('幫我寫計畫')] }));
     const section = container.querySelector('section.turn')!;

@@ -217,6 +217,11 @@ describe('fonts', () => {
 });
 
 describe('conversation header and tab strip', () => {
+  it('keeps the agent badge whole on one line and drops the worktree chip on a phone', () => {
+    expect(css('.agent-badge', 'flex')).toBe('none');
+    expect(css('.agent-badge', 'white-space')).toBe('nowrap');
+    expect(readCss('styles.css')).toMatch(/@media \(max-width: 480px\) \{\s*\.conversation-head \.worktree-chip \{\s*display: none;/);
+  });
   it('shows the session title on one line, cut with an ellipsis', () => {
     expect(css('.conversation-title', 'font-size')).toBe('var(--fs-base)');
     expect(css('.conversation-title', 'font-weight')).toBe('700');
@@ -521,5 +526,65 @@ describe('shortcuts dialog', () => {
     const raw = readCss('styles.css');
     expect(raw.indexOf('/* ---- Shortcuts dialog')).toBeGreaterThan(raw.indexOf('/* ---- Skeleton'));
     expect(raw.indexOf('/* ---- Shortcuts dialog')).toBeLessThan(raw.indexOf('/* ---- Settings dialog'));
+  });
+});
+
+describe('touch targets', () => {
+  const raw = readCss('styles.css');
+  // The block's own closing brace is the first one at the start of a line.
+  const blocks = [...raw.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\r?\n\}/g)];
+  const coarse = decls(blocks[0]?.[1] ?? '');
+  const at = (selector: string, prop: string) => coarse.find((d) => d.selector === selector && d.prop === prop)?.value;
+
+  it('keeps every coarse-pointer rule in one block, the last thing before the Settings dialog section', () => {
+    expect(blocks).toHaveLength(1);
+    const end = blocks[0]!.index! + blocks[0]![0].length;
+    expect(raw.slice(end).trimStart().startsWith('/* ---- Settings dialog')).toBe(true);
+    expect(raw.indexOf('/* ---- Touch targets')).toBeGreaterThan(raw.indexOf('/* ---- Shortcuts dialog'));
+  });
+
+  it('touches nothing outside the main view, the notification stack and the shortcut list', () => {
+    // An unscoped ".btn" or ".icon-btn" here would also resize the sidebar and the settings dialog (batch 4).
+    const parts = coarse.flatMap((d) => d.selector.split(',').map((s) => s.trim()));
+    expect(parts.length).toBeGreaterThan(0);
+    expect(parts.filter((s) => !/^\.(main|notifications|shortcuts-dialog) \S/.test(s))).toEqual([]);
+  });
+
+  it('gives fingers 40px on icon buttons: tab close, notification close, Add file, copy, the header button', () => {
+    const icons = '.main .icon-btn, .notifications .icon-btn, .shortcuts-dialog .icon-btn';
+    expect(at(icons, 'width')).toBe('2.5rem');
+    expect(at(icons, 'height')).toBe('2.5rem');
+  });
+
+  it('grows the hit area of the Ask button, not its box, which would cover the text', () => {
+    // 1.75rem box + 0.375rem on every side = 2.5rem.
+    expect(css('.ask-btn', 'height')).toBe('1.75rem');
+    expect(css('.ask-btn', 'position')).toBe('absolute');
+    expect(coarse.filter((d) => /\.ask-btn(?!::after)/.test(d.selector))).toEqual([]);
+    expect(at('.main .ask-btn::after', 'content')).toBe("''");
+    expect(at('.main .ask-btn::after', 'position')).toBe('absolute');
+    expect(at('.main .ask-btn::after', 'inset')).toBe('-0.375rem');
+    expect(at('.main .ask-selection', 'min-height')).toBe('2.5rem');
+    expect(at('.main .ask-selection', 'min-width')).toBe('2.5rem');
+  });
+
+  it('makes thread heads, tabs, text buttons and the conclusion-bar chips 40px tall', () => {
+    expect(at('.main .thread-toggle, .main .tab, .main .btn, .main .bar-chip, .main .diagram-btn, .notifications .btn', 'min-height')).toBe('2.5rem');
+    expect(at('.main .diagram-btn', 'min-width')).toBe('2.5rem');
+    expect(at('.main .bar-chip', 'padding')).toBe('0 var(--space-3)');
+  });
+
+  it('pin: leaves the sizes for a mouse as they were', () => {
+    expect(css('.icon-btn', 'width')).toBe('1.75rem');
+    expect(css('.thread-toggle', 'min-height')).toBe('2rem');
+    expect(css('.btn.small', 'min-height')).toBe('1.5rem');
+    expect(css('.bar-chip', 'min-height')).toBe('1.5rem');
+  });
+
+  it('pin: the narrow layout still stacks the conclusion bar and tightens the thread, as batch 2 left them', () => {
+    expect(css('.layout-compact .bar-row', 'flex-direction')).toBe('column');
+    expect(css('.layout-compact .bar-row .btn', 'justify-content')).toBe('center');
+    expect(css('.layout-compact .thread-body', 'padding')).toBe('0 0.6rem 0.6rem');
+    expect(css('.layout-compact .conversation-head, .layout-compact .turn-reply, .layout-compact .file-pane', 'padding-left')).toBe('0.5rem');
   });
 });
