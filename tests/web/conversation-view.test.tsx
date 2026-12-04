@@ -601,6 +601,7 @@ describe('ConversationView notification focus', () => {
     await frames();
     expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.threadId).toBe('t1');
     expect(document.querySelector('[data-thread-id="t1"]')!.classList.contains('flash-target')).toBe(true);
+    expect(document.activeElement).toBe(document.querySelector('[data-thread-id="t1"] > .thread-head .thread-toggle'));
   });
 
   it('goes to the newest follow-up and flashes its answer', async () => {
@@ -617,6 +618,7 @@ describe('ConversationView notification focus', () => {
     expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.messageId).toBe('q3');
     const flashed = [...document.querySelectorAll<HTMLElement>('.flash-target')].map((e) => e.dataset.messageId);
     expect(flashed).toEqual(['a3']);
+    expect(document.activeElement).toBe(document.querySelector('[data-thread-id="t1"] > .thread-head .thread-toggle'));
   });
 
   it('goes to the newest follow-up when its run failed', async () => {
@@ -629,6 +631,36 @@ describe('ConversationView notification focus', () => {
     view(units, { focus: { unitId: 'u0', threadId: 't1', seq: 1 } });
     await frames();
     expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.messageId).toBe('q2');
+  });
+  it('moves focus to the turn a reply notification leads to, without leaving it focusable afterwards', async () => {
+    view(turns(3), { focus: { unitId: 'u1', seq: 1 } });
+    await frames();
+    const target = sections()[1]!;
+    expect(document.activeElement).toBe(target);
+    expect(target.getAttribute('tabindex')).toBe('-1');
+    fireEvent.blur(target);
+    expect(target.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('focuses the nested thread a notification leads to, not its parent', async () => {
+    const base = turn(0, { status: 'open' });
+    const answer = assistant('a1', 'First answer.');
+    const b = answer.blocks![0]!;
+    const parent = makeThread('t1', anchorOn(base), { unitId: base.id, messages: [{ id: 'q1', role: 'user', content: 'First?', createdAt: '' }, answer] });
+    const nested = makeThread('t2', { sourceId: 'msg:a1', blockId: b.id, quote: b.text, headingPath: b.headingPath, startLine: b.startLine, endLine: b.endLine }, { unitId: base.id, parentThreadId: 't1' });
+    view([{ ...base, threads: [parent, nested] }], { focus: { unitId: 'u0', threadId: 't2', seq: 1 } });
+    await frames();
+    const toggle = document.querySelector('[data-thread-id="t2"] > .thread-head .thread-toggle');
+    expect(toggle).not.toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('does not scroll again when it moves focus', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    view(turns(3), { focus: { unitId: 'u1', seq: 1 } });
+    await frames();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
   });
 });
 
@@ -833,6 +865,7 @@ describe('ConversationView conclusion-bar chips', () => {
     expect(target.dataset.messageId).toBeUndefined();
     expect(toggleOf('high').getAttribute('aria-expanded')).toBe('true');
     expect(target.classList.contains('flash-target')).toBe(true);
+    expect(document.activeElement).toBe(toggleOf('high'));
   });
 
   it('a chip for a thread on a file opens that file tab', async () => {

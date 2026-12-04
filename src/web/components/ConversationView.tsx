@@ -455,6 +455,15 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
       flashed = flash;
       flash.classList.add('flash-target');
       flashTimer = setTimeout(() => flash.classList.remove('flash-target'), FLASH_MS);
+      // Keyboard and screen-reader users land where the view went: on the thread's own head button, or on the turn.
+      if (thread) {
+        target.closest<HTMLElement>('[data-thread-id]')?.querySelector<HTMLElement>(':scope > .thread-head .thread-toggle')?.focus({ preventScroll: true });
+      } else {
+        // A turn is not focusable by itself, and must not stay so: every later click on its text would focus it.
+        target.tabIndex = -1;
+        target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+        target.focus({ preventScroll: true });
+      }
     };
     frame = requestAnimationFrame(attempt);
     return () => {
