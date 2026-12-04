@@ -6,6 +6,7 @@ import { Sidebar } from '../../src/web/components/Sidebar.js';
 import { applyMove } from '../../src/web/project-order.js';
 import type { SessionSummary } from '../../src/web/api.js';
 import type { ReviewUnit } from '../../src/shared/types.js';
+import { formatTime } from '../../src/web/labels.js';
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -388,5 +389,97 @@ describe('Sidebar icons', () => {
     expect(head.querySelector('.project-caret')).not.toBeNull();
     fireEvent.click(head);
     expect(head.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('Sidebar session rows', () => {
+  const inWorktree = (name: string): SessionSummary => ({ ...session('a'), project: { key: 'a', root: 'C:/a', worktree: name } });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows how long ago the session last changed, updates it every 30 seconds, and keeps the exact time in a tooltip', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-16T10:05:40.000Z'));
+    const { container } = renderSidebar({ sessions: [session('a')] });
+    const time = () => container.querySelector('.session-time')!;
+    expect(time().textContent).toBe('5 min ago');
+    expect(time().getAttribute('title')).toBe(formatTime('2026-11-16T10:00:00.000Z'));
+    act(() => {
+      vi.advanceTimersByTime(29_000);
+    });
+    expect(time().textContent).toBe('5 min ago');
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(time().textContent).toBe('6 min ago');
+  });
+
+  it('counts from the last change, as the day filter and the switcher do, not from the last reply', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-16T10:05:40.000Z'));
+    // Last reply at 10:00, transcript changed at 10:04:40.
+    const { container } = renderSidebar({ sessions: [{ ...session('a'), lastModified: '2026-11-16T10:04:40.000Z' }] });
+    const time = container.querySelector('.session-time')!;
+    expect(time.textContent).toBe('1 min ago');
+    expect(time.getAttribute('title')).toBe(formatTime('2026-11-16T10:04:40.000Z'));
+  });
+
+  it('shows the date instead once the last change is more than 30 days old', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T10:00:00.000Z'));
+    const { container } = renderSidebar({ sessions: [session('a')] });
+    expect(container.querySelector('.session-time')!.textContent).toBe(formatTime('2026-11-16T10:00:00.000Z'));
+  });
+
+  it('leaves the time out when the session has no readable one', () => {
+    const { container } = renderSidebar({ sessions: [{ ...session('a'), lastActivity: 'not a date' }] });
+    expect(container.querySelector('.session-time')).toBeNull();
+    expect(container.querySelector('.session-meta')!.textContent).toBe('claude');
+  });
+
+  it('shows the whole worktree name in the row, however long it is', () => {
+    const name = `wt-${'long-name-'.repeat(6)}x`;
+    expect(name).toHaveLength(64);
+    const { container } = renderSidebar({ sessions: [inWorktree(name)] });
+    // As text of the row, not only in a tooltip: a touch screen has no tooltip.
+    expect(container.querySelector('.session-btn')!.textContent).toContain(name);
+    const chip = container.querySelector('.session-meta .worktree-chip')!;
+    expect(chip.querySelector('.worktree-chip-name')!.textContent).toBe(name);
+    expect(chip.getAttribute('title')).toBe(name);
+    expect(chip.querySelector('svg.icon')).not.toBeNull();
+    expect(container.querySelector('.session-btn')!.textContent).not.toContain('worktree:');
+    expect(container.querySelector('.session-worktree')).toBeNull();
+  });
+
+  it('pin: has no chip for a session outside a worktree', () => {
+    const { container } = renderSidebar({ sessions: [session('a')] });
+    expect(container.querySelector('.worktree-chip')).toBeNull();
+  });
+
+  it('puts the title and the time on the first line, the agent and the chip below', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-16T10:05:40.000Z'));
+    const { container } = renderSidebar({ sessions: [inWorktree('feat-x')] });
+    const name = container.querySelector('.session-name')!;
+    expect([...name.children].map((c) => c.className)).toEqual(['session-top', 'session-meta']);
+    expect([...name.querySelector('.session-top')!.children].map((c) => c.className)).toEqual(['session-project', 'session-time']);
+    expect([...name.querySelector('.session-meta')!.children].map((c) => c.className)).toEqual(['session-agent', 'worktree-chip']);
+  });
+
+  it('pin: marks the selected row, and keeps the title, folder and id in the row tooltip', () => {
+    const { container } = renderSidebar({ selectedSession: 's-b' });
+    const selected = container.querySelectorAll('.session.selected');
+    expect(selected).toHaveLength(1);
+    const button = selected[0]!.querySelector('.session-btn')!;
+    expect(button.getAttribute('aria-current')).toBe('true');
+    expect(button.getAttribute('title')).toBe('b\nC:/b\ns-b');
+  });
+
+  it('pin: badges stay under the two lines', () => {
+    const { container } = renderSidebar({ sessions: [session('a')], responding: new Set(['s-a']) });
+    const name = container.querySelector('.session-name')!;
+    expect(name.lastElementChild!.className).toBe('session-badges');
+    expect(name.lastElementChild!.textContent).toContain('Responding');
   });
 });

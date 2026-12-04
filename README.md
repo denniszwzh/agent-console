@@ -381,7 +381,9 @@ The sidebar groups sessions by project. A session's project is the folder holdin
 Claude Code's `.claude/worktrees/<name>`, even after it was deleted) is listed under its main repository with the
 worktree name on its second line. Groups are ordered the way you arranged them; projects you have not placed yet
 sit on top, newest reply first. Each group can be collapsed (the panel remembers it). Claude sessions are marked in
-orange, Codex sessions in green.
+orange, Codex sessions in green. Each session shows how long ago it last changed (hover over it for the exact time);
+the selected one is tinted with a bar at its left edge. A long worktree name wraps in the list, so it can always be
+read in full.
 
 The toolbar above the list has a day menu (by default 1, 3, 7, 14 or 30 days, or all time) that hides conversations
 with no change in that period, together with projects left empty by it. A conversation that is responding, selected,

@@ -540,9 +540,9 @@ html {
 .session-btn {
   display: flex;
   align-items: flex-start;
-  gap: 0.6rem;
+  gap: var(--space-2);
   width: 100%;
-  padding: 0.5rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -552,9 +552,10 @@ html {
 .session-btn:hover {
   background: var(--accent-faint);
 }
+/* Selected: tinted, with a bar inside the left edge. Not a raised card, which read as a button of its own. */
 .session.selected > .session-btn {
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .agent-dot {
   flex: none;
@@ -576,7 +577,15 @@ html {
   min-width: 0;
   flex: 1;
 }
+/* First line: the title (up to three lines) and, at its right, how long ago the session last changed. */
+.session-top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
 .session-project {
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
   /* Long names wrap (up to three lines) instead of being cut off; the tooltip has the whole name. */
   display: -webkit-box;
@@ -590,14 +599,50 @@ html {
   font-weight: 500;
   color: var(--text-soft);
 }
+.session-time {
+  flex: none;
+  font-size: var(--fs-xs);
+  line-height: 1.875; /* 22.5px: one line of the title, so the time sits on the title's first line */
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* Below the title: the agent and, in a git worktree, the worktree's whole name. */
 .session-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
   font-size: var(--fs-xs);
   color: var(--muted);
-  overflow-wrap: anywhere;
 }
-.session-worktree {
-  font-family: var(--font-mono);
+.session-agent {
+  flex: none;
+}
+/* In a row the whole worktree name can be read: it wraps instead of being cut. The header's chip is cut with an
+   ellipsis and hidden on a phone, and a touch screen has no tooltip, so the name must be complete here. */
+.session-meta .worktree-chip {
+  align-items: flex-start;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
   font-size: var(--fs-xs);
+}
+.session-meta .worktree-chip .icon {
+  flex: none;
+  margin-top: 0.125rem; /* centres the 14px icon on the first 18px line */
+}
+.session-meta .worktree-chip-name {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+/* --muted on the selected row's tint is on the 4.5:1 line in the dark theme. */
+.session.selected .session-meta,
+.session.selected .session-time,
+.session.selected .worktree-chip {
+  color: var(--text-soft);
 }
 .session-badges {
   display: flex;

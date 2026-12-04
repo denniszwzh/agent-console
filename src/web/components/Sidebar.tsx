@@ -3,7 +3,7 @@ import type { ReviewUnit } from '../../shared/types.js';
 import { DEFAULT_RECENT_DAYS_OPTIONS } from '../../shared/ui-settings.js';
 import type { SessionSummary } from '../api.js';
 import { groupSessions, readCollapsedGroups, writeCollapsedGroups } from '../grouping.js';
-import { formatTime, sessionTitle } from '../labels.js';
+import { formatRelative, formatTime, lastChanged, sessionTitle } from '../labels.js';
 import {
   dragShift,
   dragTargetIndex,
@@ -15,7 +15,9 @@ import {
 } from '../project-order.js';
 import { answeringThreadCount } from '../unit-context.js';
 import { Icon } from './Icon.js';
+import { useNow } from './Responding.js';
 import { SidebarToolbar } from './SidebarToolbar.js';
+import { WorktreeChip } from './WorktreeChip.js';
 
 interface Props {
   /** All sessions, unfiltered. */
@@ -101,6 +103,8 @@ export function Sidebar({
   onSignOut,
 }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsedGroups);
+  // The rows say how long ago each session last changed; half a minute is fine enough for "N min ago".
+  const now = useNow(30_000);
   // Units still loading count as replied, so the groups do not reorder while the page loads.
   const hasReplies = (id: string) => {
     const units = unitsBySession[id];
@@ -372,6 +376,9 @@ export function Sidebar({
                     const sessionOpen = answeringThreadCount(unitsBySession[s.sessionId]);
                     const selected = s.sessionId === selectedSession;
                     const worktree = s.project?.worktree;
+                    // The same time the day filter and the switcher go by, so the three never disagree.
+                    const changedAt = lastChanged(s);
+                    const changed = formatRelative(changedAt, now);
                     return (
                       <li key={s.sessionId} className={`session${selected ? ' selected' : ''}`}>
                         <button
@@ -383,10 +390,17 @@ export function Sidebar({
                         >
                           <span className={`agent-dot agent-${s.agent}`} aria-hidden="true" />
                           <span className="session-name">
-                            <span className={`session-project${s.titleSource === 'prompt' ? ' untitled' : ''}`}>{sessionTitle(s)}</span>
-                            {worktree && <span className="session-meta session-worktree">worktree: {worktree}</span>}
+                            <span className="session-top">
+                              <span className={`session-project${s.titleSource === 'prompt' ? ' untitled' : ''}`}>{sessionTitle(s)}</span>
+                              {changed && (
+                                <span className="session-time" title={formatTime(changedAt)}>
+                                  {changed}
+                                </span>
+                              )}
+                            </span>
                             <span className="session-meta">
-                              {s.agent} · {formatTime(s.lastActivity)}
+                              <span className="session-agent">{s.agent}</span>
+                              {worktree && <WorktreeChip name={worktree} />}
                             </span>
                             {/* Badges sit under the name so they never squeeze it. */}
                             {(responding?.has(s.sessionId) || sessionOpen > 0) && (

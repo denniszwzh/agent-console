@@ -36,6 +36,7 @@ const PAIRS: [fg: string, bg: string][] = [
   ['--surface', '--you'], ['--you', '--you-soft'],
   ['--danger', '--surface'], ['--ok', '--surface'],
   ['--text', '--panel'], ['--text-soft', '--surface'],
+  ['--text', '--accent-soft'], ['--text-soft', '--accent-soft'],
 ];
 
 describe('css helpers', () => {
@@ -637,6 +638,73 @@ describe('sidebar', () => {
     expect(section('Sidebar')).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{\s*\.project-caret,\s*\.project-list\.is-sorting > \.project-group:not\(\.is-lifted\),\s*\.project-group\.is-settling \{\s*transition: none;/,
     );
+  });
+});
+
+describe('session rows', () => {
+  it('marks the selected row with the accent tint and a 3px bar inside its left edge, not with a raised card', () => {
+    expect(css('.session.selected > .session-btn', 'background')).toBe('var(--accent-soft)');
+    expect(css('.session.selected > .session-btn', 'box-shadow')).toBe('inset 3px 0 0 var(--accent)');
+  });
+  it('switches the small text of the selected row to --text-soft: --muted on the tint is only 4.50:1 in the dark theme', () => {
+    expect(css('.session.selected .session-meta, .session.selected .session-time, .session.selected .worktree-chip', 'color')).toBe('var(--text-soft)');
+    for (const theme of ['light', 'dark'] as const) {
+      const t = themeTokens(theme);
+      expect(contrast(t['--text-soft']!, t['--accent-soft']!)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it("puts the time at the right of the title, on the title's first line", () => {
+    expect(css('.session-top', 'display')).toBe('flex');
+    expect(css('.session-top', 'align-items')).toBe('flex-start');
+    expect(css('.session-project', 'flex')).toBe('1');
+    expect(css('.session-project', 'min-width')).toBe('0');
+    expect(css('.session-time', 'flex')).toBe('none');
+    expect(css('.session-time', 'white-space')).toBe('nowrap');
+    expect(css('.session-time', 'font-size')).toBe('var(--fs-xs)');
+    // 12px x 1.875 = 22.5px, one line of the 15px title at line-height 1.5.
+    expect(css('.session-time', 'line-height')).toBe('1.875');
+    expect(css('.session-time', 'color')).toBe('var(--muted)');
+  });
+  it('shows the whole worktree name in a row: there the chip wraps and has no width limit or ellipsis', () => {
+    expect(css('.session-meta', 'display')).toBe('flex');
+    expect(css('.session-meta', 'align-items')).toBe('flex-start');
+    expect(css('.session-meta', 'min-width')).toBe('0');
+    expect(css('.session-meta', 'font-size')).toBe('var(--fs-xs)');
+    expect(css('.session-agent', 'flex')).toBe('none');
+    const chip = '.session-meta .worktree-chip';
+    expect(css(chip, 'max-width')).toBe('none');
+    expect(css(chip, 'min-width')).toBe('0');
+    expect(css(chip, 'overflow')).toBe('visible');
+    expect(css(chip, 'align-items')).toBe('flex-start');
+    expect(css(chip, 'font-size')).toBe('var(--fs-xs)');
+    const name = '.session-meta .worktree-chip-name';
+    expect(css(name, 'white-space')).toBe('normal');
+    expect(css(name, 'overflow-wrap')).toBe('anywhere');
+    expect(css(name, 'overflow')).toBe('visible');
+    expect(css(name, 'text-overflow')).toBe('clip');
+    expect(section('Sidebar')).toMatch(/^\.session-meta \.worktree-chip \{/m);
+    expect(sheet.filter((d) => d.selector.includes('.session-worktree'))).toEqual([]);
+  });
+  it("pin: the conversation header's chip is untouched: one line, cut with an ellipsis", () => {
+    expect(css('.worktree-chip', 'max-width')).toBe('16rem');
+    expect(css('.worktree-chip', 'overflow')).toBe('hidden');
+    expect(css('.worktree-chip-name', 'white-space')).toBe('nowrap');
+    expect(css('.worktree-chip-name', 'text-overflow')).toBe('ellipsis');
+    // The sidebar's rules reach the chip only through .session-meta or .session.selected.
+    expect(section('Sidebar')).not.toMatch(/^\.worktree-chip/m);
+  });
+  it('spaces the row with the spacing scale', () => {
+    expect(css('.session-btn', 'padding')).toBe('var(--space-2) var(--space-3)');
+    expect(css('.session-btn', 'gap')).toBe('var(--space-2)');
+  });
+  it('pin: the title still wraps, to three lines at most', () => {
+    expect(css('.session-project', '-webkit-line-clamp')).toBe('3');
+    expect(css('.session-project', 'overflow-wrap')).toBe('anywhere');
+  });
+  it('pin: a hovered row is tinted, and the selected row keeps its own tint under the mouse', () => {
+    // .session.selected > .session-btn (0,3,0) outranks .session-btn:hover (0,2,0), so it needs no :hover rule.
+    expect(css('.session-btn:hover', 'background')).toBe('var(--accent-faint)');
+    expect(sheet.filter((d) => d.selector.includes('.session.selected') && d.selector.includes(':hover'))).toEqual([]);
   });
 });
 
