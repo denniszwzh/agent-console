@@ -16,8 +16,10 @@ const DRAG_THRESHOLD_PX = 3;
 interface Props {
   /** The app grid: the sidebar starts at its left edge, and its `--sidebar-drag` overrides the stored width. */
   targetRef: RefObject<HTMLElement | null>;
-  /** The stored width in rem. */
+  /** The width in rem: the stored one, or the default while none is stored. */
   width: number;
+  /** The sidebar is the drawer over the content, which may cover more of the window than a sidebar beside it. */
+  overlay?: boolean;
   onChange(rem: number): void;
   /** Back to the default width. */
   onReset(): void;
@@ -28,11 +30,11 @@ const TITLE = 'Drag to change the sidebar width. Double-click to reset. Arrow ke
 const windowPx = () => window.innerWidth;
 
 /**
- * The docked sidebar's right edge, which can be dragged or moved with the arrow keys. While dragging, the width is
+ * The sidebar's right edge, which can be dragged or moved with the arrow keys. While dragging, the width is
  * set on the app grid directly (once per frame) and saved only when the pointer is released, so the whole panel does
  * not render again for every pointer move.
  */
-export function SidebarResizer({ targetRef, width, onChange, onReset }: Props) {
+export function SidebarResizer({ targetRef, width, overlay = false, onChange, onReset }: Props) {
   const [drag, setDrag] = useState<number | null>(null);
   const dragRef = useRef<number | null>(null);
   const pointer = useRef<number | null>(null);
@@ -62,7 +64,7 @@ export function SidebarResizer({ targetRef, width, onChange, onReset }: Props) {
   }, []);
 
   const rem = rootRemPx();
-  const max = visibleMaxRem(windowWidth, rem);
+  const max = visibleMaxRem(windowWidth, rem, overlay);
   const shown = drag ?? Math.min(width, max);
 
   const apply = () => {
@@ -92,7 +94,7 @@ export function SidebarResizer({ targetRef, width, onChange, onReset }: Props) {
     if (e.pointerId !== pointer.current || !el) return;
     if (!moved.current && Math.abs(e.clientX - startX.current) < DRAG_THRESHOLD_PX) return;
     moved.current = true;
-    pending.current = widthFromPointer(e.clientX - grab.current - el.getBoundingClientRect().left, rootRemPx(), windowPx());
+    pending.current = widthFromPointer(e.clientX - grab.current - el.getBoundingClientRect().left, rootRemPx(), windowPx(), overlay);
     if (frame.current === null) frame.current = requestAnimationFrame(apply);
   };
 
@@ -107,7 +109,7 @@ export function SidebarResizer({ targetRef, width, onChange, onReset }: Props) {
     document.body.classList.remove('sidebar-resizing');
     const w = dragRef.current;
     dragRef.current = null;
-    const limit = visibleMaxRem(windowPx(), rootRemPx());
+    const limit = visibleMaxRem(windowPx(), rootRemPx(), overlay);
     // Dragged to this window's limit with a wider width stored (tuned on a bigger screen): keep the stored one.
     const keep = w !== null && w >= limit && width >= limit;
     if (w !== null && !keep) onChange(w);
@@ -121,7 +123,7 @@ export function SidebarResizer({ targetRef, width, onChange, onReset }: Props) {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     // The key is the resizer's, also when it changes nothing: Home and End must not scroll the page instead.
     e.preventDefault();
-    const next = widthFromKey(e.key, width, visibleMaxRem(windowPx(), rootRemPx()));
+    const next = widthFromKey(e.key, width, visibleMaxRem(windowPx(), rootRemPx(), overlay));
     if (next !== null && next !== width) onChange(next);
   };
 

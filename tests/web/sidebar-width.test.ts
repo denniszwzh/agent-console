@@ -2,11 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import {
+  DEFAULT_DRAWER_REM,
   DEFAULT_SIDEBAR_REM,
   MAX_SIDEBAR_REM,
   MIN_SIDEBAR_REM,
   SIDEBAR_WIDTH_KEY,
   parseSidebarWidth,
+  sidebarWidthOr,
   sidebarWidthStyle,
   useSidebarWidth,
   visibleMaxRem,
@@ -18,9 +20,8 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 describe('parseSidebarWidth', () => {
-  it('is the default when nothing usable is stored', () => {
-    for (const text of [null, '', 'wide', 'null', '{}', 'NaN', 'Infinity']) expect(parseSidebarWidth(text)).toBe(DEFAULT_SIDEBAR_REM);
-    expect(DEFAULT_SIDEBAR_REM).toBe(16.25);
+  it('is null when nothing usable is stored, so the defaults apply', () => {
+    for (const text of [null, '', 'wide', 'null', '{}', 'NaN', 'Infinity']) expect(parseSidebarWidth(text)).toBeNull();
   });
   it('reads a stored width, kept between the limits and on sixteenths of a rem', () => {
     expect(parseSidebarWidth('20')).toBe(20);
@@ -31,15 +32,44 @@ describe('parseSidebarWidth', () => {
   });
 });
 
+describe('sidebarWidthOr', () => {
+  it('is the stored width, or the default of the sidebar beside the content or of the drawer', () => {
+    expect(sidebarWidthOr(22, false)).toBe(22);
+    expect(sidebarWidthOr(22, true)).toBe(22);
+    expect(sidebarWidthOr(null, false)).toBe(DEFAULT_SIDEBAR_REM);
+    expect(sidebarWidthOr(null, true)).toBe(DEFAULT_DRAWER_REM);
+    expect([DEFAULT_SIDEBAR_REM, DEFAULT_DRAWER_REM]).toEqual([16.25, 20]);
+  });
+});
+
 describe('visibleMaxRem', () => {
+  it('leaves the content beside the sidebar at least 30rem: a portrait window gets less than half', () => {
+    // 864px (a 1080px portrait monitor at 125%): half is 27rem, but 54rem - 30rem leaves 24rem.
+    expect(visibleMaxRem(864, 16)).toBe(24);
+    expect(visibleMaxRem(720, 16)).toBe(15);
+    // From 60rem on, half the window is the smaller limit.
+    expect(visibleMaxRem(960, 16)).toBe(30);
+  });
+  it('lets the drawer cover 85% of the window', () => {
+    expect(visibleMaxRem(375, 16, true)).toBe(19.9375);
+    expect(visibleMaxRem(864, 16, true)).toBe(40);
+    expect(visibleMaxRem(600, 16, true)).toBe(31.875);
+    expect(widthFromPointer(500, 16, 375, true)).toBe(19.9375);
+    expect(widthFromPointer(300, 16, 375, true)).toBe(18.75);
+  });
+  it('never squeezes the sidebar beside the content below its minimum, however small the window or big the font', () => {
+    expect(visibleMaxRem(300, 16)).toBe(MIN_SIDEBAR_REM);
+    expect(visibleMaxRem(1000, 40)).toBe(MIN_SIDEBAR_REM);
+    expect(widthFromPointer(900, 40, 1000)).toBe(MIN_SIDEBAR_REM);
+  });
+  it('can be less than the minimum for the drawer: the stylesheet shows 85% of the window whatever is stored', () => {
+    // A 320px phone with a 20px root font: 85% of the window is 13.6rem.
+    expect(visibleMaxRem(320, 20, true)).toBe(13.625);
+    expect(widthFromPointer(300, 20, 320, true)).toBe(13.625);
+  });
   it('is half the window and never more than the maximum', () => {
     expect(visibleMaxRem(1024, 16)).toBe(32);
     expect(visibleMaxRem(4000, 16)).toBe(MAX_SIDEBAR_REM);
-  });
-  it('can be less than the minimum, as the stylesheet shows half the window whatever is stored', () => {
-    // A 1000px window with a 40px root font: half the window is 12.5rem.
-    expect(visibleMaxRem(1000, 40)).toBe(12.5);
-    expect(widthFromPointer(900, 40, 1000)).toBe(12.5);
   });
 });
 
@@ -87,9 +117,9 @@ describe('sidebarWidthStyle', () => {
 });
 
 describe('useSidebarWidth', () => {
-  it('starts at the default and remembers a change', () => {
+  it('starts with no width of its own and remembers a change', () => {
     const first = renderHook(() => useSidebarWidth());
-    expect(first.result.current.width).toBe(DEFAULT_SIDEBAR_REM);
+    expect(first.result.current.width).toBeNull();
     act(() => first.result.current.setWidth(22.26));
     expect(first.result.current.width).toBe(22.25);
     expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe('22.25');
@@ -103,12 +133,12 @@ describe('useSidebarWidth', () => {
     act(() => result.current.setWidth(500));
     expect(result.current.width).toBe(MAX_SIDEBAR_REM);
   });
-  it('forgets the stored width on reset, so the default applies again', () => {
+  it('forgets the stored width on reset, so the defaults apply again', () => {
     localStorage.setItem(SIDEBAR_WIDTH_KEY, '30');
     const { result } = renderHook(() => useSidebarWidth());
     expect(result.current.width).toBe(30);
     act(() => result.current.reset());
-    expect(result.current.width).toBe(DEFAULT_SIDEBAR_REM);
+    expect(result.current.width).toBeNull();
     expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBeNull();
   });
   it('follows a width another window of this browser saved', () => {

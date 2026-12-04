@@ -157,14 +157,20 @@ html {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   height: 100%;
-  /* The docked sidebar's width: the stored one (--sidebar-width, set by App), overridden while its edge is dragged
-     (--sidebar-drag), and never more than half the window. In rem, so a bigger root font widens it with its text. */
-  --sidebar-shown: min(var(--sidebar-drag, var(--sidebar-width, 16.25rem)), 50vw);
+  /* The sidebar's width: the chosen one (--sidebar-width, set by App), overridden while its edge is dragged
+     (--sidebar-drag). In rem, so a bigger root font widens it with its text. Beside the content it takes at most half
+     the window and leaves the content 30rem, but is never squeezed below its own minimum of 14rem. */
+  --sidebar-shown: min(var(--sidebar-drag, var(--sidebar-width, 16.25rem)), max(14rem, min(50vw, 100vw - 30rem)));
 }
-.app.layout-wide.sidebar-open {
+/* The drawer covers the content anyway: it may take up to 85% of the window. */
+.app.sidebar-overlay {
+  --sidebar-shown: min(var(--sidebar-drag, var(--sidebar-width, 20rem)), 85vw);
+}
+/* Beside the content: the wide layout, or pinned in the compact one. */
+.app.sidebar-docked {
   grid-template-columns: var(--sidebar-shown) minmax(0, 1fr);
 }
-/* The docked sidebar's right edge: drag it, or focus it and use the arrow keys. A 7px strip over the 1px border. */
+/* The sidebar's right edge: drag it, or focus it and use the arrow keys. A 7px strip over the 1px border. */
 .sidebar-resizer {
   position: absolute;
   top: 0;
@@ -201,11 +207,16 @@ body.sidebar-resizing {
     transition: none;
   }
 }
+/* On the drawer's edge: fixed like the drawer, and above it as it comes later in the page. */
+.app.sidebar-overlay .sidebar-resizer {
+  position: fixed;
+  z-index: var(--z-drawer);
+}
 .sidebar-drawer {
   position: fixed;
   inset: 0 auto 0 0;
   z-index: var(--z-drawer);
-  width: min(320px, 85vw);
+  width: var(--sidebar-shown);
   box-shadow: 4px 0 24px rgb(0 0 0 / 0.2);
   animation: drawer-in var(--dur-slow) var(--ease-out);
 }
@@ -345,6 +356,11 @@ body.sidebar-resizing {
   display: flex;
   align-items: center;
   gap: 0.1rem;
+}
+/* The Pin button while the sidebar is pinned. */
+.sidebar-pin.is-on {
+  background: var(--accent-faint);
+  color: var(--accent-strong);
 }
 .sidebar-empty {
   padding: 0 0.75rem;
@@ -2326,7 +2342,7 @@ body.reading-resizing {
   }
 }
 /* Right beside the docked sidebar its edge is what is dragged; the handle on the other side still sets the reading width. */
-.app.layout-wide.sidebar-open .reading-handle.at-edge {
+.app.sidebar-docked .reading-handle.at-edge {
   display: none;
 }
 @media (prefers-reduced-motion: reduce) {

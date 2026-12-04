@@ -5,7 +5,7 @@ import { createRef } from 'react';
 import { SidebarResizer } from '../../src/web/components/SidebarResizer.js';
 
 /* jsdom has no layout: the window is 1024px wide (so half of it is 32rem at the 16px root font size) and the app starts at x = 0. */
-function setup(width: number) {
+function setup(width: number, overlay = false) {
   const target = document.createElement('div');
   target.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1024, bottom: 700, width: 1024, height: 700, x: 0, y: 0, toJSON: () => ({}) });
   document.body.appendChild(target);
@@ -13,7 +13,7 @@ function setup(width: number) {
   targetRef.current = target;
   const onChange = vi.fn();
   const onReset = vi.fn();
-  const view = render(<SidebarResizer targetRef={targetRef} width={width} onChange={onChange} onReset={onReset} />);
+  const view = render(<SidebarResizer targetRef={targetRef} width={width} overlay={overlay} onChange={onChange} onReset={onReset} />);
   return { target, handle: screen.getByRole('separator'), onChange, onReset, view };
 }
 const shown = (target: HTMLElement) => target.style.getPropertyValue('--sidebar-drag');
@@ -99,8 +99,24 @@ describe('SidebarResizer', () => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 920 });
       window.dispatchEvent(new Event('resize'));
     });
-    expect(handle.getAttribute('aria-valuemax')).toBe('28.75');
-    expect(handle.getAttribute('aria-valuenow')).toBe('28.75');
+    // 920px: half the window is 28.75rem, but the content keeps 30rem of the 57.5rem.
+    expect(handle.getAttribute('aria-valuemax')).toBe('27.5');
+    expect(handle.getAttribute('aria-valuenow')).toBe('27.5');
+  });
+
+  it('lets the drawer be dragged and stepped up to 85% of the window', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
+    const { target, handle, onChange } = setup(20, true);
+    expect(handle.getAttribute('aria-valuemax')).toBe('31.875');
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 320 });
+    moveTo(handle, 590);
+    expect(shown(target)).toBe('31.875rem');
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(31.875);
+    fireEvent.keyDown(handle, { key: 'End' });
+    expect(onChange).toHaveBeenLastCalledWith(31.875);
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith(21);
   });
 
   it('follows the pointer while dragging and saves the width on release', () => {

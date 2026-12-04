@@ -666,10 +666,14 @@ describe('sidebar', () => {
     expect(css('.sidebar-days select', 'flex')).toBe('0 1 auto');
     expect(css('.fold-toggle', 'margin-left')).toBe('auto');
   });
-  it('gives the docked sidebar a width in rem that the reader can change: stored, overridden while dragging, at most half the window', () => {
-    // The default here is DEFAULT_SIDEBAR_REM of sidebar-width.ts. In rem, so a bigger root font widens the sidebar with its text.
-    expect(css('.app', '--sidebar-shown')).toBe('min(var(--sidebar-drag, var(--sidebar-width, 16.25rem)), 50vw)');
-    expect(css('.app.layout-wide.sidebar-open', 'grid-template-columns')).toBe('var(--sidebar-shown) minmax(0, 1fr)');
+  it('gives the sidebar a width in rem that the reader can change: stored, overridden while dragging, limited by the window', () => {
+    // The limits and defaults here are those of sidebar-width.ts (visibleMaxRem, DEFAULT_SIDEBAR_REM, DEFAULT_DRAWER_REM,
+    // MIN_SIDEBAR_REM). In rem, so a bigger root font widens the sidebar with its text.
+    expect(css('.app', '--sidebar-shown')).toBe('min(var(--sidebar-drag, var(--sidebar-width, 16.25rem)), max(14rem, min(50vw, 100vw - 30rem)))');
+    expect(css('.app.sidebar-overlay', '--sidebar-shown')).toBe('min(var(--sidebar-drag, var(--sidebar-width, 20rem)), 85vw)');
+    // Beside the content in the wide layout and when pinned in the compact one: the class says which, not the layout.
+    expect(css('.app.sidebar-docked', 'grid-template-columns')).toBe('var(--sidebar-shown) minmax(0, 1fr)');
+    expect(sheet.filter((d) => d.selector.includes('.layout-wide'))).toEqual([]);
     expect(css('.app', 'position')).toBe('relative');
     expect(css('.sidebar-resizer', 'left')).toBe('calc(var(--sidebar-shown) - 4px)');
     expect(css('.sidebar-resizer', 'width')).toBe('7px');
@@ -679,13 +683,16 @@ describe('sidebar', () => {
     expect(css('.sidebar-resizer', 'z-index')).toBe('5');
     expect(css('body.sidebar-resizing', 'user-select')).toBe('none');
     expect(css('body.sidebar-resizing', 'cursor')).toBe('col-resize');
-    // The drawer of the compact layout keeps its own width.
-    expect(css('.sidebar-drawer', 'width')).toBe('min(320px, 85vw)');
+    // The drawer has the same width, and its edge is fixed like it, in the drawer's layer.
+    expect(css('.sidebar-drawer', 'width')).toBe('var(--sidebar-shown)');
+    expect(css('.app.sidebar-overlay .sidebar-resizer', 'position')).toBe('fixed');
+    expect(css('.app.sidebar-overlay .sidebar-resizer', 'z-index')).toBe('var(--z-drawer)');
+    expect(css('.sidebar-drawer', 'z-index')).toBe('var(--z-drawer)');
   });
   it('hides the reading-width handle that would sit right beside the docked sidebar edge: two drag handles 3px apart cannot be told apart', () => {
-    expect(css('.app.layout-wide.sidebar-open .reading-handle.at-edge', 'display')).toBe('none');
-    // Only beside the docked sidebar: with the sidebar hidden, or in the compact layout, that handle stays.
-    expect(sheet.filter((d) => d.selector.includes('.at-edge')).map((d) => d.selector)).toEqual(['.app.layout-wide.sidebar-open .reading-handle.at-edge']);
+    expect(css('.app.sidebar-docked .reading-handle.at-edge', 'display')).toBe('none');
+    // Only beside the docked sidebar: with the sidebar hidden, or under the drawer, that handle stays.
+    expect(sheet.filter((d) => d.selector.includes('.at-edge')).map((d) => d.selector)).toEqual(['.app.sidebar-docked .reading-handle.at-edge']);
   });
   it('shows the resizer line on hover, while dragging and for keyboard focus, and gives a finger a wider strip', () => {
     expect(css('.sidebar-resizer::before', 'opacity')).toBe('0');
