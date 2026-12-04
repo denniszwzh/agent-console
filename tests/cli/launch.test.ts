@@ -58,6 +58,22 @@ describe('launch (final review item 12)', () => {
     expect(d.log).toHaveBeenCalledWith(expect.stringContaining('already running'));
   });
 
+  it('open: false does not open the browser and starts without the token', async () => {
+    const d = deps();
+    expect(await launch({ ...d, open: false })).toBeNull();
+    expect(d.openBrowser).not.toHaveBeenCalled();
+    expect(d.start).toHaveBeenCalledWith({ showToken: false });
+    expect(d.log.mock.calls.map((c) => String(c[0])).join('\n')).not.toContain('token=');
+  });
+
+  it('open: false with a live Agent Console on the port does not open the browser', async () => {
+    writeServerInfo(4400);
+    const d = deps({ start: vi.fn(inUse), probe: vi.fn(async () => true) });
+    expect(await launch({ ...d, open: false })).toBe(0);
+    expect(d.openBrowser).not.toHaveBeenCalled();
+    expect(d.log.mock.calls.map((c) => String(c[0])).join('\n')).not.toContain('token=');
+  });
+
   it('port in use by something else: prints a clear EADDRINUSE message and exits 1', async () => {
     const d = deps({ start: vi.fn(inUse) });
     expect(await launch(d)).toBe(1);

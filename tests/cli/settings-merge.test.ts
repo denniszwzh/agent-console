@@ -80,4 +80,11 @@ describe('settings-merge', () => {
     expect(hookCommands().Stop).toMatch(/claude-stop\.js" --agent-console-hook$/);
     expect(hookCommands().UserPromptSubmit).toMatch(/claude-prompt\.js" --agent-console-hook$/);
   });
+  it('keeps our hook in place when another hook follows it', () => {
+    const ours = hookCommands();
+    const before = addHooks({}, ours);
+    // Another tool appends its Stop hook after ours.
+    (before as any).hooks.Stop.push({ hooks: [{ type: 'command', command: 'other-tool --stop' }] });
+    expect(addHooks(before, ours)).toEqual(before);
+  });
 });

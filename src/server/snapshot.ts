@@ -4,6 +4,7 @@ import { extname, resolve } from 'node:path';
 import type { Source } from '../shared/types.js';
 import { splitBlocks } from '../shared/blocks.js';
 import { IMAGE_EXTENSIONS } from '../shared/images.js';
+import { fileLanguage } from '../shared/file-language.js';
 
 export const MAX_SNAPSHOT_BYTES = 1_048_576;
 
@@ -16,7 +17,7 @@ export function takeSnapshot(filePath: string, cwd: string, readPath?: string): 
     path: filePath,
     content: '',
     blocks: [],
-    language: ext || undefined,
+    language: fileLanguage(filePath),
   };
   const isImage = IMAGE_EXTENSIONS.has(ext);
   if (isImage) source.image = true;

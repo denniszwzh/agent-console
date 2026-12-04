@@ -29,6 +29,19 @@ describe('applyChange (temp settings file only)', () => {
     expect(fs.readdirSync(dir)).toEqual(['settings.json']);
   });
 
+  it('a custom view labels the diff and ignores changes outside it', async () => {
+    fs.writeFileSync(file, JSON.stringify({ a: 1 }));
+    const view = { label: 'remote', select: (s: object) => (s as { remote?: unknown }).remote ?? {} };
+    const lines: string[] = [];
+    const log = (l: string) => lines.push(l);
+    expect(await applyChange(file, (s) => ({ ...s, remote: { enabled: true } }), async () => false, log, view)).toBe(false);
+    expect(lines.join('\n')).toContain('--- remote (before)');
+    expect(lines.join('\n')).toContain('+++ remote (after)');
+    lines.length = 0;
+    expect(await applyChange(file, (s) => ({ ...s, other: 2 }), async () => true, log, view)).toBe(false);
+    expect(lines).toEqual(['Nothing to change.']);
+  });
+
   it('writes a backup then the new file; uninstall restores', async () => {
     fs.writeFileSync(file, JSON.stringify(orig));
     expect(await applyChange(file, (s) => addHooks(s, cmds), async () => true, quiet)).toBe(true);
