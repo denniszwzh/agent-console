@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { contrast, decls, readCss, stripDeferred, themeTokens } from './css.js';
+
+const PAIRS: [fg: string, bg: string][] = [
+  ['--muted', '--bg'], ['--muted', '--panel'], ['--muted', '--surface'], ['--muted', '--accent-faint'], ['--muted', '--code-bg'],
+  ['--agent-claude-text', '--agent-claude-soft'],
+  ['--on-accent', '--accent'], ['--on-accent', '--accent-strong'],
+  ['--text', '--bg'], ['--text-soft', '--panel'],
+  ['--accent-strong', '--accent-soft'], ['--accent-strong', '--surface'], ['--accent', '--surface'],
+  ['--danger', '--danger-soft'], ['--warn', '--warn-soft'], ['--ok', '--ok-soft'],
+  ['--surface', '--you'], ['--you', '--you-soft'],
+];
+
+describe('css helpers', () => {
+  it('decls reports declarations inside @media with the inner selector', () => {
+    const css = '/* c */ .a, .b { color: red; margin: 0\n 1px } @media (min-width: 1px) { .c { top: 0 } }';
+    expect(decls(css)).toEqual([
+      { selector: '.a, .b', prop: 'color', value: 'red' },
+      { selector: '.a, .b', prop: 'margin', value: '0 1px' },
+      { selector: '.c', prop: 'top', value: '0' },
+    ]);
+  });
+  it('decls normalises multi-line selectors and ignores comments in values', () => {
+    const css = '*,\n*::before {\n  box-sizing: border-box; /* note */\n}';
+    expect(decls(css)).toEqual([{ selector: '*, *::before', prop: 'box-sizing', value: 'border-box' }]);
+  });
+  it('stripDeferred removes the Sidebar section up to the next header', () => {
+    const css = '.x { a: 1 }\n/* ---- Sidebar ---- */\n.s { b: 2 }\n/* ---- Next ---- */\n.n { c: 3 }\n';
+    const out = stripDeferred(css);
+    expect(out).toContain('.x');
+    expect(out).toContain('.n');
+    expect(out).not.toContain('.s {');
+  });
+  it('stripDeferred removes a trailing Settings dialog section to the end', () => {
+    const out = stripDeferred('.x { a: 1 }\n/* ---- Settings dialog ---- */\n.d { b: 2 }\n');
+    expect(out).toContain('.x');
+    expect(out).not.toContain('.d');
+  });
+  it('stripDeferred removes the .sidebar-foot rule, keeps other rules, and tolerates missing sections', () => {
+    const out = stripDeferred('.sidebar-foot {\n  a: 1;\n}\n.keep { b: 2 }\n');
+    expect(out).not.toContain('sidebar-foot');
+    expect(out).toContain('.keep');
+  });
+});
+
+describe('colour tokens', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    it.each(PAIRS)(`${theme}: %s on %s is at least 4.5:1`, (fg, bg) => {
+      const t = themeTokens(theme);
+      expect(contrast(t[fg]!, t[bg]!)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+  it('keeps the light muted colour that was chosen in the review', () => {
+    expect(themeTokens('light')['--muted']).toBe('#5c616a');
+  });
+  it('resolves var() references', () => {
+    expect(themeTokens('light')['--agent-codex']).toBe(themeTokens('light')['--ok']);
+  });
+});
+
+describe('styles.css uses the tokens', () => {
+  const all = decls(readCss('styles.css'));
+  it('declares no custom properties on :root', () => {
+    expect(all.filter((d) => d.selector === ':root')).toEqual([]);
+  });
+  it('puts text on an accent fill with --on-accent', () => {
+    for (const sel of ['.btn.primary', '.btn.primary:hover:not(:disabled)', '.ask-selection']) {
+      expect(all.find((d) => d.selector === sel && d.prop === 'color')?.value).toBe('var(--on-accent)');
+    }
+  });
+  it('colours the Claude badge text with the readable token', () => {
+    expect(all.find((d) => d.selector === '.agent-badge.agent-claude' && d.prop === 'color')?.value).toBe('var(--agent-claude-text)');
+  });
+});
