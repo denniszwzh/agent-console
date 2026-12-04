@@ -550,6 +550,9 @@ describe('errors in dialogs', () => {
     // Never squeezed by the list it is in: a list that is too long scrolls.
     expect(css('.dialog-error', 'flex')).toBe('none');
     expect(css('.dialog-error .icon', 'color')).toBe('var(--danger)');
+    expect(css('.dialog-error', 'border-left')).toBe('3px solid var(--danger)');
+    // Newest on top, oldest first in the document: a repeat moves only its own alert.
+    expect(css('.dialog-errors', 'flex-direction')).toBe('column-reverse');
     for (const theme of ['light', 'dark'] as const) {
       const t = themeTokens(theme);
       expect(contrast(t['--text']!, t['--danger-soft']!)).toBeGreaterThanOrEqual(4.5);

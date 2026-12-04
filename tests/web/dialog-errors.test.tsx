@@ -6,7 +6,7 @@ import { ErrorsContext } from '../../src/web/components/DialogErrors.js';
 import { DiagramViewer } from '../../src/web/components/DiagramViewer.js';
 import { SettingsDialog } from '../../src/web/components/SettingsDialog.js';
 import { ShortcutsDialog } from '../../src/web/components/ShortcutsDialog.js';
-import type { ErrorNote } from '../../src/web/notifications.js';
+import { stackErrors, type ErrorNote } from '../../src/web/notifications.js';
 
 /** The moment every dialog in these tests opens. */
 const T0 = Date.parse('2026-12-04T10:00:00.000Z');
@@ -64,10 +64,10 @@ describe('errors while a dialog is open', () => {
     expect(screen.getByRole('alert').textContent).toBe('Could not save (3 times)');
   });
 
-  it('lists several failures newest first, each an alert of its own, and says "Action failed" for one without a message', () => {
+  it('lists several failures oldest first in the document (shown newest first), each an alert of its own, and says "Action failed" for one without a message', () => {
     const { rerender } = render(provide([], settings));
     rerender(provide([note('First', T0 + 1), note('', T0 + 2), note('Third', T0 + 3)], settings));
-    expect([...document.querySelectorAll('.dialog-error')].map((p) => p.textContent)).toEqual(['Third', 'Action failed', 'First']);
+    expect([...document.querySelectorAll('.dialog-error')].map((p) => p.textContent)).toEqual(['First', 'Action failed', 'Third']);
     expect(screen.getAllByRole('alert').map((a) => a.className)).toEqual(['dialog-error', 'dialog-error', 'dialog-error']);
   });
 
@@ -99,6 +99,27 @@ describe('errors while a dialog is open', () => {
     expect(errors.hasAttribute('role')).toBe(false);
     expect(errors.querySelector('.dialog-error')!.getAttribute('role')).toBe('alert');
     expect(document.querySelector('.diagram-overlay')!.firstElementChild).toBe(errors);
+  });
+
+  it('moves only the alert of a failure that repeats; the others keep their nodes', () => {
+    const { rerender } = render(provide([], settings));
+    const abc = [note('A', T0 + 1), note('B', T0 + 2), note('C', T0 + 3)];
+    rerender(provide(abc, settings));
+    const [a, b, c] = [...document.querySelectorAll('.dialog-error')];
+    const list = document.querySelector('.dialog-errors')!;
+    const observer = new MutationObserver(() => {});
+    observer.observe(list, { childList: true });
+    rerender(provide(stackErrors(abc, 'A', T0 + 4), settings));
+    const records = observer.takeRecords();
+    observer.disconnect();
+    const now = [...document.querySelectorAll('.dialog-error')];
+    expect(now).toHaveLength(3);
+    expect(now.includes(b!) && now.includes(c!)).toBe(true);
+    expect(now.find((n) => n.textContent === 'A (2 times)')).toBeDefined();
+    const touched = records.flatMap((r) => [...r.removedNodes, ...r.addedNodes]);
+    expect(touched).not.toContain(b);
+    expect(touched).not.toContain(c);
+    expect(a).toBeDefined();
   });
 
   it('shows nothing where no panel provides the failures', () => {

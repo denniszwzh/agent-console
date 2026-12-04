@@ -20,7 +20,7 @@ export function DialogErrors() {
   if (recent.length === 0) return null;
   return (
     <div className="dialog-errors">
-      {[...recent].reverse().map((e) => (
+      {recent.map((e) => (
         <p key={e.message} className="dialog-error" role="alert">
           <Icon name="alert-triangle" size={14} />
           <span>
