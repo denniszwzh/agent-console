@@ -64,6 +64,24 @@ describe('SidebarResizer', () => {
     expect(handle.getAttribute('title')).toMatch(/Drag.*Double-click/);
   });
 
+  it('names the sidebar as what it resizes', () => {
+    const { handle } = setup(16.25);
+    expect(handle.getAttribute('aria-controls')).toBe('sidebar');
+  });
+
+  it('passes the wheel on to the sidebar it lies over, which would not scroll under it otherwise', () => {
+    const { target, handle } = setup(16.25);
+    const sidebar = document.createElement('aside');
+    sidebar.className = 'sidebar';
+    sidebar.scrollBy = vi.fn() as unknown as typeof sidebar.scrollBy;
+    target.appendChild(sidebar);
+    fireEvent.wheel(handle, { deltaY: 120, deltaMode: 0 });
+    expect(sidebar.scrollBy).toHaveBeenLastCalledWith({ top: 120 });
+    // Line mode (Firefox with a mouse wheel): one and a half rem per line.
+    fireEvent.wheel(handle, { deltaY: 3, deltaMode: 1 });
+    expect(sidebar.scrollBy).toHaveBeenLastCalledWith({ top: 72 });
+  });
+
   it('says the width on screen when a wider one is stored than this window shows', () => {
     const { handle } = setup(40);
     expect(handle.getAttribute('aria-valuenow')).toBe('32');

@@ -682,6 +682,11 @@ describe('sidebar', () => {
     // The drawer of the compact layout keeps its own width.
     expect(css('.sidebar-drawer', 'width')).toBe('min(320px, 85vw)');
   });
+  it('hides the reading-width handle that would sit right beside the docked sidebar edge: two drag handles 3px apart cannot be told apart', () => {
+    expect(css('.app.layout-wide.sidebar-open .reading-handle.at-edge', 'display')).toBe('none');
+    // Only beside the docked sidebar: with the sidebar hidden, or in the compact layout, that handle stays.
+    expect(sheet.filter((d) => d.selector.includes('.at-edge')).map((d) => d.selector)).toEqual(['.app.layout-wide.sidebar-open .reading-handle.at-edge']);
+  });
   it('shows the resizer line on hover, while dragging and for keyboard focus, and gives a finger a wider strip', () => {
     expect(css('.sidebar-resizer::before', 'opacity')).toBe('0');
     expect(css('.sidebar-resizer:hover::before, .sidebar-resizer.active::before, .sidebar-resizer:focus-visible::before', 'opacity')).toBe('1');

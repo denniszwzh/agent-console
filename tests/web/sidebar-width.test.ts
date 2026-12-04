@@ -32,10 +32,14 @@ describe('parseSidebarWidth', () => {
 });
 
 describe('visibleMaxRem', () => {
-  it('is half the window, never more than the maximum and never less than the minimum', () => {
+  it('is half the window and never more than the maximum', () => {
     expect(visibleMaxRem(1024, 16)).toBe(32);
     expect(visibleMaxRem(4000, 16)).toBe(MAX_SIDEBAR_REM);
-    expect(visibleMaxRem(300, 16)).toBe(MIN_SIDEBAR_REM);
+  });
+  it('can be less than the minimum, as the stylesheet shows half the window whatever is stored', () => {
+    // A 1000px window with a 40px root font: half the window is 12.5rem.
+    expect(visibleMaxRem(1000, 40)).toBe(12.5);
+    expect(widthFromPointer(900, 40, 1000)).toBe(12.5);
   });
 });
 

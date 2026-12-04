@@ -2325,6 +2325,10 @@ body.reading-resizing {
     display: none;
   }
 }
+/* Right beside the docked sidebar its edge is what is dragged; the handle on the other side still sets the reading width. */
+.app.layout-wide.sidebar-open .reading-handle.at-edge {
+  display: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .reading-handle {
     transition: none;

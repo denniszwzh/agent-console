@@ -5,6 +5,12 @@ import { rootRemPx, widthFromDrag, type ReadingWidth } from '../reading-width.js
 export const HANDLE_PX = 6;
 /** A press must move this far before it counts as a drag, so a jittery click changes nothing. */
 const DRAG_THRESHOLD_PX = 3;
+/**
+ * The left handle this close to the frame's left edge is marked `at-edge`. Beside the docked sidebar the stylesheet
+ * hides it there: the sidebar's own edge is dragged at that spot, and two handles a few pixels apart, each changing
+ * a different width, cannot be told apart. The right handle still changes the reading width.
+ */
+const EDGE_CLEAR_PX = 12;
 
 interface Props {
   /** The scrolling conversation; the handles sit over its edges, outside it. */
@@ -131,7 +137,7 @@ export function ReadingWidthHandles({ streamRef, width, onAdjustStart, onChange,
           aria-orientation="vertical"
           aria-label="Reading width"
           title={TITLE}
-          className={`reading-handle${drag !== null ? ' active' : ''}`}
+          className={`reading-handle${drag !== null ? ' active' : ''}${i === 0 && x < EDGE_CLEAR_PX ? ' at-edge' : ''}`}
           style={{ left: `${x}px` }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}

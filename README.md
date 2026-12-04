@@ -454,7 +454,8 @@ is never cut short); in a sidebar too narrow for both, the collapse / expand but
 Long lines on a wide screen are tiring to read, so the conversation's text column can be made narrower:
 
 - Drag either edge of the column (faint handles appear when the mouse is over the conversation). Both edges move
-  together. Double-click a handle to return to full width.
+  together. Double-click a handle to return to full width. While the column reaches the docked sidebar, only the
+  right handle is there: at the left edge the sidebar's own edge is what is dragged.
 - Or press **Alt+[** (narrower), **Alt+]** (wider) and **Alt+0** (full width). The shortcuts do nothing while a text
   field has focus, and they use the physical bracket keys, so they work on other keyboard layouts too.
 

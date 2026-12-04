@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  type WheelEvent as ReactWheelEvent,
+} from 'react';
 import { rootRemPx } from '../reading-width.js';
 import { MIN_SIDEBAR_REM, visibleMaxRem, widthFromKey, widthFromPointer } from '../sidebar-width.js';
 
@@ -117,11 +125,21 @@ export function SidebarResizer({ targetRef, width, onChange, onReset }: Props) {
     if (next !== null && next !== width) onChange(next);
   };
 
+  // The strip lies over the sidebar's edge (and a few pixels of its scrollbar) but outside it, so the wheel would
+  // not reach the list by itself.
+  const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
+    const sidebar = targetRef.current?.querySelector('.sidebar');
+    if (!sidebar) return;
+    const unit = e.deltaMode === 1 ? rootRemPx() * 1.5 : e.deltaMode === 2 ? sidebar.clientHeight : 1;
+    sidebar.scrollBy({ top: e.deltaY * unit });
+  };
+
   return (
     <div
       role="separator"
       aria-orientation="vertical"
       aria-label="Sidebar width"
+      aria-controls="sidebar"
       aria-valuenow={shown}
       aria-valuemin={MIN_SIDEBAR_REM}
       aria-valuemax={max}
@@ -136,6 +154,7 @@ export function SidebarResizer({ targetRef, width, onChange, onReset }: Props) {
       onLostPointerCapture={onPointerEnd}
       onDoubleClick={onReset}
       onKeyDown={onKeyDown}
+      onWheel={onWheel}
     />
   );
 }

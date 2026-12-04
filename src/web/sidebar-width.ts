@@ -26,9 +26,12 @@ export function parseSidebarWidth(text: string | null): number {
   return Number.isFinite(rem) ? tidy(rem) : DEFAULT_SIDEBAR_REM;
 }
 
-/** The widest the sidebar can show in a window `windowPx` wide. */
+/**
+ * The widest the sidebar can show in a window `windowPx` wide. With a very big root font this is less than the
+ * minimum: the stylesheet shows half the window whatever is stored.
+ */
 export function visibleMaxRem(windowPx: number, remPx: number): number {
-  return tidy((windowPx * MAX_WINDOW_SHARE) / remPx);
+  return Math.min(MAX_SIDEBAR_REM, Math.round(((windowPx * MAX_WINDOW_SHARE) / remPx) * 16) / 16);
 }
 
 /** The width for a sidebar edge `px` from the window's left edge. */
