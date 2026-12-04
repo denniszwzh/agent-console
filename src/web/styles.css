@@ -786,9 +786,10 @@ html {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 1000 auto;
+  min-width: 4.5rem;
   max-width: 16rem;
+  overflow: hidden;
   font-size: var(--fs-sm);
   color: var(--muted);
 }

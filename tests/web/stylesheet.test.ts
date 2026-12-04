@@ -197,9 +197,10 @@ describe('conversation header and tab strip', () => {
     expect(css('.worktree-chip-name', 'text-overflow')).toBe('ellipsis');
     expect(css('.worktree-chip-name', 'font-family')).toBe('var(--font-mono)');
   });
-  it('lets the worktree chip give way before the title, which keeps a readable minimum', () => {
-    expect(css('.worktree-chip', 'flex')).toBe('0 1 auto');
-    expect(css('.worktree-chip', 'min-width')).toBe('0');
+  it('lets the worktree chip shrink first, down to its floor, while the title keeps a readable minimum', () => {
+    expect(css('.worktree-chip', 'flex')).toBe('0 1000 auto');
+    expect(css('.worktree-chip', 'min-width')).toBe('4.5rem');
+    expect(css('.worktree-chip', 'overflow')).toBe('hidden');
     expect(css('.conversation-title', 'min-width')).toBe('6rem');
     expect(css('.conversation-title', 'flex')).toBe('1 1 auto');
   });
