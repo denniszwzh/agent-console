@@ -42,6 +42,13 @@ textarea {
   color: var(--muted);
 }
 
+* {
+  scrollbar-width: thin;
+}
+html {
+  scrollbar-color: var(--border-strong) transparent;
+}
+
 /* ---- Buttons ------------------------------------------------------------ */
 
 .btn {
@@ -470,7 +477,7 @@ textarea {
 }
 .banner-danger code {
   font-family: var(--font-mono);
-  font-size: 0.85em;
+  font-size: 0.875em;
 }
 .banner .hint {
   margin: 0;
@@ -494,6 +501,17 @@ textarea {
   gap: 0.15rem;
   overflow-x: auto;
   min-width: 0;
+  scrollbar-width: none;
+  scroll-padding-inline: 1.5rem;
+}
+.tab-list[data-overflow='end'] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+}
+.tab-list[data-overflow='start'] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 1.5rem), transparent);
+}
+.tab-list[data-overflow='both'] {
+  mask-image: linear-gradient(to right, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
 }
 .tab {
   padding: 0.5rem 0.9rem;

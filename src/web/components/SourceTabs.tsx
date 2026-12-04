@@ -1,5 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useUnit } from '../unit-context.js';
+import { useOverflowEdges } from '../overflow.js';
 import { Icon } from './Icon.js';
 
 export interface TabSpec {
@@ -27,10 +28,12 @@ interface Props {
 }
 
 export function SourceTabs({ tabs, activeId, onSelect, onClose, leading, trailing }: Props) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const overflow = useOverflowEdges(listRef);
   return (
     <nav className="tabs">
       {leading}
-      <div role="tablist" aria-label="Review content" className="tab-list">
+      <div role="tablist" aria-label="Review content" className="tab-list" ref={listRef} data-overflow={overflow ?? undefined}>
         {tabs.map((t) => (
           <span key={t.id} className={`tab-wrap${t.closable ? ' closable' : ''}`}>
             <button type="button" role="tab" aria-selected={t.id === activeId} className="tab" title={t.title} onClick={() => onSelect(t.id)}>

@@ -94,11 +94,32 @@ describe('scale tokens (outside the parts left for batch 4)', () => {
   });
   it('declares .main and .turn-prompt-text once each', () => {
     for (const sel of ['.main', '.turn-prompt-text']) {
-      expect(readCss('styles.css').match(new RegExp(`^${sel.replace('.', '\.')} \{`, 'gm'))).toHaveLength(1);
+      expect(readCss('styles.css').match(new RegExp(`^${sel.replace('.', '\\.')} \\{`, 'gm'))).toHaveLength(1);
     }
   });
   it('keeps the body text at the base size and no smaller size than 12px exists', () => {
     expect(rest.find((d) => d.selector === 'body' && d.prop === 'font-size')?.value).toBe('var(--fs-base)');
     expect(themeTokens('light')['--fs-xs']).toBe('0.75rem');
+  });
+});
+
+describe('scrollbars', () => {
+  const all = decls(readCss('styles.css'));
+  it('uses thin themed scrollbars everywhere', () => {
+    expect(all.find((d) => d.selector === '*' && d.prop === 'scrollbar-width')?.value).toBe('thin');
+    expect(all.find((d) => d.selector === 'html' && d.prop === 'scrollbar-color')?.value).toBe('var(--border-strong) transparent');
+  });
+  it('hides the tab strip scrollbar and fades the overflowing edge instead', () => {
+    expect(all.find((d) => d.selector === '.tab-list' && d.prop === 'scrollbar-width')?.value).toBe('none');
+    for (const edge of ['start', 'end', 'both']) {
+      expect(all.some((d) => d.selector === `.tab-list[data-overflow='${edge}']` && d.prop === 'mask-image')).toBe(true);
+    }
+  });
+});
+
+describe('small inline text', () => {
+  it('keeps .banner-danger code at 12px or more inside its 14px parent', () => {
+    // 0.85em of the 14px banner text was 11.9px, under the 12px floor; 0.875em gives 12.25px.
+    expect(decls(readCss('styles.css')).find((d) => d.selector === '.banner-danger code' && d.prop === 'font-size')?.value).toBe('0.875em');
   });
 });
