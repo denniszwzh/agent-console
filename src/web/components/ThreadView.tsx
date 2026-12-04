@@ -5,6 +5,7 @@ import { THREAD_STATUS_LABELS, firstLine } from '../labels.js';
 import { fire, useReveal, useUnit } from '../unit-context.js';
 import { BlockView } from './BlockView.js';
 import { Composer } from './Composer.js';
+import { Icon } from './Icon.js';
 import { Markdown } from './Markdown.js';
 
 interface Props {
@@ -40,8 +41,8 @@ export function ThreadView({ thread, blockText }: Props) {
   return (
     <section className={`thread status-${status}`} aria-label="Thread" data-thread-id={thread.id}>
       <header className="thread-head">
-        <button type="button" className="thread-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <button type="button" className="icon-btn thread-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} />
           <span className="sr-only">{open ? 'Collapse' : 'Expand'}</span>
         </button>
         <StatusPill status={status} />

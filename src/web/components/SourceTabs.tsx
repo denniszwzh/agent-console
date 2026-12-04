@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useUnit } from '../unit-context.js';
+import { Icon } from './Icon.js';
 
 export interface TabSpec {
   id: string;
@@ -48,8 +49,8 @@ export function SourceTabs({ tabs, activeId, onSelect, onClose, leading, trailin
               )}
             </button>
             {t.closable && onClose && (
-              <button type="button" className="tab-close" aria-label={t.closeLabel ?? `Close ${t.label}`} onClick={() => onClose(t.id)}>
-                ×
+              <button type="button" className="icon-btn tab-close" aria-label={t.closeLabel ?? `Close ${t.label}`} onClick={() => onClose(t.id)}>
+                <Icon name="x" size={14} />
               </button>
             )}
           </span>
@@ -60,7 +61,7 @@ export function SourceTabs({ tabs, activeId, onSelect, onClose, leading, trailin
   );
 }
 
-/** "+ Add file" for the unit in context; render it inside that unit's UnitProvider. */
+/** The "Add file" button for the unit in context; render it inside that unit's UnitProvider. */
 export function AddFileButton({ onAdding }: { onAdding(): void }) {
   const { unit, readOnly, actions } = useUnit();
   const [adding, setAdding] = useState(false);
@@ -102,7 +103,8 @@ export function AddFileButton({ onAdding }: { onAdding(): void }) {
     </form>
   ) : (
     <button type="button" className="btn ghost add-file-btn" onClick={() => setAdding(true)}>
-      + Add file
+      <Icon name="plus" />
+      Add file
     </button>
   );
 }

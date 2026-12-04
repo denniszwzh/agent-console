@@ -10,6 +10,7 @@ import { anchorTop, nearBottom, topAnchor, type StreamAnchor } from '../scroll.j
 import { RevealContext, UnitProvider, rootSourceId, type Reveal, type UnitActions } from '../unit-context.js';
 import { ConclusionBar } from './ConclusionBar.js';
 import { FilePreviewView } from './FilePreview.js';
+import { Icon } from './Icon.js';
 import { ReadingWidthHandles } from './ReadingWidthHandles.js';
 import { RespondingBanner } from './Responding.js';
 import { AddFileButton, SourceTabs, type TabSpec } from './SourceTabs.js';
@@ -589,7 +590,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
               </div>
               {newTurn && (
                 <button type="button" className="btn primary new-turn" onClick={toBottom}>
-                  ↓ New reply
+                  <Icon name="arrow-down" />
+                  New reply
                 </button>
               )}
             </div>

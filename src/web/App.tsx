@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReviewUnit, Thread } from '../shared/types.js';
 import { ApiError, api, subscribeEvents, type AuthMode, type SessionActivity, type SessionSummary } from './api.js';
 import { ConversationView } from './components/ConversationView.js';
+import { Icon } from './components/Icon.js';
 import { Login } from './components/Login.js';
 import { Notifications } from './components/Notifications.js';
 import { RespondingBanner } from './components/Responding.js';
@@ -377,8 +378,8 @@ export function App() {
   }
 
   const navToggle = layout.open ? null : (
-    <button type="button" className="btn ghost nav-toggle" aria-label="Show sidebar" title="Show sidebar" onClick={layout.show}>
-      ☰
+    <button type="button" className="icon-btn nav-toggle" aria-label="Show sidebar" title="Show sidebar" onClick={layout.show}>
+      <Icon name="menu" />
     </button>
   );
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReviewUnit, ServerEvent, SessionSummary } from '../../src/shared/types.js';
 import { anchorOn, makeThread, makeUnit } from './fixtures.js';
 
@@ -75,7 +75,9 @@ describe('App completion notifications', () => {
     await waitFor(() => expect(selectedTitle()).toBe('two'));
     expect(cards()).toHaveLength(1);
 
-    fireEvent.click(cards()[0].querySelector('.notification-close')!);
+    const dismiss = within(cards()[0]).getByRole('button', { name: 'Dismiss' });
+    expect(dismiss.classList.contains('icon-btn')).toBe(true);
+    fireEvent.click(dismiss);
     expect(cards()).toHaveLength(0);
   });
 

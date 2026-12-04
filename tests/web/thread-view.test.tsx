@@ -86,6 +86,9 @@ describe('ThreadView', () => {
     unit.threads = [t];
     renderInUnit(<ThreadView thread={t} />, unit);
     expect(screen.getByText('Concluded')).toBeTruthy();
+    const toggle = screen.getByRole('button', { name: /Collapse|Expand/ });
+    expect(toggle.classList.contains('icon-btn')).toBe(true);
+    expect(toggle.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Expand/ }));
     expect(screen.getByText('Keep it.')).toBeTruthy();
   });

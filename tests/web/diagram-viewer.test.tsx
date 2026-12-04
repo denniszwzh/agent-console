@@ -298,6 +298,13 @@ describe('DiagramViewer', () => {
     });
   });
 
+  it('names its icon-only buttons and draws an icon in each', () => {
+    render(<DiagramViewer svg={SVG} code={CODE} />);
+    for (const name of ['Zoom out', 'Zoom in', 'Download SVG', 'Full screen', 'Show source']) {
+      expect(screen.getByRole('button', { name }).querySelector('svg')).not.toBeNull();
+    }
+  });
+
   it('shows the source instead of the diagram and back', () => {
     render(<DiagramViewer svg={SVG} code={CODE} />);
     fireEvent.click(screen.getByRole('button', { name: 'Show source' }));
