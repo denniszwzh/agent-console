@@ -49,7 +49,9 @@ const SAMPLES: Record<string, string> = {
 };
 
 describe('highlight', () => {
-  it.each(Object.entries(SAMPLES))('colours %s', async (lang, code) => {
+  // The first case loads Shiki and its themes cold. On a loaded machine that alone can pass the default 5 s.
+  const COLD_LOAD_MS = 30_000;
+  it.each(Object.entries(SAMPLES))('colours %s', { timeout: COLD_LOAD_MS }, async (lang, code) => {
     const name = normalizeLang(lang);
     expect(name).toBe(lang);
     const tokens = await highlight(code, name!);
