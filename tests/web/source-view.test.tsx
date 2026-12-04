@@ -77,6 +77,14 @@ describe('SourceView code files', () => {
     expect(screen.getByRole('button', { name: 'Copy file contents' })).toBeTruthy();
   });
 
+  it('shows only the (empty) note for a file of blank lines, without a frame', () => {
+    const blank = String.fromCharCode(10, 10, 32, 32, 10);
+    const { container } = show(file({ content: blank, blocks: splitBlocks(blank, 'text') }));
+    expect(container.querySelector('.source-file')).toBeNull();
+    expect(container.querySelectorAll('.ln')).toHaveLength(0);
+    expect(screen.getByText('(empty)')).toBeTruthy();
+  });
+
   // Pin: passes before and after this task.
   it('a reply has no path row and no file copy button', () => {
     const unit = makeUnit();

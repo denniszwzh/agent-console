@@ -344,9 +344,14 @@ describe('code and file view', () => {
   it('draws a code file as one frame; its blocks have no frame or gap of their own', () => {
     expect(css('.source-file', 'background')).toBe('var(--code-bg)');
     expect(css('.source-file', 'border')).toBe('1px solid var(--border)');
-    expect(css('.source-code .code-block', 'border')).toBe('0');
-    expect(css('.source-code .code-block', 'margin')).toBe('0');
-    expect(css('.source-code .code-block', 'background')).toBe('transparent');
+    expect(css('.source-file > .block > .block-body > .code-block, .source-file > .source-gap', 'border')).toBe('0');
+    expect(css('.source-file > .block > .block-body > .code-block, .source-file > .source-gap', 'margin')).toBe('0');
+    expect(css('.source-file > .block > .block-body > .code-block, .source-file > .source-gap', 'background')).toBe('transparent');
+    // Fenced code in answers, the composer and "Other threads" sits inside .source-code too: the file rule must not reach it.
+    expect(css('.code-frame > .code-block', 'padding-top')).toBe('0');
+    expect(css('.code-frame > .code-block', 'padding-bottom')).toBeUndefined();
+    expect(css('.code-frame > .code-block', 'padding')).toBeUndefined();
+    expect(sheet.some((d) => d.selector === '.source-code .code-block')).toBe(false);
     // Pin: already true before this task.
     expect(css('.source-code .block + .block', 'margin-top')).toBe('0');
   });

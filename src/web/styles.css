@@ -1272,7 +1272,8 @@ html {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
-.source-code .code-block {
+.source-file > .block > .block-body > .code-block,
+.source-file > .source-gap {
   margin: 0;
   padding: 0 1rem;
   border: 0;

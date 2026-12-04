@@ -40,6 +40,8 @@ export function SourceView({ source }: { source: Source }) {
   const views = source.blocks.map((b) => (
     <BlockView key={b.id} block={b} sourceId={source.id} mode={markdown ? 'markdown' : 'code'} lang={source.language} />
   ));
+  // A file with nothing but blank lines shows the (empty) note instead of a frame of blank numbered lines.
+  const hasContent = source.blocks.length > 0;
   const gaps = markdown ? null : uncoveredLines(source.blocks, countLines(source.content));
 
   return (
@@ -77,7 +79,7 @@ export function SourceView({ source }: { source: Source }) {
       ) : source.binary ? (
         <Callout tone="info">Binary file; the content is not shown.</Callout>
       ) : (
-        markdown || !gaps || source.blocks.length + gaps.tail.length === 0 ? (
+        markdown || !gaps || !hasContent ? (
           views
         ) : (
           <div className="source-file">

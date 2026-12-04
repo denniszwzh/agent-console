@@ -53,4 +53,39 @@ describe('CopyButton', () => {
     await waitFor(() => expect(d(btn)).toBe(ICON_PATHS.copy));
     expect(screen.getByRole('status').textContent).toBe('');
   });
+
+  it('shows nothing as copied while the clipboard write is still pending', async () => {
+    clipboard({ writeText: vi.fn(() => new Promise<void>(() => {})) });
+    render(<CopyButton variant="icon" text="abc" label="Copy code" />);
+    const btn = screen.getByRole('button', { name: 'Copy code' });
+    await act(async () => {
+      fireEvent.click(btn);
+    });
+    expect(d(btn)).toBe(ICON_PATHS.copy);
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('starts no timer when the write resolves after unmount, and clears a pending one on unmount', async () => {
+    vi.useFakeTimers();
+    let resolve!: () => void;
+    clipboard({ writeText: vi.fn(() => new Promise<void>((r) => (resolve = r))) });
+    const first = render(<CopyButton variant="icon" text="abc" label="Copy code" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    });
+    first.unmount();
+    await act(async () => {
+      resolve();
+    });
+    expect(vi.getTimerCount()).toBe(0);
+
+    clipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+    const second = render(<CopyButton variant="icon" text="abc" label="Copy code" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    second.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

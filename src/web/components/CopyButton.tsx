@@ -16,11 +16,19 @@ interface CopyButtonProps {
 export function CopyButton({ text, variant = 'text', label = 'Copy' }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(timer.current);
+    };
+  }, []);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
+      if (!mounted.current) return;
       setCopied(true);
       if (variant === 'icon') {
         clearTimeout(timer.current);
