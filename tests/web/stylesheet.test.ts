@@ -1,9 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, darkBlocks, decls, readCss, stripDeferred, themeTokens } from './css.js';
+import { contrast, darkBlocks, decls, readCss, stripDeferred, themeTokens, type Decl } from './css.js';
 
 const sheet = decls(readCss('styles.css'));
 /** One declaration's value in styles.css: the first rule whose selector is exactly `selector` and that sets `prop`. */
 const css = (selector: string, prop: string) => sheet.find((d) => d.selector === selector && d.prop === prop)?.value;
+
+/** The text of one section of styles.css: from its "/* ---- <name> -" header to the next header, or to the end. */
+function section(name: string): string {
+  const raw = readCss('styles.css');
+  const start = raw.indexOf(`/* ---- ${name} -`);
+  if (start < 0) throw new Error(`styles.css has no "${name}" section`);
+  const next = raw.indexOf('/* ---- ', start + 1);
+  return raw.slice(start, next < 0 ? undefined : next);
+}
+/** The declarations that leave the scales of tokens.css: a font size, radius, layer or transition time written by hand. */
+function offScale(list: Decl[]): Decl[] {
+  const radius = /^(var\(--radius-(sm|md|lg|pill)\)|0|50%)$/;
+  return list.filter((d) => {
+    if (d.prop === 'font-size') return !/^var\(--fs-(xs|sm|md|base|lg|xl|2xl|3xl)\)$/.test(d.value) && !/^[\d.]+em$/.test(d.value);
+    if (d.prop === 'border-radius') return !d.value.split(/\s+/).every((part) => radius.test(part));
+    if (d.prop === 'z-index') return !/^(var\(--z-(sticky|toast|backdrop|drawer|modal|fullscreen)\)|[1-5])$/.test(d.value);
+    if (d.prop === 'transition') return d.value !== 'none' && (/\d(ms|s)\b/.test(d.value) || !/var\(--dur-(fast|base|slow)\)/.test(d.value));
+    return false;
+  });
+}
 
 const PAIRS: [fg: string, bg: string][] = [
   ['--muted', '--bg'], ['--muted', '--panel'], ['--muted', '--surface'], ['--muted', '--accent-faint'], ['--muted', '--code-bg'],
@@ -568,6 +588,55 @@ describe('shortcuts dialog', () => {
     const raw = readCss('styles.css');
     expect(raw.indexOf('/* ---- Shortcuts dialog')).toBeGreaterThan(raw.indexOf('/* ---- Skeleton'));
     expect(raw.indexOf('/* ---- Shortcuts dialog')).toBeLessThan(raw.indexOf('/* ---- Settings dialog'));
+  });
+});
+
+describe('sidebar', () => {
+  it('takes every font size, radius, layer and transition time in the Sidebar section from the scales', () => {
+    expect(offScale(decls(section('Sidebar')))).toEqual([]);
+  });
+  it('keeps the sticky foot above a lifted project group, both within the 1-5 range of a component', () => {
+    expect(css('.sidebar-foot', 'z-index')).toBe('5');
+    expect(css('.project-group.is-lifted', 'z-index')).toBe('4');
+  });
+  it('makes the fold buttons 28px squares inside a 32px pill, and the day menu as tall', () => {
+    // 2rem pill - 2 x 1px border - 2 x 1px padding = 1.75rem.
+    expect(css('.fold-toggle', 'height')).toBe('2rem');
+    expect(css('.fold-toggle', 'padding')).toBe('1px');
+    expect(css('.fold-btn', 'width')).toBe('1.75rem');
+    expect(css('.fold-btn', 'padding')).toBe('0');
+    expect(css('.sidebar-days', 'height')).toBe('2rem');
+  });
+  it('times the drag with the tokens: the settle (180 ms) ends before the 200 ms timer in Sidebar.tsx saves the order', () => {
+    expect(css('.project-list.is-sorting > .project-group:not(.is-lifted)', 'transition')).toBe('transform var(--dur-slow) var(--ease-out)');
+    expect(css('.project-group.is-settling', 'transition')).toBe('transform var(--dur-slow) var(--ease-out), box-shadow var(--dur-slow) var(--ease-out)');
+    expect(css('.project-group.is-lifted', 'transition')).toBe('box-shadow var(--dur-base) var(--ease-out)');
+    expect(themeTokens('light')['--dur-slow']).toBe('180ms');
+  });
+  it('draws its icons with the shared Icon: no svg rules of its own for the toolbar, the arrow or the Settings button', () => {
+    expect(sheet.filter((d) => /\.sidebar-toolbar svg|\.sidebar-settings/.test(d.selector))).toEqual([]);
+    expect(css('.project-caret', 'stroke')).toBeUndefined();
+    expect(css('.project-caret', 'color')).toBe('var(--muted)');
+    expect(css('.project-caret', 'transition')).toBe('transform var(--dur-base) var(--ease-out)');
+    expect(css(".project-head[aria-expanded='true'] .project-caret", 'transform')).toBe('rotate(90deg)');
+    expect(css('.sidebar-days-icon', 'width')).toBeUndefined();
+  });
+  it('keeps the title buttons with the sidebar rules, not with the settings dialog', () => {
+    expect(section('Sidebar')).toMatch(/^\.sidebar-title-actions \{/m);
+    expect(decls(section('Settings dialog')).filter((d) => d.selector.includes('sidebar'))).toEqual([]);
+  });
+  it('declares .session-btn once', () => {
+    expect(readCss('styles.css').match(/^\.session-btn \{/gm)).toHaveLength(1);
+  });
+  it('pin: what dragging a project relies on', () => {
+    expect(css('.project-grip', 'touch-action')).toBe('none');
+    expect(css('.project-grip', 'cursor')).toBe('grab');
+    expect(css('.sidebar.is-dragging, .sidebar.is-dragging *', 'cursor')).toBe('grabbing !important');
+    expect(css('.project-group', 'position')).toBe('relative');
+    expect(css('.project-group.is-lifted', 'will-change')).toBe('transform');
+    expect(section('Sidebar')).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.project-caret,\s*\.project-list\.is-sorting > \.project-group:not\(\.is-lifted\),\s*\.project-group\.is-settling \{\s*transition: none;/,
+    );
   });
 });
 

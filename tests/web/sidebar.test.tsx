@@ -356,3 +356,37 @@ describe('Sidebar toolbar and project ordering', () => {
     expect(onRecentDaysChange).toHaveBeenCalledWith(null);
   });
 });
+
+describe('Sidebar icons', () => {
+  it('draws Settings and Hide sidebar as icon buttons with the shared icon', () => {
+    renderSidebar({ onOpenSettings: () => {}, onHide: () => {} });
+    for (const name of ['Settings', 'Hide sidebar']) {
+      const button = screen.getByRole('button', { name });
+      expect(button.classList.contains('icon-btn')).toBe(true);
+      expect(button.classList.contains('btn')).toBe(false);
+      expect(button.getAttribute('title')).toBe(name);
+      expect(button.textContent).toBe('');
+      expect(button.querySelector('svg.icon[aria-hidden="true"]')).not.toBeNull();
+    }
+  });
+
+  it('draws the group arrows and the toolbar with the shared icon; only the drag grips keep their own dots', () => {
+    const { container } = renderSidebar();
+    expect(container.querySelectorAll('.project-head .project-caret svg.icon')).toHaveLength(3);
+    expect(container.querySelector('.sidebar-days-icon svg.icon')).not.toBeNull();
+    expect(container.querySelector('.sidebar-days-chevron svg.icon')).not.toBeNull();
+    expect(container.querySelectorAll('.fold-btn svg.icon')).toHaveLength(2);
+    const own = [...container.querySelectorAll('svg:not(.icon)')];
+    expect(own).toHaveLength(3);
+    expect(own.every((svg) => svg.closest('.project-grip') !== null)).toBe(true);
+  });
+
+  it('pin: the arrow still turns with the group, through aria-expanded on the head', () => {
+    const { container } = renderSidebar();
+    const head = container.querySelector('.project-head')!;
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    expect(head.querySelector('.project-caret')).not.toBeNull();
+    fireEvent.click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+  });
+});

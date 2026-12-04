@@ -14,6 +14,7 @@ import {
   type Span,
 } from '../project-order.js';
 import { answeringThreadCount } from '../unit-context.js';
+import { Icon } from './Icon.js';
 import { SidebarToolbar } from './SidebarToolbar.js';
 
 interface Props {
@@ -296,16 +297,13 @@ export function Sidebar({
         <span>Agent Console</span>
         <span className="sidebar-title-actions">
           {onOpenSettings && (
-            <button type="button" className="btn ghost small sidebar-settings" aria-label="Settings" title="Settings" onClick={onOpenSettings}>
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-                <path d="M4 7h9M19 7h1M4 17h3M13 17h7" />
-                <path d="M16 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M10 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5" />
-              </svg>
+            <button type="button" className="icon-btn sidebar-settings" aria-label="Settings" title="Settings" onClick={onOpenSettings}>
+              <Icon name="settings" />
             </button>
           )}
           {onHide && (
-            <button type="button" className="btn ghost small sidebar-hide" aria-label="Hide sidebar" title="Hide sidebar" onClick={onHide}>
-              «
+            <button type="button" className="icon-btn sidebar-hide" aria-label="Hide sidebar" title="Hide sidebar" onClick={onHide}>
+              <Icon name="panel-left" />
             </button>
           )}
         </span>
@@ -361,9 +359,9 @@ export function Sidebar({
                   </span>
                 )}
                 <button type="button" className="project-head" aria-expanded={isOpen} title={g.root} onClick={() => toggle(g.key)}>
-                  <svg className="project-caret" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
-                    <path d="m9 6 6 6-6 6" />
-                  </svg>
+                  <span className="project-caret">
+                    <Icon name="chevron-right" size={14} />
+                  </span>
                   <span className="project-name">{g.name}</span>
                   {open > 0 && <span className="open-count">{open} answering</span>}
                 </button>

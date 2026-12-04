@@ -22,7 +22,10 @@ describe('Icon', () => {
   });
   it('has a path for every name', () => {
     for (const d of Object.values(ICON_PATHS)) expect(d).toMatch(/^M/);
-    expect(Object.keys(ICON_PATHS)).toHaveLength(22);
+    expect(Object.keys(ICON_PATHS)).toHaveLength(26);
+  });
+  it('has the icons the sidebar needs: settings, the clock of the day menu, fold and unfold', () => {
+    for (const name of ['settings', 'clock', 'fold', 'unfold']) expect(Object.keys(ICON_PATHS)).toContain(name);
   });
 });
 
@@ -48,7 +51,7 @@ describe('icons in controls', () => {
 
 describe('text glyphs are not used as icons', () => {
   const dir = path.resolve(process.cwd(), 'src/web');
-  const files = [path.join(dir, 'App.tsx'), ...fs.readdirSync(path.join(dir, 'components')).filter((f) => f.endsWith('.tsx') && f !== 'Sidebar.tsx').map((f) => path.join(dir, 'components', f))];
+  const files = [path.join(dir, 'App.tsx'), ...fs.readdirSync(path.join(dir, 'components')).filter((f) => f.endsWith('.tsx')).map((f) => path.join(dir, 'components', f))];
   it.each(files)('%s', (file) => {
     expect(fs.readFileSync(file, 'utf8')).not.toMatch(/[▾▸«☰×↓−⤓✕⛶]|\{'<\/>'\}/);
   });
