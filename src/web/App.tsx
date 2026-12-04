@@ -16,6 +16,7 @@ import { sessionTitle } from './labels.js';
 import { filterRecent } from './session-filter.js';
 import { isShortcutsKey } from './shortcuts.js';
 import { useUiSettings } from './ui-settings.js';
+import { applyTheme, readCachedTheme } from './theme.js';
 import { answeringThreadCount } from './unit-context.js';
 import { useSidebarLayout } from './layout.js';
 import { useReadingWidth } from './reading-width.js';
@@ -153,9 +154,13 @@ export function App() {
     [markUnauthorized, pushError],
   );
 
-  const ui = useUiSettings(UI_SETTINGS_CLIENT, reportError);
+  // What theme-init.js painted the page with. The settings start from it, so the page does not flip while they load.
+  const [initialTheme] = useState(readCachedTheme);
+  const ui = useUiSettings(UI_SETTINGS_CLIENT, reportError, initialTheme);
   // Stable callbacks: the effect below must not restart when the settings value changes.
   const { reload: reloadUi, receive: receiveUi } = ui;
+  // The page's theme follows the settings: the remembered one at first, then the server's, and a pick at once.
+  useEffect(() => applyTheme(ui.settings.theme), [ui.settings.theme]);
   const now = useNow(60_000);
 
   // Learn the entry's mode up front: the Sign out button exists only on the password entry.

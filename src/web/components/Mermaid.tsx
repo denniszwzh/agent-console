@@ -1,30 +1,13 @@
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { readableMermaid } from '../mermaidContrast.js';
 import { configFor, contrastPalette, LABEL_FIT, measureLabelText } from '../mermaidConfig.js';
 import { fitFlowchartLabels } from '../mermaidLabels.js';
 import { wellFormedSvg } from '../svg.js';
 import { DiagramViewer } from './DiagramViewer.js';
+import { useDarkTheme } from '../theme.js';
 
 type MermaidApi = typeof import('mermaid').default;
 let mermaidReady: Promise<MermaidApi> | null = null;
-
-const DARK_QUERY = '(prefers-color-scheme: dark)';
-
-function darkQuery(): MediaQueryList | null {
-  return typeof window.matchMedia === 'function' ? window.matchMedia(DARK_QUERY) : null;
-}
-
-/** Follows the OS colour scheme, so diagrams switch theme together with the page. */
-function usePrefersDark(): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      const q = darkQuery();
-      q?.addEventListener?.('change', onChange);
-      return () => q?.removeEventListener?.('change', onChange);
-    },
-    () => darkQuery()?.matches ?? false,
-  );
-}
 
 // Mermaid is large, so it is loaded on first use (still from the local bundle).
 function loadMermaid(): Promise<MermaidApi> {
@@ -37,7 +20,7 @@ type State = { kind: 'loading' } | { kind: 'ok'; svg: string } | { kind: 'error'
 export function Mermaid({ code }: { code: string }) {
   const id = `mmd-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [state, setState] = useState<State>({ kind: 'loading' });
-  const dark = usePrefersDark();
+  const dark = useDarkTheme();
 
   useEffect(() => {
     let live = true;
