@@ -1,5 +1,6 @@
 import type { Completion } from '../notifications.js';
 import { formatRelative } from '../labels.js';
+import { Icon } from './Icon.js';
 import { useNow } from './Responding.js';
 
 /** Cards shown at once; older ones are counted in a "+N more" line. */
@@ -48,8 +49,8 @@ export function Notifications({ items, titleOf, onOpen, onDismiss, onClear }: Pr
             <span className="notification-session">{titleOf(item.sessionId)}</span>
             {item.text && <span className="notification-text">{item.text}</span>}
           </button>
-          <button type="button" className="notification-close" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss(item.key)}>
-            ×
+          <button type="button" className="icon-btn notification-close" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss(item.key)}>
+            <Icon name="x" size={14} />
           </button>
         </div>
       ))}

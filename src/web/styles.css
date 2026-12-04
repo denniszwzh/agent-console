@@ -1,72 +1,4 @@
-/* Agent Console — one stylesheet, no framework, no external fonts. */
-
-:root {
-  --font-sans: system-ui, -apple-system, 'Segoe UI', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'PingFang TC',
-    'Noto Sans TC', sans-serif;
-  --font-mono: 'Cascadia Code', 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace;
-
-  --bg: #f4f3ef;
-  --panel: #eceae4;
-  --surface: #fffefb;
-  --text: #1f2328;
-  --text-soft: #3d434a;
-  --muted: #6b7078;
-  --border: #dedbd3;
-  --border-strong: #c9c5bb;
-  --accent: #2f6f8f;
-  --accent-strong: #245a75;
-  --accent-soft: #e5eff3;
-  --accent-faint: #f1f6f8;
-  --code-bg: #f6f7f8;
-  --danger: #b42318;
-  --danger-soft: #fdeceb;
-  --warn: #8a5a00;
-  --warn-soft: #fff3d6;
-  --ok: #1f7a4d;
-  --ok-soft: #e3f3ea;
-  --agent-claude: #c96442;
-  --agent-claude-soft: #f8e9e2;
-  --agent-codex: var(--ok);
-  --agent-codex-soft: var(--ok-soft);
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 16px rgb(0 0 0 / 0.04);
-  --radius: 8px;
-  /* The user's own messages (main-session prompts and thread questions). */
-  --you: #5a4fcf;
-  --you-soft: #eceafb;
-  --you-border: #c9c3f2;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15171a;
-    --panel: #1b1e22;
-    --surface: #1f2226;
-    --text: #e4e4e1;
-    --text-soft: #c9cbc8;
-    --muted: #9298a0;
-    --border: #2e3238;
-    --border-strong: #3c4148;
-    --accent: #7fb3cc;
-    --accent-strong: #a3c9dc;
-    --accent-soft: #1f3340;
-    --accent-faint: #1b2a33;
-    --code-bg: #171a1e;
-    --danger: #f08b80;
-    --danger-soft: #3a1f1d;
-    --warn: #e7bd63;
-    --warn-soft: #36290f;
-    --ok: #7ccaa0;
-    --ok-soft: #183026;
-    --agent-claude: #e08a6a;
-    --agent-claude-soft: #3a2219;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
-    --you: #ada6f5;
-    --you-soft: #26233f;
-    --you-border: #443e74;
-    color-scheme: dark;
-  }
-}
+/* Agent Console — one stylesheet, no framework. Fonts are bundled, never fetched from the network. */
 
 *,
 *::before,
@@ -85,9 +17,10 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: var(--fs-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  font-variant-ligatures: none;
 }
 
 button,
@@ -110,6 +43,23 @@ textarea {
   color: var(--muted);
 }
 
+* {
+  scrollbar-width: thin;
+}
+html {
+  scrollbar-color: var(--border-strong) transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* ---- Buttons ------------------------------------------------------------ */
 
 .btn {
@@ -118,12 +68,19 @@ textarea {
   gap: 0.3em;
   padding: 0.3rem 0.8rem;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   cursor: pointer;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   line-height: 1.4;
   white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .btn:hover:not(:disabled) {
   border-color: var(--accent);
@@ -136,17 +93,11 @@ textarea {
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .btn.primary:hover:not(:disabled) {
   background: var(--accent-strong);
-  color: #fff;
-}
-@media (prefers-color-scheme: dark) {
-  .btn.primary,
-  .btn.primary:hover:not(:disabled) {
-    color: #10161a;
-  }
+  color: var(--on-accent);
 }
 .btn.ghost {
   background: transparent;
@@ -158,7 +109,37 @@ textarea {
 }
 .btn.small {
   padding: 0.1rem 0.5rem;
-  font-size: 0.8rem;
+  min-height: 1.5rem;
+  font-size: var(--fs-sm);
+}
+.icon {
+  flex: none;
+  display: block;
+}
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--accent-faint);
+  color: var(--text);
 }
 :focus-visible {
   outline: 2px solid var(--accent);
@@ -182,26 +163,36 @@ textarea {
 .sidebar-drawer {
   position: fixed;
   inset: 0 auto 0 0;
-  z-index: 40;
+  z-index: var(--z-drawer);
   width: min(320px, 85vw);
   box-shadow: 4px 0 24px rgb(0 0 0 / 0.2);
+  animation: drawer-in var(--dur-slow) var(--ease-out);
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
 }
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: var(--z-backdrop);
   background: rgb(0 0 0 / 0.3);
+  animation: fade-in var(--dur-slow) var(--ease-out);
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
 }
 .nav-toggle {
-  flex: none;
   align-self: center;
-  padding: 0.15rem 0.5rem;
-  font-size: 1rem;
 }
 
+/* The conversation and the file pane scroll on their own; the main column does not. */
 .main {
   position: relative;
-  overflow-y: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -216,7 +207,7 @@ textarea {
 }
 .gate h1 {
   color: var(--text);
-  font-size: 1.4rem;
+  font-size: var(--fs-2xl);
 }
 
 .login {
@@ -225,19 +216,19 @@ textarea {
   padding: 1.5rem 1.5rem 1.4rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   box-shadow: 0 1px 2px rgb(31 35 40 / 0.04), 0 8px 24px rgb(31 35 40 / 0.06);
 }
 .login h1 {
   margin: 0 0 1rem;
-  font-size: 1.4rem;
+  font-size: var(--fs-2xl);
   text-align: center;
 }
 .login label {
   display: block;
   margin-bottom: 0.8rem;
   color: var(--text-soft);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 .login input {
@@ -246,7 +237,7 @@ textarea {
   margin-top: 0.25rem;
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   font-weight: 400;
 }
@@ -263,10 +254,10 @@ textarea {
 .login-error {
   margin: 0 0 0.8rem;
   padding: 0.45rem 0.65rem;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 .sidebar-foot {
   position: sticky;
@@ -281,7 +272,7 @@ textarea {
 .toast {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-toast);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -656,22 +647,22 @@ textarea {
   align-items: center;
   gap: 0.75rem;
   padding: 0.75rem 1.25rem 0.5rem;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .agent-badge {
   padding: 0.05rem 0.5rem;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-size: 0.7rem;
+  font-size: var(--fs-xs);
 }
 .agent-badge.agent-claude {
   background: var(--agent-claude-soft);
-  color: var(--agent-claude);
+  color: var(--agent-claude-text);
 }
 .agent-badge.agent-codex {
   background: var(--agent-codex-soft);
@@ -703,8 +694,8 @@ textarea {
 .banner {
   margin: 0.25rem 1.25rem 0.5rem;
   padding: 0.6rem 1rem;
-  border-radius: var(--radius);
-  font-size: 0.9rem;
+  border-radius: var(--radius-lg);
+  font-size: var(--fs-md);
 }
 .banner-stale {
   background: var(--warn-soft);
@@ -728,18 +719,18 @@ textarea {
 }
 .banner-danger code {
   font-family: var(--font-mono);
-  font-size: 0.85em;
+  font-size: 0.875em;
 }
 .banner .hint {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   opacity: 0.85;
 }
 
 .tabs {
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: flex-end;
   gap: 0.5rem;
@@ -752,6 +743,17 @@ textarea {
   gap: 0.15rem;
   overflow-x: auto;
   min-width: 0;
+  scrollbar-width: none;
+  scroll-padding-inline: 1.5rem;
+}
+.tab-list[data-overflow='end'] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+}
+.tab-list[data-overflow='start'] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 1.5rem), transparent);
+}
+.tab-list[data-overflow='both'] {
+  mask-image: linear-gradient(to right, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
 }
 .tab {
   padding: 0.5rem 0.9rem;
@@ -761,6 +763,10 @@ textarea {
   color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .tab:hover {
   color: var(--text);
@@ -773,19 +779,19 @@ textarea {
 .tab-count {
   margin-left: 0.15rem;
   padding: 0 0.4rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--warn-soft);
   color: var(--warn);
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 .tab-guess {
   margin-left: 0.15rem;
   padding: 0 0.4rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px dashed var(--border-strong);
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
 }
 .add-file-btn {
   margin-bottom: 0.3rem;
@@ -802,10 +808,10 @@ textarea {
   min-width: 0;
   padding: 0.3rem 0.6rem;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 /* ---- Reading surface ---------------------------------------------------- */
@@ -819,23 +825,23 @@ textarea {
   padding: 1.75rem 3rem 1.75rem 2rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
 }
 .source-path {
   margin: -0.75rem 0 1.25rem;
   font-family: var(--font-mono);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
   word-break: break-all;
 }
 .note {
   margin: 0.5rem 0;
   padding: 0.5rem 0.8rem;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--accent-faint);
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 .note.error {
   background: var(--danger-soft);
@@ -845,7 +851,7 @@ textarea {
   max-width: 100%;
 }
 .orphans h3 {
-  font-size: 0.9rem;
+  font-size: var(--fs-md);
   color: var(--muted);
 }
 
@@ -878,7 +884,7 @@ textarea {
   margin-top: 0;
 }
 .block-body {
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .block.has-threads > .block-body {
   box-shadow: -0.9rem 0 0 -0.6rem var(--accent);
@@ -889,13 +895,13 @@ textarea {
   right: -2.3rem;
   padding: 0.1rem 0.45rem;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--accent-strong);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.12s;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 .block:hover > .ask-btn,
 .ask-btn:focus-visible {
@@ -909,10 +915,10 @@ textarea {
   z-index: 5;
   padding: 0.15rem 0.6rem;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--accent);
-  color: #fff;
-  font-size: 0.8rem;
+  color: var(--on-accent);
+  font-size: var(--fs-sm);
   box-shadow: var(--shadow);
   cursor: pointer;
 }
@@ -920,7 +926,7 @@ textarea {
 /* ---- Markdown typography ------------------------------------------------ */
 
 .markdown {
-  font-size: 1rem;
+  font-size: var(--fs-lg);
   line-height: 1.75;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -954,22 +960,22 @@ textarea {
   color: var(--text);
 }
 .markdown h1 {
-  font-size: 1.75rem;
+  font-size: var(--fs-3xl);
 }
 .markdown h2 {
-  font-size: 1.4rem;
+  font-size: var(--fs-2xl);
   padding-bottom: 0.3rem;
   border-bottom: 1px solid var(--border);
 }
 .markdown h3 {
-  font-size: 1.15rem;
+  font-size: var(--fs-xl);
 }
 .markdown h4 {
-  font-size: 1rem;
+  font-size: var(--fs-lg);
 }
 .markdown h5,
 .markdown h6 {
-  font-size: 0.9rem;
+  font-size: var(--fs-md);
   color: var(--text-soft);
 }
 .markdown ul,
@@ -1013,7 +1019,7 @@ textarea {
 .markdown .file-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
 }
 .markdown .file-link-disabled {
   text-decoration: underline dotted;
@@ -1027,7 +1033,7 @@ textarea {
 }
 .markdown :not(pre) > code {
   padding: 0.1em 0.35em;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--code-bg);
   border: 1px solid var(--border);
   font-family: var(--font-mono);
@@ -1036,7 +1042,7 @@ textarea {
 .markdown blockquote {
   padding: 0.6rem 1rem;
   border-left: 4px solid var(--accent);
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
   background: var(--accent-faint);
   color: var(--text-soft);
 }
@@ -1047,7 +1053,7 @@ textarea {
   display: block;
   overflow-x: auto;
   border-collapse: collapse;
-  font-size: 0.925rem;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 .markdown th,
@@ -1072,7 +1078,7 @@ textarea {
   display: inline-block;
   padding: 0 0.4rem;
   border: 1px dashed var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   font-size: 0.85em;
 }
@@ -1086,9 +1092,9 @@ textarea {
   overflow-x: auto;
   background: var(--code-bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   line-height: 1.6;
   tab-size: 2;
 }
@@ -1115,7 +1121,7 @@ textarea {
   top: 0.2rem;
   right: 0.5rem;
   font-family: var(--font-sans);
-  font-size: 0.7rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
   user-select: none;
 }
@@ -1149,7 +1155,7 @@ textarea {
   margin-bottom: 0.75rem;
   padding: calc(0.4rem + var(--pane-pad-top, 0px)) 0 0.4rem;
   background: var(--bg);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .file-preview-path {
@@ -1159,7 +1165,7 @@ textarea {
 }
 .file-preview-note {
   margin: 0 0 0.5rem;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .source-code .code-block {
@@ -1177,7 +1183,7 @@ textarea {
   text-align: center;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   overflow-x: auto;
 }
 .mermaid img,
@@ -1206,10 +1212,10 @@ textarea {
   padding: 2px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow);
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 .mermaid:hover .diagram-toolbar,
 .diagram-toolbar:focus-within,
@@ -1229,14 +1235,18 @@ textarea {
   height: 1.9rem;
   padding: 0 0.35rem;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-soft);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: var(--fs-md);
   line-height: 1;
   text-decoration: none;
   cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .diagram-btn:hover:not(:disabled),
 .diagram-btn[aria-pressed='true'] {
@@ -1249,7 +1259,7 @@ textarea {
 }
 .diagram-zoom {
   min-width: 3.2rem;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 /* A fixed window onto the diagram: the image is positioned by translate and can be dragged anywhere. */
@@ -1285,13 +1295,13 @@ textarea {
   overflow: auto;
   background: var(--code-bg);
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   text-align: left;
 }
 .diagram-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--z-fullscreen);
   display: flex;
   padding: 2rem;
   background: rgb(0 0 0 / 0.55);
@@ -1303,7 +1313,7 @@ textarea {
   min-width: 0;
   overflow: hidden;
   background: var(--surface);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
 }
 .diagram-full .diagram-frame {
@@ -1317,17 +1327,17 @@ textarea {
 .mermaid-loading {
   padding: 1rem;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 .mermaid-error {
   margin: 0 0 1rem;
 }
 .mermaid-error-message {
   padding: 0.4rem 0.8rem;
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 .mermaid-error pre {
   margin: 0;
@@ -1335,9 +1345,9 @@ textarea {
   background: var(--code-bg);
   border: 1px solid var(--border);
   border-top: 0;
-  border-radius: 0 0 6px 6px;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   overflow-x: auto;
 }
 
@@ -1350,9 +1360,9 @@ textarea {
   margin: 0.5rem 0;
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--accent-faint);
-  font-size: 0.95rem;
+  font-size: var(--fs-base);
 }
 .thread.status-resolved,
 .thread.status-expired {
@@ -1367,13 +1377,6 @@ textarea {
   gap: 0.5rem;
   padding: 0.35rem 0.75rem;
 }
-.thread-toggle {
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  color: var(--muted);
-  padding: 0 0.2rem;
-}
 .thread-summary {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1384,12 +1387,21 @@ textarea {
 .thread-body {
   padding: 0 1rem 0.75rem 1rem;
 }
+.thread-reveal {
+  animation: thread-reveal var(--dur-base) var(--ease-out);
+}
+@keyframes thread-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
 .thread-quote {
   margin: 0 0 0.6rem;
   padding: 0.2rem 0.7rem;
   border-left: 3px solid var(--border-strong);
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   white-space: pre-wrap;
   max-height: 6.5em;
   overflow: hidden;
@@ -1402,7 +1414,7 @@ textarea {
   align-items: flex-start;
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--you-soft);
   border: 1px solid var(--you-border);
   border-left: 4px solid var(--you);
@@ -1417,23 +1429,23 @@ textarea {
 .you-label {
   flex: none;
   padding: 0.05rem 0.45rem;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--you);
   color: var(--surface);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 700;
   line-height: 1.5;
   letter-spacing: 0.02em;
 }
 .msg-assistant .markdown {
-  font-size: 0.95rem;
+  font-size: var(--fs-base);
 }
 .msg-assistant .ask-btn {
   right: -0.5rem;
 }
 .thread-busy {
   color: var(--accent-strong);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   animation: pulse 1.4s ease-in-out infinite;
 }
 @keyframes pulse {
@@ -1443,16 +1455,16 @@ textarea {
 }
 .thread-error {
   padding: 0.4rem 0.75rem;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 .thread-conclusion {
   padding: 0.4rem 0.75rem;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--ok-soft);
-  font-size: 0.9rem;
+  font-size: var(--fs-md);
 }
 .thread-conclusion .label,
 .conclusion-question .label {
@@ -1469,8 +1481,8 @@ textarea {
 .status-pill {
   flex: none;
   padding: 0 0.5rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.6;
   background: var(--panel);
@@ -1502,7 +1514,7 @@ textarea {
   margin: 0.5rem 0 1rem;
   padding: 0.6rem;
   border: 1px solid var(--accent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -1511,7 +1523,7 @@ textarea {
   padding: 0.2rem 0.6rem;
   border-left: 3px solid var(--accent);
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   max-height: 6em;
   overflow: hidden;
@@ -1522,7 +1534,7 @@ textarea {
   resize: vertical;
   padding: 0.4rem 0.5rem;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--bg);
   line-height: 1.6;
 }
@@ -1534,7 +1546,7 @@ textarea {
 }
 .composer-actions .hint {
   margin-right: auto;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -1543,7 +1555,7 @@ textarea {
 .conclusion-bar {
   position: sticky;
   bottom: 0;
-  z-index: 10;
+  z-index: var(--z-sticky);
   padding: 0.55rem 1.25rem;
   background: var(--surface);
   border-top: 1px solid var(--border);
@@ -1572,7 +1584,7 @@ textarea {
   align-items: center;
   gap: 0.5rem;
   color: var(--text-soft);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 .conclusion-text {
   display: flex;
@@ -1595,16 +1607,16 @@ textarea {
   flex: 1;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--bg);
 }
 .delivery {
   margin-top: 0.45rem;
   padding: 0.4rem 0.75rem;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--ok-soft);
   color: var(--ok);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1629,7 +1641,7 @@ textarea {
 }
 .layout-compact .source {
   padding: 1rem 2.6rem 1rem 1rem;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 .layout-compact .ask-btn {
   right: -2.2rem;
@@ -1683,10 +1695,10 @@ textarea {
   align-items: center;
   gap: 0.3rem;
   padding: 0 0.45rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-faint);
   color: var(--accent);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
 }
 @media (prefers-reduced-motion: reduce) {
   .responding-dot {
@@ -1698,7 +1710,7 @@ textarea {
 .switcher-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-modal);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -1713,7 +1725,7 @@ textarea {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border-strong);
-  border-radius: calc(var(--radius) + 4px);
+  border-radius: var(--radius-lg);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
   overflow: hidden;
 }
@@ -1743,7 +1755,7 @@ textarea {
   width: 100%;
   padding: 0.55rem 0.7rem;
   border: 1px solid transparent;
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: none;
   color: inherit;
   font: inherit;
@@ -1786,8 +1798,8 @@ textarea {
 .switcher-answering,
 .switcher-status {
   padding: 0 0.45rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 .switcher-answering {
@@ -1805,7 +1817,7 @@ textarea {
 .switcher-path,
 .switcher-times {
   padding-left: 1rem;
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1813,7 +1825,7 @@ textarea {
 }
 .switcher-path {
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: var(--fs-xs);
 }
 
 /* ---- Conversation turns ------------------------------------------------- */
@@ -1826,7 +1838,7 @@ textarea {
   align-items: center;
   gap: 0.75rem;
   margin: 0.75rem 1.25rem 0.5rem;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .turn-divider::after {
@@ -1846,7 +1858,7 @@ textarea {
   margin: 0 1.25rem 0.75rem;
 }
 .turn-prompts-omitted {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .turn-prompt {
@@ -1854,15 +1866,13 @@ textarea {
   align-items: flex-start;
   gap: 0.6rem;
   padding: 0.6rem 0.85rem;
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--you-soft);
   border: 1px solid var(--you-border);
   border-left: 4px solid var(--you);
 }
 .turn-prompt-text {
   font-weight: 500;
-}
-.turn-prompt-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   min-width: 0;
@@ -1889,7 +1899,7 @@ textarea {
   align-items: center;
   gap: 0.35rem;
   margin: 0.25rem 1.25rem 0;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .turn .banner {
@@ -1899,10 +1909,6 @@ textarea {
 
 /* ---- Conversation view -------------------------------------------------- */
 
-/* The conversation and the file pane scroll on their own; the main column does not. */
-.main {
-  overflow: hidden;
-}
 .conversation {
   display: flex;
   flex-direction: column;
@@ -1914,7 +1920,7 @@ textarea {
   align-items: center;
   gap: 0.6rem;
   padding: 0.6rem 1.25rem 0.4rem;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .conversation-project {
@@ -1958,14 +1964,14 @@ textarea {
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 5;
+  z-index: 4;
   width: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   cursor: col-resize;
   touch-action: none;
   opacity: 0;
   background: var(--border);
-  transition: opacity 0.15s;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 .stream-frame:hover .reading-handle {
   opacity: 0.6;
@@ -1978,13 +1984,13 @@ textarea {
 .reading-label {
   position: absolute;
   top: 0.75rem;
-  z-index: 6;
+  z-index: 5;
   transform: translateX(calc(-100% - 0.4rem));
   padding: 0.15rem 0.5rem;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--text);
   color: var(--bg);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   white-space: nowrap;
   pointer-events: none;
 }
@@ -2010,7 +2016,7 @@ body.reading-resizing {
 .stream-start {
   display: block;
   margin: 1rem auto 0;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
   text-align: center;
 }
@@ -2028,7 +2034,8 @@ body.reading-resizing {
 .new-turn {
   position: sticky;
   bottom: 1rem;
-  display: block;
+  display: flex;
+  width: max-content;
   /* Aligned with the reading column's right edge. */
   margin: 0 max(1.25rem, calc((100% - var(--reading-max, 100%)) / 2 + 1.25rem)) 0 auto;
   box-shadow: var(--shadow);
@@ -2036,17 +2043,6 @@ body.reading-resizing {
 .tab-wrap {
   display: inline-flex;
   align-items: center;
-}
-.tab-close {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 0 0.3rem;
-  font-size: 0.9rem;
-}
-.tab-close:hover {
-  color: var(--text);
 }
 .main > .banner-responding {
   margin: 0.5rem 1.25rem;
@@ -2066,16 +2062,16 @@ body.reading-resizing {
 
 /* Conclusion bar: integration status, why it cannot start, and why the last one stopped. */
 .bar-status {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 .bar-reason {
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   margin-right: 0.6rem;
 }
 .conclusion-bar .delivery.error {
   margin-top: 0.4rem;
   padding: 0.35rem 0.6rem;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--danger-soft);
   color: var(--danger);
 }
@@ -2088,7 +2084,7 @@ body.reading-resizing {
   right: 1rem;
   bottom: 5.5rem;
   /* Below the sidebar drawer and its backdrop (compact layout). */
-  z-index: 25;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -2102,17 +2098,17 @@ body.reading-resizing {
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.25rem 0.5rem 0.25rem 0.75rem;
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .notification {
   position: relative;
   display: flex;
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   border: 1px solid var(--border);
   border-left: 4px solid var(--ok);
@@ -2135,7 +2131,7 @@ body.reading-resizing {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 .notification-open:hover {
   background: var(--accent-faint);
@@ -2147,7 +2143,7 @@ body.reading-resizing {
   gap: 0.5rem;
 }
 .notification-label {
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--ok);
 }
@@ -2156,7 +2152,7 @@ body.reading-resizing {
 }
 .notification-time {
   flex: none;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .notification-session {
@@ -2166,7 +2162,7 @@ body.reading-resizing {
   white-space: nowrap;
 }
 .notification-text {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--text-soft);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -2175,18 +2171,7 @@ body.reading-resizing {
   overflow-wrap: anywhere;
 }
 .notification-close {
-  flex: none;
   align-self: flex-start;
-  padding: 0.3rem 0.55rem;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 1.1rem;
-  line-height: 1;
-  cursor: pointer;
-}
-.notification-close:hover {
-  color: var(--text);
 }
 @keyframes notification-in {
   from {

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThreadView } from '../../src/web/components/ThreadView.js';
-import { UnitProvider } from '../../src/web/unit-context.js';
+import { RevealContext, UnitProvider } from '../../src/web/unit-context.js';
 import { anchorOn, assistant, fakeActions, makeThread, makeUnit, renderInUnit } from './fixtures.js';
 
 afterEach(cleanup);
@@ -86,6 +86,9 @@ describe('ThreadView', () => {
     unit.threads = [t];
     renderInUnit(<ThreadView thread={t} />, unit);
     expect(screen.getByText('Concluded')).toBeTruthy();
+    const toggle = screen.getByRole('button', { name: /Collapse|Expand/ });
+    expect(toggle.classList.contains('icon-btn')).toBe(true);
+    expect(toggle.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Expand/ }));
     expect(screen.getByText('Keep it.')).toBeTruthy();
   });
@@ -98,5 +101,65 @@ describe('ThreadView', () => {
     expect(screen.getByText('Error')).toBeTruthy();
     expect(screen.getByText(/boom/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  describe('reveal animation', () => {
+    const expandButton = () => screen.getByRole('button', { name: 'Expand' });
+    const collapseButton = () => screen.getByRole('button', { name: 'Collapse' });
+    const body = () => document.querySelector('.thread-body');
+
+    it('does not animate a thread that is open on first render', () => {
+      const unit = makeUnit();
+      const t = makeThread('t1', anchorOn(unit), { status: 'awaiting' });
+      unit.threads = [t];
+      renderInUnit(<ThreadView thread={t} />, unit);
+      expect(body()).not.toBeNull();
+      expect(body()!.classList.contains('thread-reveal')).toBe(false);
+    });
+
+    it('animates the body when the reader expands it', () => {
+      const unit = makeUnit();
+      const t = makeThread('t1', anchorOn(unit), { status: 'awaiting' });
+      unit.threads = [t];
+      renderInUnit(<ThreadView thread={t} />, unit);
+      fireEvent.click(collapseButton());
+      expect(body()).toBeNull();
+      fireEvent.click(expandButton());
+      expect(body()!.classList.contains('thread-reveal')).toBe(true);
+    });
+
+    const withReveal = (unit: ReturnType<typeof makeUnit>, t: ReturnType<typeof makeThread>, seq: number | null) => (
+      <UnitProvider unit={unit} actions={actions}>
+        <RevealContext.Provider value={seq === null ? null : { threadIds: new Set([t.id]), seq }}>
+          <ThreadView thread={t} />
+        </RevealContext.Provider>
+      </UnitProvider>
+    );
+    const actions = fakeActions();
+
+    it('does not animate a thread opened by a notification', () => {
+      const unit = makeUnit();
+      const t = makeThread('t1', anchorOn(unit), { status: 'resolved' });
+      unit.threads = [t];
+      const view = render(withReveal(unit, t, null));
+      expect(body()).toBeNull();
+      view.rerender(withReveal(unit, t, 1));
+      expect(body()).not.toBeNull();
+      expect(body()!.classList.contains('thread-reveal')).toBe(false);
+    });
+
+    it('does not animate when a notification reopens a thread the reader had expanded and collapsed', () => {
+      const unit = makeUnit();
+      const t = makeThread('t1', anchorOn(unit), { status: 'resolved' });
+      unit.threads = [t];
+      const view = render(withReveal(unit, t, null));
+      fireEvent.click(expandButton());
+      expect(body()!.classList.contains('thread-reveal')).toBe(true);
+      fireEvent.click(collapseButton());
+      expect(body()).toBeNull();
+      view.rerender(withReveal(unit, t, 1));
+      expect(body()).not.toBeNull();
+      expect(body()!.classList.contains('thread-reveal')).toBe(false);
+    });
   });
 });

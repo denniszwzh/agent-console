@@ -3,6 +3,7 @@ import { carriedByAncestor, integrationState } from '../../shared/gate.js';
 import type { ReviewUnit, Thread } from '../../shared/types.js';
 import { firstLine } from '../labels.js';
 import { fire, useUnit } from '../unit-context.js';
+import { Icon } from './Icon.js';
 
 /** One concluded thread in the read-only list shown after the conclusions were handed back. */
 function ConclusionItem({ thread }: { thread: Thread }) {
@@ -107,7 +108,8 @@ export function ConclusionBar() {
       <div className="bar-row">
         {submitted ? (
           <button type="button" className="btn ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? '▾' : '▸'} View conclusions ({concluded.length})
+            <Icon name={expanded ? 'chevron-down' : 'chevron-right'} />
+            View conclusions ({concluded.length})
           </button>
         ) : integrating ? (
           <span className="bar-status" role="status">

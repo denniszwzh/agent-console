@@ -5,6 +5,7 @@ import { THREAD_STATUS_LABELS, firstLine } from '../labels.js';
 import { fire, useReveal, useUnit } from '../unit-context.js';
 import { BlockView } from './BlockView.js';
 import { Composer } from './Composer.js';
+import { Icon } from './Icon.js';
 import { Markdown } from './Markdown.js';
 
 interface Props {
@@ -22,6 +23,8 @@ export function ThreadView({ thread, blockText }: Props) {
   const openFileLink = useContext(OpenFileLinkContext);
   // History (earlier turns, submitted conclusions) starts folded; the turn under review starts open.
   const [open, setOpen] = useState(!readOnly && thread.status !== 'resolved' && thread.status !== 'expired');
+  // Only an expand the reader just made animates; first render and notification jumps appear instantly.
+  const [revealed, setRevealed] = useState(false);
   const [composing, setComposing] = useState(false);
   const composingRef = useRef(false);
   composingRef.current = composing;
@@ -34,21 +37,32 @@ export function ThreadView({ thread, blockText }: Props) {
   const reveal = useReveal();
   const revealSeq = reveal?.threadIds.has(thread.id) ? reveal.seq : null;
   useEffect(() => {
-    if (revealSeq !== null) setOpen(true);
+    if (revealSeq === null) return;
+    setOpen(true);
+    setRevealed(false);
   }, [revealSeq]);
 
   return (
     <section className={`thread status-${status}`} aria-label="Thread" data-thread-id={thread.id}>
       <header className="thread-head">
-        <button type="button" className="thread-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <button
+          type="button"
+          className="icon-btn thread-toggle"
+          aria-expanded={open}
+          onClick={() => {
+            const next = !open;
+            setOpen(next);
+            setRevealed(next);
+          }}
+        >
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} />
           <span className="sr-only">{open ? 'Collapse' : 'Expand'}</span>
         </button>
         <StatusPill status={status} />
         {!open && <span className="thread-summary">{firstLine(question, 80)}</span>}
       </header>
       {open && (
-        <div className="thread-body">
+        <div className={`thread-body${revealed ? ' thread-reveal' : ''}`}>
           {thread.anchor.quote !== blockText && <blockquote className="thread-quote">{thread.anchor.quote}</blockquote>}
           {thread.messages.map((m) =>
             m.role === 'user' ? (

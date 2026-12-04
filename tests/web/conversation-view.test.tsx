@@ -77,6 +77,7 @@ describe('ConversationView', () => {
     expect(screen.getAllByRole('button', { name: 'Ask' })).toHaveLength(units[1].reply.blocks.length);
     expect(screen.getAllByRole('button', { name: /Integrate conclusions/ })).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /Add file/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Add file/ }).textContent).toBe('Add file');
   });
 
   it('no conclusion bar when the latest turn is stale', () => {
@@ -224,6 +225,7 @@ describe('ConversationView', () => {
     rerender(<ConversationView session={session} units={[...units, turn(35)]} actionsFor={actionsFor} />);
     expect(sections()[0].dataset.unitId).toBe(first);
     expect(stream().scrollTop).toBe(800);
+    expect(screen.getByRole('button', { name: /New reply/ }).textContent).toBe('New reply');
     fireEvent.click(screen.getByRole('button', { name: /New reply/ }));
     expect(stream().scrollTop).toBe(31 * 100 + 50);
     expect(screen.queryByRole('button', { name: /New reply/ })).toBeNull();

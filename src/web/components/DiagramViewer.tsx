@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { svgDataUrl } from '../svg.js';
+import { Icon } from './Icon.js';
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 5;
@@ -256,7 +257,7 @@ function ZoomFrame({ url, alt, size, fit, className, actions }: FrameProps) {
     <div className={className}>
       <div className="diagram-toolbar" role="group" aria-label="Diagram tools">
         <button type="button" className="diagram-btn" aria-label="Zoom out" title="Zoom out (-, Ctrl + wheel)" onClick={() => zoomBy(1 / ZOOM_STEP)}>
-          −
+          <Icon name="minus" />
         </button>
         <button
           type="button"
@@ -268,7 +269,7 @@ function ZoomFrame({ url, alt, size, fit, className, actions }: FrameProps) {
           {percent}
         </button>
         <button type="button" className="diagram-btn" aria-label="Zoom in" title="Zoom in (+, Ctrl + wheel)" onClick={() => zoomBy(ZOOM_STEP)}>
-          +
+          <Icon name="plus" />
         </button>
         {actions}
       </div>
@@ -320,7 +321,7 @@ function downloadSvg(svg: string): void {
 function DownloadButton({ svg }: { svg: string }) {
   return (
     <button type="button" className="diagram-btn" aria-label="Download SVG" title="Download SVG" onClick={() => downloadSvg(svg)}>
-      ⤓
+      <Icon name="download" />
     </button>
   );
 }
@@ -375,7 +376,7 @@ function FullScreen({ svg, url, size, onClose }: { svg: string; url: string; siz
           <>
             <DownloadButton svg={svg} />
             <button ref={closeRef} type="button" className="diagram-btn" aria-label="Close full screen" title="Close (Esc)" onClick={onClose}>
-              ✕
+              <Icon name="x" />
             </button>
           </>
         }
@@ -410,7 +411,7 @@ export function DiagramViewer({ svg, code }: { svg: string; code: string }) {
       title={showSource ? 'Show diagram' : 'Show source'}
       onClick={() => setShowSource((v) => !v)}
     >
-      {'</>'}
+      <Icon name="code" />
     </button>
   );
 
@@ -437,7 +438,7 @@ export function DiagramViewer({ svg, code }: { svg: string; code: string }) {
               {sourceToggle}
               <DownloadButton svg={svg} />
               <button ref={fullRef} type="button" className="diagram-btn" aria-label="Full screen" title="Full screen" onClick={() => setFull(true)}>
-                ⛶
+                <Icon name="maximize" />
               </button>
             </>
           }

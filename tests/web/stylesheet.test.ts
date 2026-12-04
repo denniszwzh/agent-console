@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest';
+import { contrast, decls, readCss, stripDeferred, themeTokens } from './css.js';
+
+const PAIRS: [fg: string, bg: string][] = [
+  ['--muted', '--bg'], ['--muted', '--panel'], ['--muted', '--surface'], ['--muted', '--accent-faint'], ['--muted', '--code-bg'],
+  ['--agent-claude-text', '--agent-claude-soft'],
+  ['--on-accent', '--accent'], ['--on-accent', '--accent-strong'],
+  ['--text', '--bg'], ['--text-soft', '--panel'],
+  ['--accent-strong', '--accent-soft'], ['--accent-strong', '--surface'], ['--accent', '--surface'],
+  ['--danger', '--danger-soft'], ['--warn', '--warn-soft'], ['--ok', '--ok-soft'],
+  ['--surface', '--you'], ['--you', '--you-soft'],
+];
+
+describe('css helpers', () => {
+  it('decls reports declarations inside @media with the inner selector', () => {
+    const css = '/* c */ .a, .b { color: red; margin: 0\n 1px } @media (min-width: 1px) { .c { top: 0 } }';
+    expect(decls(css)).toEqual([
+      { selector: '.a, .b', prop: 'color', value: 'red' },
+      { selector: '.a, .b', prop: 'margin', value: '0 1px' },
+      { selector: '.c', prop: 'top', value: '0' },
+    ]);
+  });
+  it('decls normalises multi-line selectors and ignores comments in values', () => {
+    const css = '*,\n*::before {\n  box-sizing: border-box; /* note */\n}';
+    expect(decls(css)).toEqual([{ selector: '*, *::before', prop: 'box-sizing', value: 'border-box' }]);
+  });
+  it('stripDeferred removes the Sidebar section up to the next header', () => {
+    const css = '.x { a: 1 }\n/* ---- Sidebar ---- */\n.s { b: 2 }\n/* ---- Next ---- */\n.n { c: 3 }\n';
+    const out = stripDeferred(css);
+    expect(out).toContain('.x');
+    expect(out).toContain('.n');
+    expect(out).not.toContain('.s {');
+  });
+  it('stripDeferred removes a trailing Settings dialog section to the end', () => {
+    const out = stripDeferred('.x { a: 1 }\n/* ---- Settings dialog ---- */\n.d { b: 2 }\n');
+    expect(out).toContain('.x');
+    expect(out).not.toContain('.d');
+  });
+  it('stripDeferred removes the .sidebar-foot rule, keeps other rules, and tolerates missing sections', () => {
+    const out = stripDeferred('.sidebar-foot {\n  a: 1;\n}\n.keep { b: 2 }\n');
+    expect(out).not.toContain('sidebar-foot');
+    expect(out).toContain('.keep');
+  });
+});
+
+describe('colour tokens', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    it.each(PAIRS)(`${theme}: %s on %s is at least 4.5:1`, (fg, bg) => {
+      const t = themeTokens(theme);
+      expect(contrast(t[fg]!, t[bg]!)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+  it('keeps the light muted colour that was chosen in the review', () => {
+    expect(themeTokens('light')['--muted']).toBe('#5c616a');
+  });
+  it('resolves var() references', () => {
+    expect(themeTokens('light')['--agent-codex']).toBe(themeTokens('light')['--ok']);
+  });
+});
+
+describe('styles.css uses the tokens', () => {
+  const all = decls(readCss('styles.css'));
+  it('declares no custom properties on :root', () => {
+    expect(all.filter((d) => d.selector === ':root')).toEqual([]);
+  });
+  it('puts text on an accent fill with --on-accent', () => {
+    for (const sel of ['.btn.primary', '.btn.primary:hover:not(:disabled)', '.ask-selection']) {
+      expect(all.find((d) => d.selector === sel && d.prop === 'color')?.value).toBe('var(--on-accent)');
+    }
+  });
+  it('keeps every grouped accent-fill rule on --on-accent too', () => {
+    // A grouped rule (e.g. a dark-mode ".btn.primary, .btn.primary:hover:not(:disabled)") is invisible to the exact-selector check above.
+    const grouped = all.filter(
+      (d) => d.prop === 'color' && d.selector.split(',').some((s) => ['.btn.primary', '.btn.primary:hover:not(:disabled)'].includes(s.trim())),
+    );
+    expect(grouped.length).toBeGreaterThan(0);
+    expect(grouped.filter((d) => d.value !== 'var(--on-accent)')).toEqual([]);
+  });
+  it('colours the Claude badge text with the readable token', () => {
+    expect(all.find((d) => d.selector === '.agent-badge.agent-claude' && d.prop === 'color')?.value).toBe('var(--agent-claude-text)');
+  });
+});
+
+describe('scale tokens (outside the parts left for batch 4)', () => {
+  const rest = decls(stripDeferred(readCss('styles.css')));
+  it('sets every font size from the type scale or in em', () => {
+    // em sizes are accepted as written, so the 12px floor for them depends on the parent's size and is checked by the
+    // browser audit (docs/superpowers/plans/2026-12-04-demo-assets/audit.js), not by this test.
+    // That is why .banner-danger code is pinned separately in 'small inline text'.
+    const bad = rest.filter((d) => d.prop === 'font-size' && !/^var\(--fs-(xs|sm|md|base|lg|xl|2xl|3xl)\)$/.test(d.value) && !/^[\d.]+em$/.test(d.value));
+    expect(bad).toEqual([]);
+  });
+  it('sets every radius from the radius scale', () => {
+    const ok = /^(var\(--radius-(sm|md|lg|pill)\)|0|50%)$/;
+    const bad = rest.filter((d) => d.prop === 'border-radius' && !d.value.split(/\s+/).every((part) => ok.test(part)));
+    expect(bad).toEqual([]);
+  });
+  it('sets every z-index from the layer scale, or 1-5 inside a component', () => {
+    const bad = rest.filter((d) => d.prop === 'z-index' && !/^(var\(--z-(sticky|toast|backdrop|drawer|modal|fullscreen)\)|[1-5])$/.test(d.value));
+    expect(bad).toEqual([]);
+  });
+  it('keeps --radius as an alias for rules that still use it', () => {
+    expect(readCss('tokens.css')).toMatch(/--radius:\s*var\(--radius-lg\)/);
+    expect(themeTokens('light')['--radius']).toBe('10px');
+  });
+  it('declares .main and .turn-prompt-text once each', () => {
+    for (const sel of ['.main', '.turn-prompt-text']) {
+      expect(readCss('styles.css').match(new RegExp(`^${sel.replace('.', '\\.')} \\{`, 'gm'))).toHaveLength(1);
+    }
+  });
+  it('keeps the body text at the base size and no smaller size than 12px exists', () => {
+    expect(rest.find((d) => d.selector === 'body' && d.prop === 'font-size')?.value).toBe('var(--fs-base)');
+    expect(themeTokens('light')['--fs-xs']).toBe('0.75rem');
+  });
+});
+
+describe('scrollbars', () => {
+  const all = decls(readCss('styles.css'));
+  it('uses thin themed scrollbars everywhere', () => {
+    expect(all.find((d) => d.selector === '*' && d.prop === 'scrollbar-width')?.value).toBe('thin');
+    expect(all.find((d) => d.selector === 'html' && d.prop === 'scrollbar-color')?.value).toBe('var(--border-strong) transparent');
+  });
+  it('hides the tab strip scrollbar and fades the overflowing edge instead', () => {
+    expect(all.find((d) => d.selector === '.tab-list' && d.prop === 'scrollbar-width')?.value).toBe('none');
+    for (const edge of ['start', 'end', 'both']) {
+      expect(all.some((d) => d.selector === `.tab-list[data-overflow='${edge}']` && d.prop === 'mask-image')).toBe(true);
+    }
+  });
+});
+
+describe('target sizes', () => {
+  it('keeps .btn.small at the 24px text-button floor', () => {
+    expect(decls(readCss('styles.css')).find((d) => d.selector === '.btn.small' && d.prop === 'min-height')?.value).toBe('1.5rem');
+  });
+});
+
+describe('small inline text', () => {
+  it('keeps .banner-danger code at 12px or more inside its 14px parent', () => {
+    // 0.85em of the 14px banner text was 11.9px, under the 12px floor; 0.875em gives 12.25px.
+    expect(decls(readCss('styles.css')).find((d) => d.selector === '.banner-danger code' && d.prop === 'font-size')?.value).toBe('0.875em');
+  });
+});
+
+describe('motion', () => {
+  const raw = readCss('styles.css');
+  const rest = decls(stripDeferred(raw));
+  it('times every transition with a duration token', () => {
+    const bad = rest.filter((d) => d.prop === 'transition' && (/\d(ms|s)\b/.test(d.value) || !/var\(--dur-(fast|base|slow)\)/.test(d.value)) && d.value !== 'none');
+    expect(bad).toEqual([]);
+  });
+  it('switches all motion off for people who ask for reduced motion', () => {
+    const block = raw.match(/@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*\*::before,\s*\*::after \{([^}]*)\}/)?.[1] ?? '';
+    expect(block).toMatch(/animation-duration:\s*0\.01ms !important/);
+    expect(block).toMatch(/animation-iteration-count:\s*1 !important/);
+    expect(block).toMatch(/transition-duration:\s*0\.01ms !important/);
+    expect(block).toMatch(/scroll-behavior:\s*auto !important/);
+  });
+  it('still shows a static ring on the notification target under reduced motion', () => {
+    expect(raw).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.flash-target \{\s*box-shadow: 0 0 0 3px var\(--you\);/);
+  });
+  it('gives buttons press feedback', () => {
+    expect(rest.find((d) => d.selector === '.btn:active:not(:disabled)' && d.prop === 'transform')?.value).toBe('scale(0.97)');
+    expect(rest.find((d) => d.selector === '.icon-btn:active:not(:disabled)' && d.prop === 'transform')?.value).toBe('scale(0.97)');
+  });
+});
+
+describe('fonts', () => {
+  const t = themeTokens('light');
+  it('puts the bundled sans first and keeps the system and CJK fallbacks', () => {
+    expect(t['--font-sans']).toMatch(/^'IBM Plex Sans Variable', system-ui,/);
+    for (const f of ["'Segoe UI'", "'Microsoft JhengHei UI'", "'PingFang TC'", "'Noto Sans TC'"]) expect(t['--font-sans']).toContain(f);
+    expect(t['--font-sans']).toMatch(/sans-serif$/);
+  });
+  it('puts the bundled mono first and keeps the fallbacks', () => {
+    expect(t['--font-mono']).toMatch(/^'JetBrains Mono Variable', 'Cascadia Code',/);
+    expect(t['--font-mono']).toMatch(/monospace$/);
+  });
+  it('shows code without ligatures', () => {
+    expect(decls(readCss('styles.css')).find((d) => d.selector === 'body' && d.prop === 'font-variant-ligatures')?.value).toBe('none');
+  });
+});
