@@ -245,3 +245,32 @@ describe('turn head', () => {
     expect(readCss('styles.css')).not.toMatch(/\.turn-divider|\.turn-reply > \.agent-badge|\.unit-status/);
   });
 });
+
+describe('ask entry', () => {
+  it('rests faint, shows fully on hover or focus, and stays visible on touch screens', () => {
+    expect(css('.ask-btn', 'opacity')).toBe('0.35');
+    expect(css('.block:hover > .ask-btn, .ask-btn:focus-visible', 'opacity')).toBe('1');
+    expect(readCss('styles.css')).toMatch(/@media \(hover: none\) \{\s*\.ask-btn \{\s*opacity: 0\.7;/);
+  });
+  it('shows a block that has threads in the accent colour at full strength', () => {
+    expect(css('.ask-btn.has-threads', 'opacity')).toBe('1');
+    expect(css('.ask-btn.has-threads', 'color')).toBe('var(--accent-strong)');
+  });
+  it('is at least 28px in both directions', () => {
+    expect(css('.ask-btn', 'min-width')).toBe('1.75rem');
+    expect(css('.ask-btn', 'height')).toBe('1.75rem');
+  });
+  it('keeps answer text clear of the button, which is always visible now', () => {
+    expect(css('.msg-assistant .block-body', 'padding-right')).toBe('2rem');
+    expect(css('.msg-assistant .ask-btn', 'right')).toBe('0');
+  });
+  it('keeps the answer button inside the thread card in the compact layout too', () => {
+    const order = (selector: string) => sheet.findIndex((d) => d.selector === selector && d.prop === 'right');
+    expect(css('.layout-compact .msg-assistant .ask-btn', 'right')).toBe('0');
+    // Same specificity as ".layout-compact .ask-btn": it must come later to win.
+    expect(order('.layout-compact .msg-assistant .ask-btn')).toBeGreaterThan(order('.layout-compact .ask-btn'));
+  });
+  it('no longer marks a block that has threads with a bar', () => {
+    expect(sheet.some((d) => d.selector === '.block.has-threads > .block-body')).toBe(false);
+  });
+});

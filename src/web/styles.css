@@ -895,26 +895,47 @@ html {
 .block-body {
   border-radius: var(--radius-sm);
 }
-.block.has-threads > .block-body {
-  box-shadow: -0.9rem 0 0 -0.6rem var(--accent);
-}
 .ask-btn {
   position: absolute;
   top: 0.25rem;
   right: -2.3rem;
-  padding: 0.1rem 0.45rem;
-  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.25rem;
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--accent-strong);
-  font-size: var(--fs-xs);
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
+  opacity: 0.35;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.ask-btn:hover {
+  background: var(--accent-faint);
+}
+.ask-count {
+  font-size: var(--fs-xs);
+  font-weight: 600;
 }
 .block:hover > .ask-btn,
 .ask-btn:focus-visible {
   opacity: 1;
+}
+@media (hover: none) {
+  .ask-btn {
+    opacity: 0.7;
+  }
+}
+.ask-btn.has-threads {
+  opacity: 1;
+  color: var(--accent-strong);
 }
 .block:hover > .block-body {
   background: var(--accent-faint);
@@ -1449,8 +1470,11 @@ html {
 .msg-assistant .markdown {
   font-size: var(--fs-base);
 }
+.msg-assistant .block-body {
+  padding-right: 2rem;
+}
 .msg-assistant .ask-btn {
-  right: -0.5rem;
+  right: 0;
 }
 .thread-busy {
   color: var(--accent-strong);
@@ -1654,6 +1678,10 @@ html {
 }
 .layout-compact .ask-btn {
   right: -2.2rem;
+}
+/* Same specificity as ".layout-compact .ask-btn" and later in the file: keeps the answer's button inside the thread card. */
+.layout-compact .msg-assistant .ask-btn {
+  right: 0;
 }
 .layout-compact .conclusion-bar {
   padding: 0.5rem 0.75rem;

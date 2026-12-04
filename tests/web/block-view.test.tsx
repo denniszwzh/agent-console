@@ -3,8 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { splitBlocks } from '../../src/shared/blocks.js';
 import { OpenFileLinkContext } from '../../src/web/file-link-context.js';
+import { BlockView } from '../../src/web/components/BlockView.js';
+import { ICON_PATHS } from '../../src/web/components/Icon.js';
 import { TurnView } from '../../src/web/components/TurnView.js';
-import { fakeActions, makeUnit } from './fixtures.js';
+import { anchorOn, fakeActions, makeThread, makeUnit, renderInUnit } from './fixtures.js';
 
 afterEach(() => {
   window.getSelection()?.removeAllRanges();
@@ -20,7 +22,7 @@ function selectStartOf(el: HTMLElement, length: number) {
   const sel = window.getSelection()!;
   sel.removeAllRanges();
   sel.addRange(range);
-  fireEvent.mouseUp(el);
+  fireEvent.pointerUp(el);
 }
 
 describe('BlockView selection questions', () => {
@@ -89,5 +91,44 @@ describe('BlockView selection questions', () => {
       href: 'src/a.ts:42',
       ref: { path: 'src/a.ts', line: 42 },
     });
+  });
+});
+
+describe('BlockView ask entry', () => {
+  const show = (threads = 0) => {
+    const unit = makeUnit();
+    unit.threads = Array.from({ length: threads }, (_, i) => makeThread(`t${i + 1}`, anchorOn(unit)));
+    renderInUnit(<BlockView block={unit.reply.blocks[1]} sourceId={unit.reply.id} />, unit);
+  };
+
+  it('offers an icon button named for the paragraph', () => {
+    show();
+    const ask = screen.getByRole('button', { name: 'Ask about this paragraph' });
+    expect(ask.classList.contains('ask-btn')).toBe(true);
+    expect(ask.classList.contains('has-threads')).toBe(false);
+    expect(ask.querySelector('path')!.getAttribute('d')).toBe(ICON_PATHS['message-plus']);
+    expect(ask.textContent).toBe('');
+  });
+
+  it('shows how many threads the block has and still asks another question', () => {
+    show(2);
+    const ask = screen.getByRole('button', { name: '2 threads; ask another question' });
+    expect(ask.classList.contains('has-threads')).toBe(true);
+    expect(ask.querySelector('path')!.getAttribute('d')).toBe(ICON_PATHS.message);
+    expect(ask.querySelector('.ask-count')!.textContent).toBe('2');
+    fireEvent.click(ask);
+    expect(screen.getByPlaceholderText('Ask about this passage…')).toBeTruthy();
+  });
+
+  it('says "1 thread" for a single one', () => {
+    show(1);
+    expect(screen.getByRole('button', { name: '1 thread; ask another question' })).toBeTruthy();
+  });
+
+  // Pin: passes before and after this task.
+  it('has no ask button on a read-only turn', () => {
+    const unit = makeUnit({ status: 'stale' });
+    renderInUnit(<BlockView block={unit.reply.blocks[1]} sourceId={unit.reply.id} />, unit);
+    expect(document.querySelector('.ask-btn')).toBeNull();
   });
 });

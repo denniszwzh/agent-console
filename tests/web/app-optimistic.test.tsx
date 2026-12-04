@@ -55,7 +55,7 @@ afterEach(() => {
 
 async function askAbout(paragraph: string, question: string) {
   const block = (await screen.findByText(paragraph)).closest('.block') as HTMLElement;
-  fireEvent.click(within(block).getByRole('button', { name: 'Ask' }));
+  fireEvent.click(within(block).getByRole('button', { name: 'Ask about this paragraph' }));
   fireEvent.change(within(block).getByPlaceholderText('Ask about this passage…'), { target: { value: question } });
   await act(async () => {
     fireEvent.click(within(block).getByRole('button', { name: 'Send' }));
@@ -139,7 +139,7 @@ describe('App keeps text typed while an earlier question was pending', () => {
     addThread = vi.fn(() => slow.promise);
     render(<App />);
     const block = await askAbout('First paragraph.', 'Why first?');
-    fireEvent.click(within(block).getByRole('button', { name: 'Ask' }));
+    fireEvent.click(within(block).getByRole('button', { name: '1 thread; ask another question' }));
     fireEvent.change(within(block).getByPlaceholderText('Ask about this passage…'), { target: { value: 'Something else' } });
     await act(async () => {
       slow.reject(new ApiError('boom', 500));

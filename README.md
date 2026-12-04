@@ -467,7 +467,7 @@ out and whether the walk ran out of budget. Deleted files are not listed.
 
 ## Asking and integrating conclusions
 
-Select text in a reply, a changed file or an answer (or use **Ask** on a paragraph), type the question and press
+Select text in a reply, a changed file or an answer (or use the Ask button beside a paragraph; once a paragraph has threads, the button shows how many), type the question and press
 **Send**: the thread is created and its fork starts answering at once. A question on an answer opens a nested thread,
 forked from that answer's session. In an answered thread, **Follow up** continues in the same fork. Each thread is sent on
 its own, whenever you like; there are no drafts to collect first.

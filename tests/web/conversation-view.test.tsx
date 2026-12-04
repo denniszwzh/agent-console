@@ -74,7 +74,7 @@ describe('ConversationView', () => {
   it('only the latest open turn offers actions', () => {
     const units = turns(2);
     view(units);
-    expect(screen.getAllByRole('button', { name: 'Ask' })).toHaveLength(units[1].reply.blocks.length);
+    expect(screen.getAllByRole('button', { name: 'Ask about this paragraph' })).toHaveLength(units[1].reply.blocks.length);
     expect(screen.getAllByRole('button', { name: /Integrate conclusions/ })).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /Add file/ })).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Add file' }).classList.contains('icon-btn')).toBe(true);

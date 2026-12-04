@@ -51,7 +51,7 @@ describe('TurnView', () => {
     const unit = makeUnit({ status: 'stale' });
     unit.threads = [makeThread('t1', anchorOn(unit), { status: 'expired' })];
     view(unit, { latest: false });
-    expect(screen.queryAllByRole('button', { name: 'Ask' })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: 'Ask about this paragraph' })).toHaveLength(0);
     expect(screen.queryByText('已過期：主對話已進入下一輪')).toBeNull();
     expect(screen.getAllByText('Expired').length).toBeGreaterThan(0);
   });
@@ -59,7 +59,7 @@ describe('TurnView', () => {
   it('open latest turn offers ask buttons', () => {
     const unit = makeUnit();
     view(unit);
-    expect(screen.getAllByRole('button', { name: 'Ask' })).toHaveLength(unit.reply.blocks.length);
+    expect(screen.getAllByRole('button', { name: 'Ask about this paragraph' })).toHaveLength(unit.reply.blocks.length);
   });
 
   it('lists changed files and opens one', () => {
