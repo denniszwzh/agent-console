@@ -1,42 +1,60 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 
 /**
- * The docked sidebar's width (wide layout), which the reader can change by dragging its edge.
+ * The sidebar's width, which the reader can change by dragging its edge. One width for the sidebar beside the
+ * content (the wide layout, or pinned in the compact one) and for the drawer of the compact layout.
  *
  * The width is stored in rem, never in pixels or as a share of the screen: the sidebar's content is sized in rem, so
- * a bigger root font widens the sidebar with its text. A smaller window shows at most half its width (the stylesheet
- * caps what is shown) without changing the stored value. The drawer of the compact layout has its own fixed width.
+ * a bigger root font widens the sidebar with its text. A smaller window shows less (the stylesheet caps what is
+ * shown, see `visibleMaxRem`) without changing the stored value. Until a width is chosen, the sidebar beside the
+ * content and the drawer each have their own default.
  */
 export const SIDEBAR_WIDTH_KEY = 'agent-console.sidebarWidth';
-/** Also written in styles.css as the fallback of --sidebar-width. */
+/** The sidebar beside the content. Also written in styles.css as the fallback of --sidebar-width. */
 export const DEFAULT_SIDEBAR_REM = 16.25;
+/** The drawer, which covers the content anyway. Also written in styles.css. */
+export const DEFAULT_DRAWER_REM = 20;
 export const MIN_SIDEBAR_REM = 14;
 export const MAX_SIDEBAR_REM = 40;
 export const SIDEBAR_STEP_REM = 1;
-/** The share of the window the docked sidebar takes at most; styles.css has the same limit (50vw). */
-const MAX_WINDOW_SHARE = 0.5;
+/** Beside the content the sidebar takes at most half the window and leaves the content this much; styles.css has the same limits. */
+const DOCKED_WINDOW_SHARE = 0.5;
+const CONTENT_MIN_REM = 30;
+/** The drawer covers at most this share of the window; styles.css has the same limit (85vw). */
+const DRAWER_WINDOW_SHARE = 0.85;
 
 /** Between the limits, on sixteenths of a rem (one pixel at the usual root font size). */
 function tidy(rem: number): number {
   return Math.min(MAX_SIDEBAR_REM, Math.max(MIN_SIDEBAR_REM, Math.round(rem * 16) / 16));
 }
 
-export function parseSidebarWidth(text: string | null): number {
+/** The stored width, or null when none (or nothing usable) is stored: the defaults apply. */
+export function parseSidebarWidth(text: string | null): number | null {
   const rem = text === null || text.trim() === '' ? NaN : Number(text);
-  return Number.isFinite(rem) ? tidy(rem) : DEFAULT_SIDEBAR_REM;
+  return Number.isFinite(rem) ? tidy(rem) : null;
+}
+
+/** The width to show for a stored one: the drawer (`overlay`) and the sidebar beside the content have their own default. */
+export function sidebarWidthOr(stored: number | null, overlay: boolean): number {
+  return stored ?? (overlay ? DEFAULT_DRAWER_REM : DEFAULT_SIDEBAR_REM);
 }
 
 /**
- * The widest the sidebar can show in a window `windowPx` wide. With a very big root font this is less than the
- * minimum: the stylesheet shows half the window whatever is stored.
+ * The widest the sidebar can show in a window `windowPx` wide; the stylesheet shows no more, whatever is stored.
+ * Beside the content: half the window, and not so much that the content gets less than 30rem, but always at least
+ * the minimum width. As the drawer (`overlay`): 85% of the window, which on a small screen is less than the minimum.
  */
-export function visibleMaxRem(windowPx: number, remPx: number): number {
-  return Math.min(MAX_SIDEBAR_REM, Math.round(((windowPx * MAX_WINDOW_SHARE) / remPx) * 16) / 16);
+export function visibleMaxRem(windowPx: number, remPx: number, overlay = false): number {
+  const windowRem = windowPx / remPx;
+  const room = overlay
+    ? windowRem * DRAWER_WINDOW_SHARE
+    : Math.max(MIN_SIDEBAR_REM, Math.min(windowRem * DOCKED_WINDOW_SHARE, windowRem - CONTENT_MIN_REM));
+  return Math.min(MAX_SIDEBAR_REM, Math.round(room * 16) / 16);
 }
 
 /** The width for a sidebar edge `px` from the window's left edge. */
-export function widthFromPointer(px: number, remPx: number, windowPx: number): number {
-  return Math.min(tidy(px / remPx), visibleMaxRem(windowPx, remPx));
+export function widthFromPointer(px: number, remPx: number, windowPx: number, overlay = false): number {
+  return Math.min(tidy(px / remPx), visibleMaxRem(windowPx, remPx, overlay));
 }
 
 /**
@@ -57,16 +75,16 @@ export function sidebarWidthStyle(width: number): CSSProperties {
   return { '--sidebar-width': `${width}rem` } as CSSProperties;
 }
 
-function readWidth(): number {
+function readWidth(): number | null {
   try {
     return parseSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY));
   } catch {
-    return DEFAULT_SIDEBAR_REM;
+    return null;
   }
 }
 
-/** The docked sidebar's width, remembered per browser and shared by its windows. */
-export function useSidebarWidth(): { width: number; setWidth(rem: number): void; reset(): void } {
+/** The sidebar's width (null until one is chosen), remembered per browser and shared by its windows. */
+export function useSidebarWidth(): { width: number | null; setWidth(rem: number): void; reset(): void } {
   const [width, setState] = useState(readWidth);
 
   useEffect(() => {
@@ -93,7 +111,7 @@ export function useSidebarWidth(): { width: number; setWidth(rem: number): void;
     } catch {
       // Storage unavailable: nothing was remembered.
     }
-    setState(DEFAULT_SIDEBAR_REM);
+    setState(null);
   }, []);
 
   return { width, setWidth, reset };

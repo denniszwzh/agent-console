@@ -21,7 +21,7 @@ import { applyTheme, readCachedTheme } from './theme.js';
 import { answeringThreadCount } from './unit-context.js';
 import { useSidebarLayout } from './layout.js';
 import { useReadingWidth } from './reading-width.js';
-import { sidebarWidthStyle, useSidebarWidth } from './sidebar-width.js';
+import { sidebarWidthOr, sidebarWidthStyle, useSidebarWidth } from './sidebar-width.js';
 import { applyPending, optimisticThread, pendingKey, upsertThread, userMessage, type PendingOp } from './pending.js';
 import { ErrorsContext } from './components/DialogErrors.js';
 import { detectCompletions, mergeSeen, stackCompletions, stackErrors, unshown, type Completion, type ErrorNote, type FocusTarget } from './notifications.js';
@@ -78,8 +78,8 @@ export function App() {
   const reading = useReadingWidth(layout.compact);
   const sidebarWidth = useSidebarWidth();
   const appRef = useRef<HTMLDivElement>(null);
-  // Only the docked sidebar has a width of its own; the compact layout's drawer keeps its fixed one.
-  const docked = !layout.compact && layout.open;
+  // One chosen width for the sidebar beside the content and for the drawer; until one is chosen, each has its default.
+  const sidebarRem = sidebarWidthOr(sidebarWidth.width, layout.overlay);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Alt+S must not open the switcher over the settings or the shortcut list.
@@ -422,7 +422,7 @@ export function App() {
     if (item.sessionId !== selected) selectSession(item.sessionId);
     focusSeq.current += 1;
     setFocus({ sessionId: item.sessionId, unitId: item.unitId, threadId: item.threadId, seq: focusSeq.current });
-    if (layout.compact) layout.hide();
+    if (layout.overlay) layout.hide();
   };
 
   const titleOf = (sessionId: string) => {
@@ -467,8 +467,8 @@ export function App() {
     <ErrorsContext.Provider value={errors}>
       <div
         ref={appRef}
-        className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ' sidebar-open' : ''}`}
-        style={docked ? sidebarWidthStyle(sidebarWidth.width) : undefined}
+        className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ` sidebar-open ${layout.overlay ? 'sidebar-overlay' : 'sidebar-docked'}` : ''}`}
+        style={layout.open ? sidebarWidthStyle(sidebarRem) : undefined}
       >
         {layout.open && (
           <Sidebar
@@ -483,7 +483,9 @@ export function App() {
             unitsBySession={shownUnits}
             listState={loaded ? 'ready' : loadFailed ? 'failed' : 'loading'}
             selectedSession={selected}
-            drawer={layout.compact}
+            drawer={layout.overlay}
+            pinned={layout.pinned}
+            onPinChange={layout.canPin ? layout.setPinned : undefined}
             onHide={layout.hide}
             theme={ui.settings.theme}
             onThemeChange={(theme) => ui.change({ kind: 'theme', theme })}
@@ -492,12 +494,14 @@ export function App() {
             onSelect={(session) => {
               selectSession(session);
               // In the drawer, picking a session returns the full screen to the content.
-              if (layout.compact) layout.hide();
+              if (layout.overlay) layout.hide();
             }}
           />
         )}
-        {docked && <SidebarResizer targetRef={appRef} width={sidebarWidth.width} onChange={sidebarWidth.setWidth} onReset={sidebarWidth.reset} />}
-        {layout.compact && layout.open && <div className="drawer-backdrop" aria-hidden="true" onClick={layout.hide} />}
+        {layout.open && (
+          <SidebarResizer targetRef={appRef} width={sidebarRem} overlay={layout.overlay} onChange={sidebarWidth.setWidth} onReset={sidebarWidth.reset} />
+        )}
+        {layout.overlay && layout.open && <div className="drawer-backdrop" aria-hidden="true" onClick={layout.hide} />}
         {switcher.open && (
           <SessionSwitcher
             sessions={shownSessions}
@@ -512,7 +516,7 @@ export function App() {
             onSelect={(session) => {
               selectSession(session);
               switcher.close();
-              if (layout.compact) layout.hide();
+              if (layout.overlay) layout.hide();
             }}
           />
         )}

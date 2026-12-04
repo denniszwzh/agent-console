@@ -45,8 +45,12 @@ interface Props {
   onSelect(sessionId: string): void;
   /** Hides the sidebar (collapse when docked, close when shown as a drawer). */
   onHide?(): void;
-  /** Rendered as an overlay drawer (portrait / narrow layout). */
+  /** Rendered as an overlay drawer (portrait / narrow layout, unless pinned). */
   drawer?: boolean;
+  /** Compact layout: the sidebar is pinned beside the content instead of being a drawer. */
+  pinned?: boolean;
+  /** Without it the Pin button is not shown (the wide layout, or a window too narrow to pin in). */
+  onPinChange?(pinned: boolean): void;
   /** Opens the settings; without it the Settings button is not shown. */
   onOpenSettings?(): void;
   /** The stored theme; with `onThemeChange`, shows the theme switch at the bottom. */
@@ -108,6 +112,8 @@ export function Sidebar({
   onSelect,
   onHide,
   drawer,
+  pinned = false,
+  onPinChange,
   onOpenSettings,
   theme = 'system',
   onThemeChange,
@@ -314,6 +320,18 @@ export function Sidebar({
           {onOpenSettings && (
             <button type="button" className="icon-btn sidebar-settings" aria-label="Settings" title="Settings" onClick={onOpenSettings}>
               <Icon name="settings" />
+            </button>
+          )}
+          {onPinChange && (
+            <button
+              type="button"
+              className={`icon-btn sidebar-pin${pinned ? ' is-on' : ''}`}
+              aria-label="Pin sidebar"
+              aria-pressed={pinned}
+              title={pinned ? 'Unpin: show the sidebar over the conversation only when asked for' : 'Pin: keep the sidebar beside the conversation'}
+              onClick={() => onPinChange(!pinned)}
+            >
+              <Icon name="pin" />
             </button>
           )}
           {onHide && (
