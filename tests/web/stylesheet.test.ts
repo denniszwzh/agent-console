@@ -15,6 +15,7 @@ const PAIRS: [fg: string, bg: string][] = [
   ['--danger', '--danger-soft'], ['--warn', '--warn-soft'], ['--ok', '--ok-soft'],
   ['--surface', '--you'], ['--you', '--you-soft'],
   ['--danger', '--surface'], ['--ok', '--surface'],
+  ['--text', '--panel'], ['--text-soft', '--surface'],
 ];
 
 describe('css helpers', () => {
@@ -489,5 +490,36 @@ describe('skeleton', () => {
   });
   it('sets the Retry button of a failed load apart from its message', () => {
     expect(css('.placeholder .btn', 'margin-top')).toBe('var(--space-3)');
+  });
+});
+
+describe('shortcuts dialog', () => {
+  it('sits on the modal layer, above the drawer', () => {
+    expect(css('.shortcuts-backdrop', 'z-index')).toBe('var(--z-modal)');
+    expect(css('.shortcuts-backdrop', 'position')).toBe('fixed');
+    expect(css('.shortcuts-backdrop', 'inset')).toBe('0');
+  });
+  it('dims the page like the drawer does and casts the shared shadow', () => {
+    expect(css('.shortcuts-backdrop', 'background')).toBe(css('.drawer-backdrop', 'background'));
+    expect(css('.shortcuts-backdrop', 'background')).toBe('rgb(0 0 0 / 0.3)');
+    expect(css('.shortcuts-dialog', 'box-shadow')).toBe('var(--shadow)');
+  });
+  it('fits a phone and scrolls inside when it is taller than the screen', () => {
+    expect(css('.shortcuts-dialog', 'width')).toBe('min(30rem, 100%)');
+    expect(css('.shortcuts-dialog', 'max-height')).toBe('76vh');
+    expect(css('.shortcuts-dialog', 'overflow-y')).toBe('auto');
+    expect(css('.shortcuts-dialog', 'border-radius')).toBe('var(--radius-lg)');
+  });
+  it('draws each key as a readable key cap', () => {
+    expect(css('.shortcuts-dialog kbd', 'font-family')).toBe('var(--font-mono)');
+    expect(css('.shortcuts-dialog kbd', 'font-size')).toBe('var(--fs-sm)');
+    expect(css('.shortcuts-dialog kbd', 'color')).toBe('var(--text)');
+    expect(css('.shortcuts-dialog kbd', 'background')).toBe('var(--panel)');
+    expect(css('.shortcuts-row dd', 'color')).toBe('var(--text-soft)');
+  });
+  it('lives in its own section, between Skeleton and the Settings dialog section', () => {
+    const raw = readCss('styles.css');
+    expect(raw.indexOf('/* ---- Shortcuts dialog')).toBeGreaterThan(raw.indexOf('/* ---- Skeleton'));
+    expect(raw.indexOf('/* ---- Shortcuts dialog')).toBeLessThan(raw.indexOf('/* ---- Settings dialog'));
   });
 });

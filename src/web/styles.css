@@ -2471,6 +2471,78 @@ body.reading-resizing {
   height: 0.75rem;
 }
 
+/* ---- Shortcuts dialog ---------------------------------------------------- */
+
+.shortcuts-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  place-items: start center;
+  padding: 12vh var(--space-4) var(--space-4);
+  /* The same dimming as .drawer-backdrop. */
+  background: rgb(0 0 0 / 0.3);
+}
+.shortcuts-dialog {
+  width: min(30rem, 100%);
+  max-height: 76vh;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+/* Focus lands on the dialog itself when it opens; the ring belongs to its controls. */
+.shortcuts-dialog:focus {
+  outline: none;
+}
+.shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+.shortcuts-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+.shortcuts-list {
+  margin: 0;
+}
+.shortcuts-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+.shortcuts-row dt {
+  flex: none;
+  display: flex;
+  gap: var(--space-1);
+  width: 9rem;
+}
+.shortcuts-row dd {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-soft);
+}
+.shortcuts-dialog kbd {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
 /* ---- Settings dialog ------------------------------------------------------ */
 
 .sidebar-title-actions {

@@ -70,7 +70,8 @@ export function widthFromDrag(distancePx: number, remPx: number, availableRem: n
   return rem >= edge ? edge : tidy(rem);
 }
 
-function isTextField(target: EventTarget | null): boolean {
+/** Whether a key press landed in something the user types into (input, textarea, select, editable element). */
+export function isTextField(target: EventTarget | null): boolean {
   if (!target || typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || target.isContentEditable;
 }
