@@ -76,7 +76,7 @@ function Notices({ unit, latestOpen }: { unit: ReviewUnit; latestOpen: boolean }
             <p>{unit.scanNotice.omitted} more changed files from this turn were not added (at most 30 are added per turn, newest first).</p>
           )}
           {unit.scanNotice.incomplete && <p>The folder is too large; the file scan did not finish and may have missed some files.</p>}
-          {latestOpen && <p className="hint">Add the files you need with + Add file.</p>}
+          {latestOpen && <p className="hint">Add the files you need with Add file (the + button above the conversation).</p>}
         </div>
       )}
     </>

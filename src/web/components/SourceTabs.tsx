@@ -106,9 +106,8 @@ export function AddFileButton({ onAdding }: { onAdding(): void }) {
       </button>
     </form>
   ) : (
-    <button type="button" className="btn ghost add-file-btn" onClick={() => setAdding(true)}>
+    <button type="button" className="icon-btn add-file-btn" aria-label="Add file" title="Add file" onClick={() => setAdding(true)}>
       <Icon name="plus" />
-      Add file
     </button>
   );
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { ReviewUnit, SessionActivity, SessionSummary } from '../../shared/types.js';
 import { api } from '../api.js';
 import { OpenFileLinkContext } from '../file-link-context.js';
-import { basename } from '../labels.js';
+import { basename, sessionTitle } from '../labels.js';
 import { latestFollowUp, threadChain, type FocusTarget } from '../notifications.js';
 import { isPreviewId, previewLabel, usePreviewTabs, type LoadPreview, type PreviewTab } from '../preview-tabs.js';
 import { narrower, readingWidthStyle, rootRemPx, wider, widthShortcut, type ReadingWidth } from '../reading-width.js';
@@ -16,6 +16,7 @@ import { RespondingBanner } from './Responding.js';
 import { AddFileButton, SourceTabs, type TabSpec } from './SourceTabs.js';
 import { SourceView } from './SourceView.js';
 import { TurnView } from './TurnView.js';
+import { WorktreeChip } from './WorktreeChip.js';
 
 /** Turns rendered at first, and added each time the reader nears the top. */
 const PAGE = 30;
@@ -519,6 +520,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const agent = session?.agent ?? latest?.agent ?? responding?.agent ?? 'claude';
   const cwd = session?.cwd ?? latest?.cwd ?? responding?.cwd ?? '';
   const worktree = session?.project?.worktree;
+  const title = session ? sessionTitle(session) : basename(cwd) || cwd;
   const latestReviewable = latest && (latest.status === 'open' || latest.status === 'submitted');
   const shown = units.slice(firstIndex);
 
@@ -526,10 +528,10 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     <RevealContext.Provider value={reveal}>
       <OpenFileLinkContext.Provider value={openFileLink}>
         <div className="conversation">
-          <header className="conversation-head" title={cwd}>
+          <header className="conversation-head" title={[title, basename(session?.project?.root ?? cwd), cwd].filter(Boolean).join('\n')}>
+            <span className="conversation-title">{title}</span>
             <span className={`agent-badge agent-${agent}`}>{agent}</span>
-            <span className="conversation-project">{basename(session?.project?.root ?? cwd) || cwd}</span>
-            {worktree && <span className="conversation-worktree">worktree: {worktree}</span>}
+            {worktree && <WorktreeChip name={worktree} />}
           </header>
           <SourceTabs
             tabs={tabs}

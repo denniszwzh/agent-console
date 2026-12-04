@@ -77,7 +77,7 @@ describe('ConversationView', () => {
     expect(screen.getAllByRole('button', { name: 'Ask' })).toHaveLength(units[1].reply.blocks.length);
     expect(screen.getAllByRole('button', { name: /Integrate conclusions/ })).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /Add file/ })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: /Add file/ }).textContent).toBe('Add file');
+    expect(screen.getByRole('button', { name: 'Add file' }).classList.contains('icon-btn')).toBe(true);
   });
 
   it('no conclusion bar when the latest turn is stale', () => {
@@ -294,11 +294,32 @@ describe('ConversationView', () => {
     expect(document.querySelector('.banner-responding')).toBeTruthy();
   });
 
-  it('shows the project and worktree in the header', () => {
-    view(turns(1), { session: { ...session, project: { key: 'c:/work', root: 'C:/work', worktree: 'feat-x' } } });
+  it('heads the conversation with the session title, the agent and the worktree', () => {
+    view(turns(1), { session: { ...session, title: 'Fix the preview tab', project: { key: 'c:/work', root: 'C:/work', worktree: 'feat-x' } } });
     const head = document.querySelector('.conversation-head')!;
-    expect(head.textContent).toContain('work');
-    expect(head.textContent).toContain('feat-x');
+    expect([...head.children].map((c) => c.className)).toEqual(['conversation-title', 'agent-badge agent-claude', 'worktree-chip']);
+    expect(head.querySelector('.conversation-title')!.textContent).toBe('Fix the preview tab');
+    expect(head.querySelector('.worktree-chip')!.getAttribute('title')).toBe('feat-x');
+    expect(head.querySelector('.worktree-chip svg[aria-hidden="true"]')).not.toBeNull();
+    expect(head.getAttribute('title')).toBe('Fix the preview tab\nwork\nC:/work');
+  });
+
+  it('falls back to the folder name without a session title or without session data', () => {
+    view(turns(1));
+    expect(document.querySelector('.conversation-title')!.textContent).toBe('work');
+    cleanup();
+    render(<ConversationView session={undefined} units={turns(1)} actionsFor={actionsFor} />);
+    expect(document.querySelector('.conversation-title')!.textContent).toBe('work');
+    expect(document.querySelector('.worktree-chip')).toBeNull();
+  });
+
+  it('keeps a very long title and worktree name whole in the tooltips', () => {
+    const title = 'T'.repeat(300);
+    const worktree = 'w'.repeat(120);
+    view(turns(1), { session: { ...session, title, project: { key: 'c:/work', root: 'C:/work', worktree } } });
+    expect(document.querySelector('.conversation-head')!.getAttribute('title')!.split('\n')[0]).toBe(title);
+    expect(document.querySelector('.worktree-chip')!.getAttribute('title')).toBe(worktree);
+    expect(document.querySelector('.worktree-chip-name')!.textContent).toBe(worktree);
   });
 });
 

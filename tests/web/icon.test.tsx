@@ -33,15 +33,16 @@ describe('icons in controls', () => {
     expect(close.classList.contains('icon-btn')).toBe(true);
     expect(close.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   });
-  it('the Add file button shows an icon and the text only', () => {
+  it('the Add file button is an icon button that keeps its name', () => {
     render(
       <UnitProvider unit={makeUnit()} actions={fakeActions()}>
         <AddFileButton onAdding={() => {}} />
       </UnitProvider>,
     );
     const add = screen.getByRole('button', { name: 'Add file' });
-    expect(add.textContent).toBe('Add file');
-    expect(add.querySelector('svg')).not.toBeNull();
+    expect(add.classList.contains('icon-btn')).toBe(true);
+    expect(add.textContent).toBe('');
+    expect(add.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   });
 });
 

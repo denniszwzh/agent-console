@@ -312,12 +312,12 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
   VPN). Do not forward it to the internet.
 - Signing in is what protects your files. Anyone signed in (locally with the token, remotely with the password) can
   preview any file on this computer that a reply, message or Markdown file links to, and add any file with
-  **+ Add file**, apart from the sensitive places listed below. That list is a second line of defence: it cannot
+  **Add file**, apart from the sensitive places listed below. That list is a second line of defence: it cannot
   recognise every file that holds a secret. Give access only to yourself or to people you would trust with this
   account's files.
-- File previews and **+ Add file** (see "File links") work the same locally and remotely. A file may lie in any folder,
+- File previews and **Add file** (see "File links") work the same locally and remotely. A file may lie in any folder,
   not only the session's folder; a preview needs the clicked reply, message or file to actually link to it, while
-  **+ Add file** takes any path and needs no link. These places are blocked:
+  **Add file** takes any path and needs no link. These places are blocked:
   - Folders blocked anywhere in a path: `.git`, `.ssh`, `.aws` and `.gnupg`. Agent Console's own data folder is
     blocked as well.
   - In the home folder, every entry whose name starts with a dot (`.config`, `.docker`, `.kube`, `.git-credentials`,
@@ -334,7 +334,7 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
     `plugins/marketplaces` are readable (the rest of `plugins`, such as plugin data, is blocked).
 
   A path that leads into a blocked place through a junction or symbolic link is answered as if the file did not
-  exist ("File not found or not readable" in a preview, "file not found" for **+ Add file**). Older versions limited
+  exist ("File not found or not readable" in a preview, "file not found" for **Add file**). Older versions limited
   both to the session's folder, its project root and its git work tree root.
 
 ## Hook time budget
@@ -394,8 +394,8 @@ remote entry, and synced live between open panels.
 
 Selecting a session shows the whole session as one conversation, like the terminal: each turn's prompts, then the
 agent's reply, oldest first, opened at the bottom. Scrolling up loads earlier turns. A new reply is followed when the
-view is at the bottom; otherwise a **↓ New reply** button appears. Only the newest turn can be reviewed while it is open:
-its changed files are tabs above the conversation, and **Integrate conclusions** and **+ Add file** belong to it. Earlier
+view is at the bottom; otherwise a **New reply** button appears. Only the newest turn can be reviewed while it is open:
+its changed files are tabs above the conversation, and **Integrate conclusions** and **Add file** (the + button at the right end of the tab strip) belong to it. Earlier
 turns are read-only; their changed files open as temporary tabs.
 
 The prompts come from the agent's transcript. The server reads them when a reply arrives, and fills in earlier
@@ -522,7 +522,7 @@ instruction with a copy button; paste it into Codex if the next turn did not pic
   still unsent or being answered at that point are marked expired).
 - Codex: only `apply_patch` edits are detected as changed files, also when Codex applies the patch from code mode
   (read from the rollout's `FileChange` items). Files written by shell commands are found only by the end-of-turn
-  scan (see above); add others with **+ Add file**. A Codex turn without a rollout path yields no files; deletions (and, in older rollouts without `FileChange` items, the source of a move) are shown as errors. `codex queue` into a running TUI is best effort.
+  scan (see above); add others with **Add file**. A Codex turn without a rollout path yields no files; deletions (and, in older rollouts without `FileChange` items, the source of a move) are shown as errors. `codex queue` into a running TUI is best effort.
 - Codex forks fail with a clear error if `codex mcp list` cannot be read or an MCP server name is not a plain
   `[A-Za-z0-9_-]` key (it could not be disabled).
 - Managed (policy) Claude settings outrank the fork's own settings; a managed `disableAllHooks` would turn the guard off.

@@ -79,10 +79,10 @@ describe('TurnView', () => {
   it('shows the add-file hint only on the latest open turn', () => {
     const scanNotice = { omitted: 3, incomplete: false };
     view(makeUnit({ scanNotice }));
-    expect(screen.queryByText(/with \+ Add file/)).toBeTruthy();
+    expect(screen.queryByText(/with Add file \(the \+ button above the conversation\)\./)).toBeTruthy();
     cleanup();
     view(makeUnit({ scanNotice, status: 'stale' }), { latest: false });
     expect(screen.queryByText(/3 more changed files/)).toBeTruthy();
-    expect(screen.queryByText(/with \+ Add file/)).toBeNull();
+    expect(screen.queryByText(/with Add file \(the \+ button above the conversation\)\./)).toBeNull();
   });
 });

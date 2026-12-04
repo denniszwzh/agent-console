@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { contrast, decls, readCss, stripDeferred, themeTokens } from './css.js';
 
+const sheet = decls(readCss('styles.css'));
+/** One declaration's value in styles.css: the first rule whose selector is exactly `selector` and that sets `prop`. */
+const css = (selector: string, prop: string) => sheet.find((d) => d.selector === selector && d.prop === prop)?.value;
+
 const PAIRS: [fg: string, bg: string][] = [
   ['--muted', '--bg'], ['--muted', '--panel'], ['--muted', '--surface'], ['--muted', '--accent-faint'], ['--muted', '--code-bg'],
   ['--agent-claude-text', '--agent-claude-soft'],
@@ -177,5 +181,27 @@ describe('fonts', () => {
   });
   it('shows code without ligatures', () => {
     expect(decls(readCss('styles.css')).find((d) => d.selector === 'body' && d.prop === 'font-variant-ligatures')?.value).toBe('none');
+  });
+});
+
+describe('conversation header and tab strip', () => {
+  it('shows the session title on one line, cut with an ellipsis', () => {
+    expect(css('.conversation-title', 'font-size')).toBe('var(--fs-base)');
+    expect(css('.conversation-title', 'font-weight')).toBe('700');
+    expect(css('.conversation-title', 'white-space')).toBe('nowrap');
+    expect(css('.conversation-title', 'text-overflow')).toBe('ellipsis');
+    expect(css('.conversation-title', 'overflow')).toBe('hidden');
+    expect(css('.conversation-title', 'min-width')).toBe('0');
+  });
+  it('caps the worktree chip at 16rem and cuts the name', () => {
+    expect(css('.worktree-chip', 'max-width')).toBe('16rem');
+    expect(css('.worktree-chip-name', 'text-overflow')).toBe('ellipsis');
+    expect(css('.worktree-chip-name', 'font-family')).toBe('var(--font-mono)');
+  });
+  it('puts Add file at the far right of the tab strip', () => {
+    expect(css('.add-file-btn', 'margin-left')).toBe('auto');
+  });
+  it('has no rules left for the old header parts', () => {
+    expect(readCss('styles.css')).not.toMatch(/\.conversation-(project|worktree)\b/);
   });
 });

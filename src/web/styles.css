@@ -793,10 +793,29 @@ html {
   color: var(--muted);
   font-size: var(--fs-xs);
 }
+.worktree-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  min-width: 0;
+  max-width: 16rem;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.worktree-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
 .add-file-btn {
-  margin-bottom: 0.3rem;
+  margin-left: auto;
+  align-self: center;
 }
 .add-file {
+  margin-left: auto;
   display: flex;
   gap: 0.4rem;
   margin-bottom: 0.35rem;
@@ -1916,6 +1935,7 @@ html {
   min-height: 0;
 }
 .conversation-head {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -1923,15 +1943,14 @@ html {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.conversation-project {
-  font-weight: 600;
-  color: var(--text-soft);
-}
-.conversation-worktree {
-  font-family: var(--font-mono);
+.conversation-title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--text);
 }
 .conversation .tabs {
   position: static;

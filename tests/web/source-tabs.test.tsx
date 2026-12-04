@@ -98,10 +98,19 @@ describe('SourceTabs wheel scrolling', () => {
   it('leaves a strip that does not overflow alone', () => {
     const { container } = render(<SourceTabs tabs={tabs} activeId="a" onSelect={() => {}} />);
     const el = list(container);
-    stubScroll(el, 100, 100);
+    // No clamping: without the overflow guard the hook would write scrollLeft and claim the event.
+    let writes = 0;
+    Object.defineProperty(el, 'scrollWidth', { value: 100, configurable: true });
+    Object.defineProperty(el, 'clientWidth', { value: 100, configurable: true });
+    Object.defineProperty(el, 'scrollLeft', { get: () => writes * 40, set: () => void (writes += 1), configurable: true });
     const event = wheel(el, { deltaY: 40 });
-    expect(el.scrollLeft).toBe(0);
+    expect(writes).toBe(0);
     expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('keeps the trailing control outside the scrolling strip', () => {
+    const { container, getByRole } = render(<SourceTabs tabs={tabs} activeId="a" onSelect={() => {}} trailing={<button type="button">Add</button>} />);
+    expect(list(container).contains(getByRole('button', { name: 'Add' }))).toBe(false);
   });
 
   it('lets the wheel fall through at the end of the strip', () => {
