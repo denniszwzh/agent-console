@@ -123,3 +123,26 @@ describe('small inline text', () => {
     expect(decls(readCss('styles.css')).find((d) => d.selector === '.banner-danger code' && d.prop === 'font-size')?.value).toBe('0.875em');
   });
 });
+
+describe('motion', () => {
+  const raw = readCss('styles.css');
+  const rest = decls(stripDeferred(raw));
+  it('times every transition with a duration token', () => {
+    const bad = rest.filter((d) => d.prop === 'transition' && (/\d(ms|s)\b/.test(d.value) || !/var\(--dur-(fast|base|slow)\)/.test(d.value)) && d.value !== 'none');
+    expect(bad).toEqual([]);
+  });
+  it('switches all motion off for people who ask for reduced motion', () => {
+    const block = raw.match(/@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*\*::before,\s*\*::after \{([^}]*)\}/)?.[1] ?? '';
+    expect(block).toMatch(/animation-duration:\s*0\.01ms !important/);
+    expect(block).toMatch(/animation-iteration-count:\s*1 !important/);
+    expect(block).toMatch(/transition-duration:\s*0\.01ms !important/);
+    expect(block).toMatch(/scroll-behavior:\s*auto !important/);
+  });
+  it('still shows a static ring on the notification target under reduced motion', () => {
+    expect(raw).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.flash-target \{\s*box-shadow: 0 0 0 3px var\(--you\);/);
+  });
+  it('gives buttons press feedback', () => {
+    expect(rest.find((d) => d.selector === '.btn:active:not(:disabled)' && d.prop === 'transform')?.value).toBe('scale(0.97)');
+    expect(rest.find((d) => d.selector === '.icon-btn:active:not(:disabled)' && d.prop === 'transform')?.value).toBe('scale(0.97)');
+  });
+});
