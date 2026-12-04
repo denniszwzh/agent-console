@@ -12,6 +12,7 @@ import { Skeleton } from './components/Skeleton.js';
 import { SettingsDialog } from './components/SettingsDialog.js';
 import { ShortcutsDialog } from './components/ShortcutsDialog.js';
 import { Sidebar } from './components/Sidebar.js';
+import { SidebarResizer } from './components/SidebarResizer.js';
 import { sessionTitle } from './labels.js';
 import { filterRecent } from './session-filter.js';
 import { isShortcutsKey } from './shortcuts.js';
@@ -20,6 +21,7 @@ import { applyTheme, readCachedTheme } from './theme.js';
 import { answeringThreadCount } from './unit-context.js';
 import { useSidebarLayout } from './layout.js';
 import { useReadingWidth } from './reading-width.js';
+import { sidebarWidthStyle, useSidebarWidth } from './sidebar-width.js';
 import { applyPending, optimisticThread, pendingKey, upsertThread, userMessage, type PendingOp } from './pending.js';
 import { ErrorsContext } from './components/DialogErrors.js';
 import { detectCompletions, mergeSeen, stackCompletions, stackErrors, unshown, type Completion, type ErrorNote, type FocusTarget } from './notifications.js';
@@ -74,6 +76,10 @@ export function App() {
   const [initialAnchor, setInitialAnchor] = useState(restored.anchor);
   const layout = useSidebarLayout();
   const reading = useReadingWidth(layout.compact);
+  const sidebarWidth = useSidebarWidth();
+  const appRef = useRef<HTMLDivElement>(null);
+  // Only the docked sidebar has a width of its own; the compact layout's drawer keeps its fixed one.
+  const docked = !layout.compact && layout.open;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Alt+S must not open the switcher over the settings or the shortcut list.
@@ -459,7 +465,11 @@ export function App() {
 
   return (
     <ErrorsContext.Provider value={errors}>
-      <div className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ' sidebar-open' : ''}`}>
+      <div
+        ref={appRef}
+        className={`app ${layout.compact ? 'layout-compact' : 'layout-wide'}${layout.open ? ' sidebar-open' : ''}`}
+        style={docked ? sidebarWidthStyle(sidebarWidth.width) : undefined}
+      >
         {layout.open && (
           <Sidebar
             sessions={sidebarSessions}
@@ -486,6 +496,7 @@ export function App() {
             }}
           />
         )}
+        {docked && <SidebarResizer targetRef={appRef} width={sidebarWidth.width} onChange={sidebarWidth.setWidth} onReset={sidebarWidth.reset} />}
         {layout.compact && layout.open && <div className="drawer-backdrop" aria-hidden="true" onClick={layout.hide} />}
         {switcher.open && (
           <SessionSwitcher

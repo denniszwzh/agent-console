@@ -657,6 +657,38 @@ describe('sidebar', () => {
     expect(css('.fold-btn', 'padding')).toBe('0');
     expect(css('.sidebar-days', 'height')).toBe('2rem');
   });
+  it('sizes the day menu by its longest entry and lets the fold buttons wrap below it, so "Last N days" is never cut', () => {
+    expect(css('.sidebar-toolbar', 'flex-wrap')).toBe('wrap');
+    // Not `flex: 1` with `min-width: 0`: that let the toolbar squeeze the menu below its text.
+    expect(css('.sidebar-days', 'flex')).toBe('none');
+    expect(css('.sidebar-days', 'max-width')).toBe('100%');
+    expect(css('.sidebar-days', 'min-width')).toBeUndefined();
+    expect(css('.sidebar-days select', 'flex')).toBe('0 1 auto');
+    expect(css('.fold-toggle', 'margin-left')).toBe('auto');
+  });
+  it('gives the docked sidebar a width in rem that the reader can change: stored, overridden while dragging, at most half the window', () => {
+    // The default here is DEFAULT_SIDEBAR_REM of sidebar-width.ts. In rem, so a bigger root font widens the sidebar with its text.
+    expect(css('.app', '--sidebar-shown')).toBe('min(var(--sidebar-drag, var(--sidebar-width, 16.25rem)), 50vw)');
+    expect(css('.app.layout-wide.sidebar-open', 'grid-template-columns')).toBe('var(--sidebar-shown) minmax(0, 1fr)');
+    expect(css('.app', 'position')).toBe('relative');
+    expect(css('.sidebar-resizer', 'left')).toBe('calc(var(--sidebar-shown) - 4px)');
+    expect(css('.sidebar-resizer', 'width')).toBe('7px');
+    expect(css('.sidebar-resizer', 'touch-action')).toBe('none');
+    expect(css('.sidebar-resizer', 'cursor')).toBe('col-resize');
+    // Above the sidebar's sticky foot (also 5, earlier in the page), below every overlay.
+    expect(css('.sidebar-resizer', 'z-index')).toBe('5');
+    expect(css('body.sidebar-resizing', 'user-select')).toBe('none');
+    expect(css('body.sidebar-resizing', 'cursor')).toBe('col-resize');
+    // The drawer of the compact layout keeps its own width.
+    expect(css('.sidebar-drawer', 'width')).toBe('min(320px, 85vw)');
+  });
+  it('shows the resizer line on hover, while dragging and for keyboard focus, and gives a finger a wider strip', () => {
+    expect(css('.sidebar-resizer::before', 'opacity')).toBe('0');
+    expect(css('.sidebar-resizer:hover::before, .sidebar-resizer.active::before, .sidebar-resizer:focus-visible::before', 'opacity')).toBe('1');
+    expect(css('.sidebar-resizer:focus-visible', 'outline')).toBe('2px solid var(--accent)');
+    const coarse = declsInside(readCss('styles.css'), '@media (pointer: coarse)');
+    expect(coarse.find((d) => d.selector === '.sidebar-resizer::after' && d.prop === 'inset')?.value).toBe('0 -0.5rem');
+  });
   it('times the drag with the tokens: the settle (180 ms) ends before the 200 ms timer in Sidebar.tsx saves the order', () => {
     expect(css('.project-list.is-sorting > .project-group:not(.is-lifted)', 'transition')).toBe('transform var(--dur-slow) var(--ease-out)');
     expect(css('.project-group.is-settling', 'transition')).toBe('transform var(--dur-slow) var(--ease-out), box-shadow var(--dur-slow) var(--ease-out)');
@@ -867,7 +899,8 @@ describe('touch targets', () => {
 
   it('starts every selector with the surface it is for, so nothing is resized by accident', () => {
     // An unscoped ".btn" or ".icon-btn" here would resize every button of the panel at once.
-    const parts = coarse.flatMap((d) => d.selector.split(',').map((s) => s.trim()));
+    // The sidebar's resizer is the one exception: it sits beside the sidebar, not in it (it must not scroll with the list).
+    const parts = coarse.flatMap((d) => d.selector.split(',').map((s) => s.trim())).filter((s) => s !== '.sidebar-resizer::after');
     expect(parts.length).toBeGreaterThan(0);
     expect(parts.filter((s) => !/^\.(main|notifications|shortcuts-dialog|sidebar|settings-dialog|login|gate|diagram-full) \S/.test(s))).toEqual([]);
     // The Alt+S switcher exists only while Alt is held on a keyboard: a touch screen cannot open it, so it has no rule here.
