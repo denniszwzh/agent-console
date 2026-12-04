@@ -43,3 +43,22 @@ export function useOverflowEdges(ref: RefObject<HTMLElement | null>): OverflowEd
 
   return edges;
 }
+
+/** Lets a vertical mouse wheel scroll a horizontally overflowing element. */
+export function useWheelScrollX(ref: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaX !== 0 || event.deltaY === 0 || event.ctrlKey || event.shiftKey) return;
+      if (el.scrollWidth - el.clientWidth < 1) return;
+      const before = el.scrollLeft;
+      el.scrollLeft += event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      // At either end nothing moved: let the page scroll instead.
+      if (el.scrollLeft !== before) event.preventDefault();
+    };
+    // Native listener: React's onWheel is passive and cannot preventDefault.
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [ref]);
+}

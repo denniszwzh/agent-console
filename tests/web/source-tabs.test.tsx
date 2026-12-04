@@ -63,3 +63,62 @@ describe('SourceTabs overflow', () => {
     }
   });
 });
+
+describe('SourceTabs wheel scrolling', () => {
+  // A writable scrollLeft that clamps like a real element.
+  function stubScroll(el: HTMLElement, scrollWidth: number, clientWidth: number, scrollLeft = 0) {
+    let left = scrollLeft;
+    Object.defineProperty(el, 'scrollWidth', { value: scrollWidth, configurable: true });
+    Object.defineProperty(el, 'clientWidth', { value: clientWidth, configurable: true });
+    Object.defineProperty(el, 'scrollLeft', {
+      get: () => left,
+      set: (v: number) => {
+        left = Math.max(0, Math.min(v, scrollWidth - clientWidth));
+      },
+      configurable: true,
+    });
+  }
+  const wheel = (el: HTMLElement, init: WheelEventInit) => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+    el.dispatchEvent(event);
+    return event;
+  };
+
+  it('turns a vertical wheel into horizontal scrolling on an overflowing strip', () => {
+    const { container } = render(<SourceTabs tabs={tabs} activeId="a" onSelect={() => {}} />);
+    const el = list(container);
+    stubScroll(el, 300, 100);
+    const event = wheel(el, { deltaY: 40 });
+    expect(el.scrollLeft).toBe(40);
+    expect(event.defaultPrevented).toBe(true);
+    fireEvent.scroll(el);
+    expect(el.getAttribute('data-overflow')).toBe('both');
+  });
+
+  it('leaves a strip that does not overflow alone', () => {
+    const { container } = render(<SourceTabs tabs={tabs} activeId="a" onSelect={() => {}} />);
+    const el = list(container);
+    stubScroll(el, 100, 100);
+    const event = wheel(el, { deltaY: 40 });
+    expect(el.scrollLeft).toBe(0);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('lets the wheel fall through at the end of the strip', () => {
+    const { container } = render(<SourceTabs tabs={tabs} activeId="a" onSelect={() => {}} />);
+    const el = list(container);
+    stubScroll(el, 300, 100, 200);
+    const event = wheel(el, { deltaY: 40 });
+    expect(el.scrollLeft).toBe(200);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('ignores a horizontal gesture', () => {
+    const { container } = render(<SourceTabs tabs={tabs} activeId="a" onSelect={() => {}} />);
+    const el = list(container);
+    stubScroll(el, 300, 100);
+    const event = wheel(el, { deltaX: 30, deltaY: 40 });
+    expect(el.scrollLeft).toBe(0);
+    expect(event.defaultPrevented).toBe(false);
+  });
+});

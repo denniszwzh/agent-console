@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useUnit } from '../unit-context.js';
-import { useOverflowEdges } from '../overflow.js';
+import { useOverflowEdges, useWheelScrollX } from '../overflow.js';
 import { Icon } from './Icon.js';
 
 export interface TabSpec {
@@ -30,6 +30,7 @@ interface Props {
 export function SourceTabs({ tabs, activeId, onSelect, onClose, leading, trailing }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
   const overflow = useOverflowEdges(listRef);
+  useWheelScrollX(listRef);
   return (
     <nav className="tabs">
       {leading}

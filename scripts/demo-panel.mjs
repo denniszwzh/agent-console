@@ -46,7 +46,12 @@ const home = path.resolve(homeArg);
 
 const realHomes = [path.join(os.homedir(), '.agent-console')];
 if (envHome) realHomes.push(envHome);
-if (realHomes.some((r) => canonical(r) === canonical(home))) fail('Refusing to seed the real data directory.');
+// The home may not be a real data directory or lie inside one (an empty subfolder would otherwise be seeded).
+function isInside(parent, child) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+if (realHomes.some((r) => isInside(canonical(r), canonical(home)))) fail('Refusing to seed the real data directory.');
 
 if (fs.existsSync(home) && fs.readdirSync(home).length > 0 && !fs.existsSync(path.join(home, MARKER))) {
   fail('Refusing to reuse a directory this script did not create.');

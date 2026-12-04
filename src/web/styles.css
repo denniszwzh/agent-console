@@ -109,6 +109,7 @@ html {
 }
 .btn.small {
   padding: 0.1rem 0.5rem;
+  min-height: 1.5rem;
   font-size: var(--fs-sm);
 }
 .icon {

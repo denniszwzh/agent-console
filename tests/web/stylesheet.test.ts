@@ -68,6 +68,14 @@ describe('styles.css uses the tokens', () => {
       expect(all.find((d) => d.selector === sel && d.prop === 'color')?.value).toBe('var(--on-accent)');
     }
   });
+  it('keeps every grouped accent-fill rule on --on-accent too', () => {
+    // A grouped rule (e.g. a dark-mode ".btn.primary, .btn.primary:hover:not(:disabled)") is invisible to the exact-selector check above.
+    const grouped = all.filter(
+      (d) => d.prop === 'color' && d.selector.split(',').some((s) => ['.btn.primary', '.btn.primary:hover:not(:disabled)'].includes(s.trim())),
+    );
+    expect(grouped.length).toBeGreaterThan(0);
+    expect(grouped.filter((d) => d.value !== 'var(--on-accent)')).toEqual([]);
+  });
   it('colours the Claude badge text with the readable token', () => {
     expect(all.find((d) => d.selector === '.agent-badge.agent-claude' && d.prop === 'color')?.value).toBe('var(--agent-claude-text)');
   });
@@ -76,6 +84,9 @@ describe('styles.css uses the tokens', () => {
 describe('scale tokens (outside the parts left for batch 4)', () => {
   const rest = decls(stripDeferred(readCss('styles.css')));
   it('sets every font size from the type scale or in em', () => {
+    // em sizes are accepted as written, so the 12px floor for them depends on the parent's size and is checked by the
+    // browser audit (docs/superpowers/plans/2026-12-04-demo-assets/audit.js), not by this test.
+    // That is why .banner-danger code is pinned separately in 'small inline text'.
     const bad = rest.filter((d) => d.prop === 'font-size' && !/^var\(--fs-(xs|sm|md|base|lg|xl|2xl|3xl)\)$/.test(d.value) && !/^[\d.]+em$/.test(d.value));
     expect(bad).toEqual([]);
   });
@@ -114,6 +125,12 @@ describe('scrollbars', () => {
     for (const edge of ['start', 'end', 'both']) {
       expect(all.some((d) => d.selector === `.tab-list[data-overflow='${edge}']` && d.prop === 'mask-image')).toBe(true);
     }
+  });
+});
+
+describe('target sizes', () => {
+  it('keeps .btn.small at the 24px text-button floor', () => {
+    expect(decls(readCss('styles.css')).find((d) => d.selector === '.btn.small' && d.prop === 'min-height')?.value).toBe('1.5rem');
   });
 });
 
