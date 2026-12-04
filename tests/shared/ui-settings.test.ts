@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { isUiSettings, isValidRecentDaysOptions, parseUiSettingsPatch, sortDayOptions } from '../../src/shared/ui-settings.js';
+
+describe('parseUiSettingsPatch', () => {
+  it('accepts a revision with either field and drops unknown fields', () => {
+    expect(parseUiSettingsPatch({ revision: 2, recentDays: 3, extra: 1 })).toEqual({ ok: true, patch: { revision: 2, recentDays: 3 } });
+    expect(parseUiSettingsPatch({ revision: 0, recentDays: null })).toEqual({ ok: true, patch: { revision: 0, recentDays: null } });
+    expect(parseUiSettingsPatch({ revision: 1, projectOrder: ['a', 'b'] })).toEqual({ ok: true, patch: { revision: 1, projectOrder: ['a', 'b'] } });
+  });
+  it('rejects a patch with nothing to change', () => {
+    expect(parseUiSettingsPatch({ revision: 0 }).ok).toBe(false);
+  });
+  it('rejects a bad revision', () => {
+    for (const revision of [undefined, -1, 1.5, '1', 2 ** 53]) expect(parseUiSettingsPatch({ revision, recentDays: 3 }).ok).toBe(false);
+    for (const body of [null, [], 'x']) expect(parseUiSettingsPatch(body).ok).toBe(false);
+  });
+  it('rejects bad recentDays', () => {
+    for (const recentDays of [0, 366, 2.5, '3']) expect(parseUiSettingsPatch({ revision: 0, recentDays }).ok).toBe(false);
+  });
+  it('rejects bad projectOrder', () => {
+    const bad = [['a', 'a'], [1], [''], ['x'.repeat(1025)], Array.from({ length: 1001 }, (_, i) => `k${i}`), 'a'];
+    for (const projectOrder of bad) expect(parseUiSettingsPatch({ revision: 0, projectOrder }).ok).toBe(false);
+  });
+});
+describe('isUiSettings', () => {
+  it('checks every field', () => {
+    const ok = { revision: 1, projectOrder: [], recentDays: null, recentDaysOptions: [1, 7] };
+    expect(isUiSettings(ok)).toBe(true);
+    const bad = [
+      [],
+      {},
+      { revision: 1, projectOrder: [] },
+      { ...ok, projectOrder: [1] },
+      { revision: 1, projectOrder: [], recentDays: null },
+      { ...ok, recentDaysOptions: [] },
+    ];
+    for (const v of bad) expect(isUiSettings(v)).toBe(false);
+  });
+});
+
+describe('recent-days options', () => {
+  it('accepts 1 to 10 distinct whole days from 1 to 365, in any order', () => {
+    for (const v of [[30, 1], [365], [1], Array.from({ length: 10 }, (_, i) => i + 1)]) expect(isValidRecentDaysOptions(v)).toBe(true);
+  });
+  it('rejects anything else', () => {
+    const bad = [[], Array.from({ length: 11 }, (_, i) => i + 1), [0], [366], [1.5], [3, 3], '1,3', [null], ['3'], null];
+    for (const v of bad) expect(isValidRecentDaysOptions(v)).toBe(false);
+  });
+  it('sorts into a new array', () => {
+    const input = [30, 2, 7];
+    expect(sortDayOptions(input)).toEqual([2, 7, 30]);
+    expect(input).toEqual([30, 2, 7]);
+  });
+  it('a patch may carry only the options, sorted', () => {
+    expect(parseUiSettingsPatch({ revision: 1, recentDaysOptions: [7, 2] })).toEqual({ ok: true, patch: { revision: 1, recentDaysOptions: [2, 7] } });
+  });
+  it('rejects bad options in a patch', () => {
+    expect(parseUiSettingsPatch({ revision: 1, recentDaysOptions: [] })).toEqual({ ok: false, error: 'recentDaysOptions is invalid' });
+  });
+});

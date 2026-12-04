@@ -1,0 +1,98 @@
+/** Sidebar settings stored on the server and shared by every client. */
+export interface UiSettings {
+  /** Bumped on every successful write; a PUT must carry the revision it was based on. */
+  revision: number;
+  /** Project keys in the order the user arranged them; projects not listed sort first. */
+  projectOrder: string[];
+  /** Only show sessions changed within this many days; null shows all. */
+  recentDays: number | null;
+  /** The day counts offered in the sidebar's day menu, ascending; "All time" is always offered on top of them. */
+  recentDaysOptions: number[];
+}
+
+export interface UiSettingsPatch {
+  revision: number;
+  projectOrder?: string[];
+  recentDays?: number | null;
+  recentDaysOptions?: number[];
+}
+
+export const DEFAULT_RECENT_DAYS_OPTIONS: readonly number[] = Object.freeze([1, 3, 7, 14, 30]);
+export const MAX_RECENT_DAYS_OPTIONS = 10;
+
+export const DEFAULT_UI_SETTINGS: UiSettings = {
+  revision: 0,
+  projectOrder: [],
+  recentDays: null,
+  recentDaysOptions: [...DEFAULT_RECENT_DAYS_OPTIONS],
+};
+
+export const MAX_RECENT_DAYS = 365;
+export const MAX_PROJECT_ORDER = 1000;
+export const MAX_PROJECT_KEY_LENGTH = 1024;
+
+export function isValidRevision(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+}
+
+export function isValidRecentDays(v: unknown): v is number | null {
+  return v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_RECENT_DAYS);
+}
+
+/** 1 to MAX_RECENT_DAYS_OPTIONS distinct whole day counts, each a valid `recentDays`; any order. */
+export function isValidRecentDaysOptions(v: unknown): v is number[] {
+  if (!Array.isArray(v) || v.length < 1 || v.length > MAX_RECENT_DAYS_OPTIONS) return false;
+  return v.every((d) => d !== null && isValidRecentDays(d)) && new Set(v).size === v.length;
+}
+
+/** Day options in ascending order, as a new array. */
+export function sortDayOptions(options: readonly number[]): number[] {
+  return [...options].sort((a, b) => a - b);
+}
+
+export function isValidProjectOrder(v: unknown): v is string[] {
+  if (!Array.isArray(v) || v.length > MAX_PROJECT_ORDER) return false;
+  const seen = new Set<string>();
+  for (const key of v) {
+    if (typeof key !== 'string' || key.length < 1 || key.length > MAX_PROJECT_KEY_LENGTH || seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+export function isUiSettings(v: unknown): v is UiSettings {
+  return (
+    isRecord(v) &&
+    isValidRevision(v.revision) &&
+    isValidProjectOrder(v.projectOrder) &&
+    isValidRecentDays(v.recentDays) &&
+    isValidRecentDaysOptions(v.recentDaysOptions)
+  );
+}
+
+/** Validate a PUT body; unknown fields are dropped and at least one setting must be present. */
+export function parseUiSettingsPatch(body: unknown): { ok: true; patch: UiSettingsPatch } | { ok: false; error: string } {
+  if (!isRecord(body)) return { ok: false, error: 'Body must be an object' };
+  if (!isValidRevision(body.revision)) return { ok: false, error: 'revision must be a non-negative integer' };
+  const patch: UiSettingsPatch = { revision: body.revision };
+  if ('projectOrder' in body && body.projectOrder !== undefined) {
+    if (!isValidProjectOrder(body.projectOrder)) return { ok: false, error: 'projectOrder is invalid' };
+    patch.projectOrder = body.projectOrder;
+  }
+  if ('recentDays' in body && body.recentDays !== undefined) {
+    if (!isValidRecentDays(body.recentDays)) return { ok: false, error: 'recentDays is invalid' };
+    patch.recentDays = body.recentDays;
+  }
+  if ('recentDaysOptions' in body && body.recentDaysOptions !== undefined) {
+    if (!isValidRecentDaysOptions(body.recentDaysOptions)) return { ok: false, error: 'recentDaysOptions is invalid' };
+    patch.recentDaysOptions = sortDayOptions(body.recentDaysOptions);
+  }
+  if (patch.projectOrder === undefined && patch.recentDays === undefined && patch.recentDaysOptions === undefined) {
+    return { ok: false, error: 'Nothing to change' };
+  }
+  return { ok: true, patch };
+}

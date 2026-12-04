@@ -298,6 +298,8 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
 - Signing in remotely gives the same powers as the local panel: asking threads (read-only forks that run under your
   account), sending, and integrating conclusions. Treat the password like a key to this computer's sessions and use a
   unique one.
+- A remote sign-in can also change the sidebar settings (project order and the recent-days filter) stored in
+  `ui-settings.json`.
 - Five failed sign-ins from one IP address within 15 minutes lock that address out for 15 minutes, and every failed
   sign-in is answered after about a second.
 - The session cookie is `__Host-ac_session` (`Secure`, `HttpOnly`, `SameSite=Strict`). Only a hash of each session id
@@ -367,9 +369,9 @@ first prompt in a lighter style, or the folder name if there is none. The server
 the path the hooks report, else by searching `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`) and `~/.codex/sessions`
 (or `CODEX_HOME`). It reads only the first 256 KB and the last 4 MB of a transcript, then only what is appended.
 
-Hold **Alt** and press **S** to open the quick switcher. It lists every session, the most recently changed first, with
-its name, folder, start time, last change (e.g. "3 min ago"), and live status: Responding (with elapsed time), review
-threads being answered, and the state of the latest reply. While still holding Alt, click a session to
+Hold **Alt** and press **S** to open the quick switcher. It lists the sessions the sidebar's day filter shows, the most
+recently changed first, with its name, folder, start time, last change (e.g. "3 min ago"), and live status: Responding
+(with elapsed time), review threads being answered, and the state of the latest reply. While still holding Alt, click a session to
 open it. Releasing Alt, pressing Esc, or switching away from the window closes the switcher. The shortcut
 works only while the panel's browser tab has focus.
 
@@ -377,8 +379,18 @@ works only while the panel's browser tab has focus.
 
 The sidebar groups sessions by project. A session's project is the folder holding its `.git`; a git worktree (including
 Claude Code's `.claude/worktrees/<name>`, even after it was deleted) is listed under its main repository with the
-worktree name on its second line. Groups are ordered by their newest reply, and each group can be collapsed (the
-panel remembers it). Claude sessions are marked in orange, Codex sessions in green.
+worktree name on its second line. Groups are ordered the way you arranged them; projects you have not placed yet
+sit on top, newest reply first. Each group can be collapsed (the panel remembers it). Claude sessions are marked in
+orange, Codex sessions in green.
+
+The toolbar above the list has a day menu (by default 1, 3, 7, 14 or 30 days, or all time) that hides conversations
+with no change in that period, together with projects left empty by it. A conversation that is responding, selected,
+or has a thread answering stays listed regardless. **Collapse all** / **Expand all** folds every group at once. Drag a
+project by its handle (the dots left of its name; touch works too) to reorder projects: it lifts, the others make
+room, and it settles where you let go. The **Settings** button (next to the sidebar's title) edits the day menu's
+options: up to 10 whole numbers of days from 1 to 365, or back to the defaults; all time is always offered. The order,
+the day setting and the day options are stored in `~/.agent-console/ui-settings.json`, shared by the local and the
+remote entry, and synced live between open panels.
 
 Selecting a session shows the whole session as one conversation, like the terminal: each turn's prompts, then the
 agent's reply, oldest first, opened at the bottom. Scrolling up loads earlier turns. A new reply is followed when the

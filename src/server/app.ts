@@ -12,6 +12,8 @@ import { ActivityTracker } from './activity.js';
 import { createCodexQueueRunner, type CodexQueueRunner } from '../agents/codex.js';
 import { registerHookRoutes, type TurnScanner } from './routes/hooks.js';
 import { registerUnitRoutes } from './routes/units.js';
+import { registerUiSettingsRoutes } from './routes/ui-settings.js';
+import { UiSettingsStore } from './ui-settings.js';
 import { submitUnit } from './submit.js';
 import type { ThreadEngine } from './threads.js';
 import { readConfig } from './paths.js';
@@ -34,6 +36,8 @@ export interface AppDeps {
   port: number;
   forks?: ForkRegistry;
   bus?: EventBus;
+  /** Sidebar settings shared by both entries; defaults to a store on the data directory. */
+  uiSettings?: UiSettingsStore;
   /** "Main session is working on a turn" state; defaults to a fresh tracker on the bus. */
   activity?: ActivityTracker;
   /** End-of-turn file scan used by Stop ingestion; defaults to the real git / modification-time scan. */
@@ -129,6 +133,7 @@ function listSessions(store: UnitStore, activity: ActivityTracker, meta: Session
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { store, token, port, remote } = deps;
   const bus = deps.bus ?? new EventBus();
+  const uiSettings = deps.uiSettings ?? new UiSettingsStore();
   const ownsActivity = deps.activity === undefined;
   const activity = deps.activity ?? new ActivityTracker(bus);
   const sessionMeta = deps.sessionMeta ?? new SessionMetaService(defaultSessionMetaOptions());
@@ -315,6 +320,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     api.get('/api/sessions', async () => listSessions(store, activity, sessionMeta));
 
     api.get('/api/activity', async () => activity.list());
+
+    registerUiSettingsRoutes(api, { settings: uiSettings, bus });
 
     api.get('/api/units', async (req, reply) => {
       const session = (req.query as { session?: unknown }).session;

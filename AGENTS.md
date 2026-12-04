@@ -9,7 +9,7 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
 - The CLI is `dist/cli/main.js` (`agent-console` when installed with `npm install -g .`). `agent-console` with no
   arguments starts the server.
 - Data directory: `~/.agent-console/` (override with `AGENT_CONSOLE_HOME`). It holds `config.json`, `token`,
-  `auth.json`, `sessions.json` and `tls/`.
+  `auth.json`, `sessions.json`, `ui-settings.json` and `tls/`.
 - Two entries share one server process:
   - local: `http://127.0.0.1:4317`, signed in with the token.
   - remote (optional): `https://<host>:4318`, signed in with a user name and password.

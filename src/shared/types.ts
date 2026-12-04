@@ -1,3 +1,5 @@
+import type { UiSettings } from './ui-settings.js';
+
 export type AgentKind = 'claude' | 'codex';
 
 export interface Block {
@@ -153,7 +155,9 @@ export type ServerEvent =
   | { type: 'unit.created' | 'unit.updated'; unitId: string; sessionId: string }
   | { type: 'activity.updated'; sessionId: string }
   /** Sent on the external entry only, to the streams of a session that was just signed out; the stream then ends. */
-  | { type: 'auth.revoked' };
+  | { type: 'auth.revoked' }
+  /** Sidebar settings changed; carries the full new settings. */
+  | { type: 'ui-settings.updated'; settings: UiSettings };
 
 /** A file opened from a link in a reply, for the preview tab. */
 export interface FilePreview {

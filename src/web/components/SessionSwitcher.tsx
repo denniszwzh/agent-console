@@ -8,9 +8,13 @@ import { formatElapsed, useNow } from './Responding.js';
  * Hold-to-show switcher state: Alt+S opens it, and it stays open while Alt is held.
  * Releasing Alt, Escape, or the window losing focus (e.g. Alt+Tab away) closes it. So does any later
  * key or mouse event that shows Alt is no longer held, in case the Alt release itself was missed.
+ * While `disabled` (another dialog is open), Alt+S does nothing.
  */
-export function useHoldSwitcher(): { open: boolean; close(): void } {
+export function useHoldSwitcher(disabled = false): { open: boolean; close(): void } {
   const [open, setOpen] = useState(false);
+  // Read through a ref so the listeners below are not re-added when it changes.
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
   const openRef = useRef(false);
   const set = useCallback((v: boolean) => {
     openRef.current = v;
@@ -23,6 +27,7 @@ export function useHoldSwitcher(): { open: boolean; close(): void } {
         e.preventDefault();
         set(false);
       } else if (e.altKey && e.code === 'KeyS' && !e.ctrlKey && !e.metaKey) {
+        if (disabledRef.current) return;
         e.preventDefault();
         set(true);
       } else if (openRef.current && !e.altKey) {
@@ -68,9 +73,11 @@ interface Props {
   activity: SessionActivity[];
   selectedSession: string | null;
   onSelect(sessionId: string): void;
+  /** Shown when the list is empty. */
+  emptyText?: string;
 }
 
-export function SessionSwitcher({ sessions, unitsBySession, activity, selectedSession, onSelect }: Props) {
+export function SessionSwitcher({ sessions, unitsBySession, activity, selectedSession, onSelect, emptyText = 'No conversations yet.' }: Props) {
   const now = useNow(60_000);
   const responding = new Map(activity.map((a) => [a.sessionId, a]));
   const sorted = [...sessions].sort((a, b) => lastChanged(b).localeCompare(lastChanged(a)));
@@ -82,7 +89,7 @@ export function SessionSwitcher({ sessions, unitsBySession, activity, selectedSe
           <strong>Switch conversation</strong>
           <span className="hint">Hold Alt and click a conversation; release Alt to close</span>
         </div>
-        {sorted.length === 0 && <p className="switcher-empty">No conversations yet.</p>}
+        {sorted.length === 0 && <p className="switcher-empty">{emptyText}</p>}
         <ul className="switcher-list">
           {sorted.map((s) => {
             const units = unitsBySession[s.sessionId];
