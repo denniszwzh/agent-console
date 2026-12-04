@@ -132,10 +132,22 @@ describe('ConclusionBar', () => {
       const actions = fakeActions();
       renderInUnit(<ConclusionBar />, unit, actions);
       expect(integrate()).toHaveProperty('disabled', false);
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByRole('status').textContent).toBe('');
       fireEvent.click(integrate());
       expect(actions.integrate).not.toHaveBeenCalled();
       expect(screen.getByRole('status').textContent).toBe('Wait for 1 thread still being answered.');
+    });
+
+    it('keeps the live region mounted, and empty, so the reason is announced when it is filled in', () => {
+      const unit = makeUnit();
+      unit.threads = [makeThread('t1', anchorOn(unit), { status: 'answering' })];
+      renderInUnit(<ConclusionBar />, unit);
+      const region = screen.getByRole('status');
+      expect(region.classList.contains('bar-reason')).toBe(true);
+      expect(region.textContent).toBe('');
+      fireEvent.click(integrate());
+      expect(screen.getByRole('status')).toBe(region);
+      expect(region.textContent).toBe('Wait for 1 thread still being answered.');
     });
 
     it('says "threads" for more than one', () => {
@@ -170,7 +182,7 @@ describe('ConclusionBar', () => {
           <ConclusionBar />
         </UnitProvider>,
       );
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByRole('status').textContent).toBe('');
       fireEvent.click(integrate());
       expect(actions.integrate).toHaveBeenCalledTimes(1);
     });

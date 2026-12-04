@@ -636,7 +636,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
           )}
           {latest && latestReviewable && (
             <UnitProvider unit={latest} actions={actionsFor(latest)}>
-              <ConclusionBar onShowThread={(threadId) => setJump({ unitId: latest.id, threadId, threadTop: true, seq: ++jumpSeq.current })} />
+              <ConclusionBar key={latest.id} onShowThread={(threadId) => setJump({ unitId: latest.id, threadId, threadTop: true, seq: ++jumpSeq.current })} />
             </UnitProvider>
           )}
         </div>

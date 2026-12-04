@@ -244,6 +244,16 @@ describe('conversation header and tab strip', () => {
   });
 });
 
+describe('conclusion bar reason', () => {
+  it('takes no room while empty but stays in the accessibility tree', () => {
+    expect(css('.bar-reason:empty', 'position')).toBe('absolute');
+    expect(css('.bar-reason:empty', 'width')).toBe('0');
+    expect(css('.bar-reason:empty', 'height')).toBe('0');
+    expect(css('.bar-reason:empty', 'overflow')).toBe('hidden');
+    expect(css('.bar-reason:empty', 'display')).toBeUndefined();
+  });
+});
+
 describe('turn head', () => {
   it('sticks to the top of the stream above the content', () => {
     expect(css('.turn-head', 'position')).toBe('sticky');
@@ -253,6 +263,14 @@ describe('turn head', () => {
     expect(css('.turn-head', 'border-bottom')).toBe('1px solid var(--border)');
     expect(css('.turn-head', 'min-height')).toBe('var(--turn-head-h)');
     expect(css('.turn-head', 'white-space')).toBe('nowrap');
+  });
+  it('lets the time give way on a very narrow screen instead of scrolling sideways', () => {
+    expect(css('.turn-time', 'min-width')).toBe('0');
+    expect(css('.turn-time', 'overflow')).toBe('hidden');
+    expect(css('.turn-time', 'text-overflow')).toBe('ellipsis');
+    expect(css('.turn-number', 'flex')).toBe('none');
+    expect(css('.turn-head > .agent-badge', 'flex')).toBe('none');
+    expect(css('.status-pill', 'flex')).toBe('none');
   });
   it('keeps jump targets clear of the head', () => {
     expect(css('.stream', '--turn-head-h')).toBe('2.25rem');
@@ -347,6 +365,12 @@ describe('code and file view', () => {
     expect(css('.source-file > .block > .block-body > .code-block, .source-file > .source-gap', 'border')).toBe('0');
     expect(css('.source-file > .block > .block-body > .code-block, .source-file > .source-gap', 'margin')).toBe('0');
     expect(css('.source-file > .block > .block-body > .code-block, .source-file > .source-gap', 'background')).toBe('transparent');
+    // Threads and the composer opened under a block keep clear of the frame border (child combinators: fenced code is untouched).
+    const inset = '.source-file > .block > .block-threads, .source-file > .block > .composer';
+    expect(css(inset, 'margin-left')).toBe('1rem');
+    expect(css(inset, 'margin-right')).toBe('1rem');
+    expect(css('.code-block', 'position')).toBeUndefined();
+    expect(sheet.some((d) => d.selector === '.unit-time')).toBe(false);
     // Fenced code in answers, the composer and "Other threads" sits inside .source-code too: the file rule must not reach it.
     expect(css('.code-frame > .code-block', 'padding-top')).toBe('0');
     expect(css('.code-frame > .code-block', 'padding-bottom')).toBeUndefined();

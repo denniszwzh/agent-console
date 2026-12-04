@@ -69,7 +69,7 @@ export function normalizeLang(lang: string | undefined): LangName | null {
  */
 export const SYNTAX_COLOR_FIXES = {
   'github-light': { '#6a737d': '#68707a', '#22863a': '#208037', '#d73a49': '#d42d3d', '#e36209': '#b95007', '#fafbfc': '#586069', '#f6f8fa': '#586069' },
-  'github-dark': { '#6a737d': '#7b858f', '#24292e': '#959da5', '#2f363d': '#959da5' },
+  'github-dark': { '#6a737d': '#8a949e', '#24292e': '#959da5', '#2f363d': '#959da5' },
 } as const;
 
 let highlighter: Promise<HighlighterCore> | null = null;

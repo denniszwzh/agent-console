@@ -80,18 +80,26 @@ describe('syntax colours', () => {
     expect([...colours].map((c) => fixes[c] ?? c).filter((c) => contrast(c, bg) < 4.5)).toEqual([]);
   });
 
+  // File-view code blocks are transparent, so a hovered block (.block:hover > .block-body) shows --accent-faint behind the code.
+  it.each(cases)('%s: every token colour of the theme also reaches 4.5:1 on the hovered block background', (theme, name, def) => {
+    const bg = themeTokens(theme)['--accent-faint']!;
+    expect(bg).toMatch(/^#[0-9a-f]{6}$/i);
+    const fixes: Record<string, string> = SYNTAX_COLOR_FIXES[name];
+    expect([...themeColours(def)].map((c) => fixes[c] ?? c).filter((c) => contrast(c, bg) < 4.5)).toEqual([]);
+  });
+
   it.each(cases)('%s: replaces only theme colours that needed it', (theme, name, def) => {
-    const bg = themeTokens(theme)['--code-bg']!;
+    const tokens = themeTokens(theme);
     const colours = themeColours(def);
     for (const from of Object.keys(SYNTAX_COLOR_FIXES[name])) {
       expect(colours.has(from)).toBe(true);
-      expect(contrast(from, bg)).toBeLessThan(4.5);
+      expect(Math.min(contrast(from, tokens['--code-bg']!), contrast(from, tokens['--accent-faint']!))).toBeLessThan(4.5);
     }
   });
 
   it('hands the replaced colours to the page', async () => {
     const tokens = (await highlight('// note\nconst a = 1;', 'typescript')).flat();
-    expect(tokens.find((t) => t.content.includes('note'))!.htmlStyle).toMatchObject({ '--shiki-light': '#68707a', '--shiki-dark': '#7b858f' });
+    expect(tokens.find((t) => t.content.includes('note'))!.htmlStyle).toMatchObject({ '--shiki-light': '#68707a', '--shiki-dark': '#8a949e' });
     expect(tokens.find((t) => t.content === 'const')!.htmlStyle).toMatchObject({ '--shiki-light': '#d42d3d' });
   });
 });

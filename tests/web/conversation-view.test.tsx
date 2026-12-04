@@ -94,6 +94,16 @@ describe('ConversationView', () => {
     expect(screen.getByRole('button', { name: 'Add file' }).classList.contains('icon-btn')).toBe(true);
   });
 
+  it('does not carry the "pressed too early" reason into the next turn', () => {
+    const { rerender } = view(turns(1));
+    fireEvent.click(screen.getByRole('button', { name: /Integrate conclusions/ }));
+    expect(screen.getByRole('status').textContent).toMatch(/Ask at least one question/);
+    rerender(<ConversationView session={session} units={turns(2)} actionsFor={actionsFor} />);
+    expect(screen.getByRole('status').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /Integrate conclusions/ }));
+    expect(screen.getByRole('status').textContent).toMatch(/Ask at least one question/);
+  });
+
   it('no conclusion bar when the latest turn is stale', () => {
     view(turns(2, false));
     expect(screen.queryByRole('button', { name: /Integrate conclusions/ })).toBeNull();

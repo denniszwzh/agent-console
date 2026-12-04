@@ -107,7 +107,7 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
   };
 
   return (
-    <div ref={rootRef} className={`block block-${block.kind}${threads.length ? ' has-threads' : ''}`} data-block-id={block.id}>
+    <div ref={rootRef} className={`block block-${block.kind}`} data-block-id={block.id}>
       <div ref={bodyRef} className="block-body" onPointerUp={onPointerUp}>
         {mode === 'code' ? (
           <CodeBlock code={block.text} lang={lang} startLine={block.startLine} />

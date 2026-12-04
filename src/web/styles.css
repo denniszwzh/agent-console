@@ -675,10 +675,6 @@ html {
   white-space: nowrap;
   min-width: 0;
 }
-.unit-time {
-  flex: none;
-  white-space: nowrap;
-}
 
 .callout {
   display: flex;
@@ -1179,7 +1175,6 @@ html {
   }
 }
 .code-block {
-  position: relative;
   margin: 0 0 1rem;
   padding: 0.85rem 1rem;
   overflow-x: auto;
@@ -1279,6 +1274,12 @@ html {
   border: 0;
   border-radius: 0;
   background: transparent;
+}
+/* Threads and the composer opened under a block sit inside the frame, level with the code's own inline padding. */
+.source-file > .block > .block-threads,
+.source-file > .block > .composer {
+  margin-left: 1rem;
+  margin-right: 1rem;
 }
 
 .mermaid,
@@ -2017,9 +2018,19 @@ html {
   white-space: nowrap;
 }
 .turn-number {
+  flex: none;
   font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--text);
+}
+/* The time gives way first on a very narrow screen; the number, badge and pill keep their size. */
+.turn-time {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-head > .agent-badge {
+  flex: none;
 }
 .turn-status {
   margin-left: auto;
@@ -2262,6 +2273,13 @@ body.reading-resizing {
 .bar-reason {
   font-size: var(--fs-sm);
   color: var(--text-soft);
+}
+/* Empty until the button is pressed too early: out of the layout (no gap) but still a live region for screen readers. */
+.bar-reason:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 
 /* ---- Notifications ------------------------------------------------------ */

@@ -132,9 +132,10 @@ export function ConclusionBar({ onShowThread }: { onShowThread?(threadId: string
           </div>
         )}
         <span className="spacer" />
-        {asked && !submitted && !integrating && (
+        {/* Mounted (empty) whenever the button is shown, so a screen reader announces the text when it is filled in. */}
+        {!submitted && !integrating && (
           <span className="bar-reason" role="status">
-            {tooEarlyReason(state.answering)}
+            {asked ? tooEarlyReason(state.answering) : ''}
           </span>
         )}
         {!submitted && (
