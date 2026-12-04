@@ -346,18 +346,18 @@ what). Forked sessions (`AGENT_CONSOLE_FORK=1`) are ignored by the hooks.
 ## "Responding" status
 
 When you send a prompt in a Claude or Codex session, the `UserPromptSubmit` hook tells the server. The sidebar marks the
-session **Responding** (a session with no reply yet is listed too), and a banner above the reply shows the elapsed time and
-the start of the prompt. If the session transcript has not grown for 3 minutes, the banner says the turn may be
-waiting for a permission prompt or may have been interrupted. The `Stop` hook clears the status when the new reply
-arrives. When you interrupt a turn, Codex runs its `Interrupt` hook, which clears the status. Claude Code has no such
-hook and does not run `Stop` on an interrupt, so for Claude the server watches the lines appended to the transcript
-and clears the status on the interrupt record. A turn whose transcript stays unchanged for an hour is dropped. The
-state is kept in memory. After a restart the server reads the end of each known session's transcript (changed in the
-last hour): a turn started after the session's last reply and not yet ended (Claude: no Stop, end-of-turn or interrupt
-record; Codex: a `task_started` without `task_complete` or `turn_aborted`) is marked responding again, from its
-original start time. A session that has never replied is not known after a restart and shows up again with its next
-prompt. A turn started by another session's message or a background task shows that as its label instead of the raw
-message. The Codex hooks print nothing, so they add nothing to the model's context.
+session **Responding** (a session with no reply yet is listed too), and a banner at the end of the conversation shows
+the elapsed time and the start of the prompt. If the session transcript has not grown for 3 minutes, the banner says the
+turn may be waiting for a permission prompt or may have been interrupted. The `Stop` hook clears the status when the new
+reply arrives. When you interrupt a turn, Codex runs its `Interrupt` hook, which clears the status. Claude Code has no
+such hook and does not run `Stop` on an interrupt, so for Claude the server watches the lines appended to the transcript
+and clears the status on the interrupt record. A turn whose transcript stays unchanged for an hour is dropped. The state
+is kept in memory. After a restart the server reads the end of each known session's transcript (changed in the last
+hour): a turn started after the session's last reply and not yet ended (Claude: no Stop, end-of-turn or interrupt
+record; Codex: a `task_started` without `task_complete` or `turn_aborted`) is marked responding again, from its original
+start time. A session that has never replied is not known after a restart and shows up again with its next prompt. A
+turn started by another session's message or a background task shows that as its label instead of the raw message. The
+Codex hooks print nothing, so they add nothing to the model's context.
 
 ## Session names and the quick switcher
 
@@ -427,6 +427,13 @@ The width is a maximum, not a share of the screen: on a screen narrower than the
 the screen. The wide layout and the portrait / narrow layout remember separate widths (the latter starts at full width),
 so tuning one never squeezes the other. The width is kept per browser and shared by all sessions; the local and the
 remote address keep their own. File tabs always use the full width.
+
+### Keyboard shortcuts
+
+Press **?** (outside a text field) or the keyboard button at the right end of the conversation header to list the
+shortcuts: **Alt+S** (hold) for the quick switcher, **Alt+[**, **Alt+]** and **Alt+0** for the reading width,
+**Ctrl+Enter** to send the question or follow-up you are typing, and **Esc** to cancel it or close a dialog. Esc or a
+click outside closes the list. The buttons these keys stand for say so in their tooltips.
 
 ### File links
 

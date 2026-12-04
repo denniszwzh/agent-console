@@ -384,6 +384,23 @@ describe('ConversationView', () => {
     expect(document.querySelector('.worktree-chip')!.getAttribute('title')).toBe(worktree);
     expect(document.querySelector('.worktree-chip-name')!.textContent).toBe(worktree);
   });
+
+  it('offers the shortcut list from a keyboard button at the right end of the header', () => {
+    const onShowShortcuts = vi.fn();
+    view(turns(1), { onShowShortcuts, session: { ...session, project: { key: 'c:/work', root: 'C:/work', worktree: 'feat-x' } } });
+    const head = document.querySelector('.conversation-head')!;
+    expect([...head.children].map((c) => c.className)).toEqual(['conversation-title', 'agent-badge agent-claude', 'worktree-chip', 'icon-btn shortcuts-btn']);
+    const button = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    expect(button.getAttribute('title')).toBe('Keyboard shortcuts (?)');
+    fireEvent.click(button);
+    expect(onShowShortcuts).toHaveBeenCalledTimes(1);
+  });
+
+  it('says which key cancels adding a file', () => {
+    view(turns(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
+    expect(screen.getByRole('button', { name: 'Cancel' }).getAttribute('title')).toBe('Cancel (Esc)');
+  });
 });
 
 describe('reading width', () => {

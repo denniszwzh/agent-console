@@ -63,6 +63,8 @@ interface Props {
   /** The reading column's maximum width for the current layout (rem; null = full width). */
   readingWidth?: ReadingWidth;
   onReadingWidthChange?(width: ReadingWidth): void;
+  /** Opens the keyboard shortcut list; the header shows its button only when this is given. */
+  onShowShortcuts?(): void;
   /** Loads a linked file for its preview tab (injectable for tests). */
   loadPreview?: LoadPreview;
 }
@@ -79,7 +81,7 @@ function openCount(unit: ReviewUnit, sourceId: string): number {
  * first, opened at the bottom. Only the newest turn can be reviewed while it is open; its files are
  * tabs, and files of earlier turns open as temporary tabs.
  */
-export function ConversationView({ session, units, actionsFor, navToggle, responding, initialAnchor, onAnchorChange, focus, readingWidth = null, onReadingWidthChange, loadPreview = api.filePreview }: Props) {
+export function ConversationView({ session, units, actionsFor, navToggle, responding, initialAnchor, onAnchorChange, focus, readingWidth = null, onReadingWidthChange, onShowShortcuts, loadPreview = api.filePreview }: Props) {
   const latest = units[units.length - 1] as ReviewUnit | undefined;
   const [active, setActive] = useState(STREAM);
   const [temps, setTemps] = useState<TempTab[]>([]);
@@ -567,6 +569,11 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
             <span className="conversation-title">{title}</span>
             <span className={`agent-badge agent-${agent}`}>{agent}</span>
             {worktree && <WorktreeChip name={worktree} />}
+            {onShowShortcuts && (
+              <button type="button" className="icon-btn shortcuts-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={onShowShortcuts}>
+                <Icon name="keyboard" />
+              </button>
+            )}
           </header>
           <SourceTabs
             tabs={tabs}

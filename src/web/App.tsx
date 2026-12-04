@@ -10,9 +10,11 @@ import { RespondingBanner, useNow } from './components/Responding.js';
 import { SessionSwitcher, useHoldSwitcher } from './components/SessionSwitcher.js';
 import { Skeleton } from './components/Skeleton.js';
 import { SettingsDialog } from './components/SettingsDialog.js';
+import { ShortcutsDialog } from './components/ShortcutsDialog.js';
 import { Sidebar } from './components/Sidebar.js';
 import { sessionTitle } from './labels.js';
 import { filterRecent } from './session-filter.js';
+import { isShortcutsKey } from './shortcuts.js';
 import { useUiSettings } from './ui-settings.js';
 import { answeringThreadCount } from './unit-context.js';
 import { useSidebarLayout } from './layout.js';
@@ -71,11 +73,26 @@ export function App() {
   const layout = useSidebarLayout();
   const reading = useReadingWidth(layout.compact);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Alt+S must not open the switcher over the settings.
-  const switcher = useHoldSwitcher(settingsOpen);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // Alt+S must not open the switcher over the settings or the shortcut list.
+  const switcher = useHoldSwitcher(settingsOpen || shortcutsOpen);
   // Signed out (or the token was revoked): the settings must not reopen after signing back in.
   useEffect(() => {
-    if (unauthorized) setSettingsOpen(false);
+    if (!unauthorized) return;
+    setSettingsOpen(false);
+    setShortcutsOpen(false);
+  }, [unauthorized]);
+  // "?" lists the shortcuts. Not on the sign-in screens, and not while another dialog (the settings, the switcher,
+  // a full-screen diagram, the list itself) is open: that dialog owns the keyboard.
+  useEffect(() => {
+    if (unauthorized) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isShortcutsKey(e) || document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      setShortcutsOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [unauthorized]);
   // Request counters so a slow, older response never overwrites a newer one.
   const seq = useRef(new Map<string, number>());
@@ -487,6 +504,7 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
+      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
       <Notifications
         items={notes}
         titleOf={titleOf}
@@ -510,6 +528,7 @@ export function App() {
             focus={focus?.sessionId === selected ? focus : null}
             readingWidth={reading.width}
             onReadingWidthChange={reading.setWidth}
+            onShowShortcuts={() => setShortcutsOpen(true)}
           />
         ) : (
           <>

@@ -101,7 +101,7 @@ export function AddFileButton({ onAdding }: { onAdding(): void }) {
       <button type="submit" className="btn primary" disabled={!path.trim() || busy}>
         Add
       </button>
-      <button type="button" className="btn ghost" onClick={() => setAdding(false)}>
+      <button type="button" className="btn ghost" title="Cancel (Esc)" onClick={() => setAdding(false)}>
         Cancel
       </button>
     </form>
