@@ -95,6 +95,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const jumpSeq = useRef(0);
 
   const streamRef = useRef<HTMLDivElement>(null);
+  const newTurnRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   /** Kept in place while content grows (images, diagrams), until the reader scrolls. */
   const pinned = useRef<'bottom' | StreamAnchor | null>(null);
@@ -495,6 +496,17 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     if (unit) file = { unit, sourceId: active.slice(sep + 1) };
   }
   const showingStream = file === null && !activePreview;
+  // The notification stack sits just above the conclusion bar, which is where the New reply button is: while the
+  // button is shown, the stack is lifted over it (styles.css reads --stack-lift next to --bar-h).
+  useLayoutEffect(() => {
+    const button = newTurnRef.current;
+    if (!newTurn || !showingStream || !button) return;
+    const root = document.documentElement;
+    root.style.setProperty('--stack-lift', `calc(${button.offsetHeight}px + 0.5rem)`);
+    return () => {
+      root.style.removeProperty('--stack-lift');
+    };
+  }, [newTurn, showingStream]);
   const fileSource = file ? file.unit.files.find((f) => f.id === file!.sourceId) : undefined;
 
   // After "Add to review", show the file's review tab once the refreshed unit lists it.
@@ -614,7 +626,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
                 {responding && <RespondingBanner activity={responding} unitOpen={latest?.status === 'open'} />}
               </div>
               {newTurn && (
-                <button type="button" className="btn primary new-turn" onClick={toBottom}>
+                <button ref={newTurnRef} type="button" className="btn primary new-turn" onClick={toBottom}>
                   <Icon name="arrow-down" />
                   New reply
                 </button>

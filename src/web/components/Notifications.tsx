@@ -43,7 +43,10 @@ export function Notifications({ items, titleOf, onOpen, onDismiss, onClear }: Pr
         <div key={item.key} className={`notification notification-${item.kind}${item.failed ? ' notification-failed' : ''}`}>
           <button type="button" className="notification-open" onClick={() => onOpen(item)} title="Go to it">
             <span className="notification-top">
-              <span className="notification-label">{label(item)}</span>
+              <span className="notification-label">
+                <Icon name={item.failed ? 'alert-triangle' : 'check'} size={14} />
+                {label(item)}
+              </span>
               <span className="notification-time">{formatRelative(new Date(item.at).toISOString(), now)}</span>
             </span>
             <span className="notification-session">{titleOf(item.sessionId)}</span>

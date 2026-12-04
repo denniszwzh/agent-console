@@ -110,6 +110,19 @@ describe('ConversationView', () => {
     expect(screen.queryByRole('button', { name: /Add file/ })).toBeNull();
   });
 
+  it('publishes the conclusion bar height only while there is a bar, also across a new turn', () => {
+    const barH = () => document.documentElement.style.getPropertyValue('--bar-h');
+    const { rerender, unmount } = view(turns(1));
+    expect(barH()).toBe('100px');
+    // A new turn remounts the bar (it is keyed by the turn): the old bar's cleanup must not win over the new bar.
+    rerender(<ConversationView session={session} units={turns(2)} actionsFor={actionsFor} />);
+    expect(barH()).toBe('100px');
+    unmount();
+    expect(barH()).toBe('');
+    view(turns(2, false));
+    expect(barH()).toBe('');
+  });
+
   it("tabs list the latest turn's files with the threads still being answered", () => {
     const unit = turn(0, { status: 'open' });
     unit.files = [{ id: 'f1', kind: 'file', path: 'src/x.ts', content: 'line one', blocks: [], language: 'ts' }];
@@ -253,6 +266,30 @@ describe('ConversationView', () => {
     fireEvent.click(screen.getByRole('button', { name: /New reply/ }));
     expect(stream().scrollTop).toBe(31 * 100 + 50);
     expect(screen.queryByRole('button', { name: /New reply/ })).toBeNull();
+  });
+
+  it('lifts the notification stack over the New reply button while it is shown', () => {
+    const lift = () => document.documentElement.style.getPropertyValue('--stack-lift');
+    const arrive = () => {
+      const units = turns(35);
+      const utils = view(units);
+      scrollTo(800);
+      utils.rerender(<ConversationView session={session} units={[...units, turn(35)]} actionsFor={actionsFor} />);
+      return utils;
+    };
+    expect(lift()).toBe('');
+    arrive();
+    expect(screen.getByRole('button', { name: /New reply/ })).toBeTruthy();
+    // Every element is 100px tall in this file.
+    expect(lift()).toBe('calc(100px + 0.5rem)');
+    fireEvent.click(screen.getByRole('button', { name: /New reply/ }));
+    expect(lift()).toBe('');
+
+    cleanup();
+    const { unmount } = arrive();
+    expect(lift()).toBe('calc(100px + 0.5rem)');
+    unmount();
+    expect(lift()).toBe('');
   });
 
   it('stays pinned to the bottom while content grows', () => {

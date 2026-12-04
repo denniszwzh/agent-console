@@ -417,3 +417,28 @@ describe('conclusion bar', () => {
     expect(css('.layout-compact .bar-row', 'align-items')).toBe('stretch');
   });
 });
+
+describe('notification stack', () => {
+  it('sits 1rem above the conclusion bar whatever its height, over the New reply button, and at the bottom without either', () => {
+    expect(css('.notifications', 'bottom')).toBe('calc(var(--bar-h, 0px) + var(--stack-lift, 0px) + 1rem)');
+  });
+  it('never grows past the visible screen: dvh where it exists, vh before it as the fallback', () => {
+    expect(sheet.filter((d) => d.selector === '.notifications' && d.prop === 'max-height').map((d) => d.value)).toEqual([
+      'calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem)',
+      'calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem)',
+    ]);
+  });
+  it('pin: stays under the drawer, its backdrop and the dialogs', () => {
+    expect(css('.notifications', 'z-index')).toBe('var(--z-toast)');
+    const t = themeTokens('light');
+    expect(Number(t['--z-toast'])).toBeLessThan(Number(t['--z-backdrop']));
+    expect(Number(t['--z-toast'])).toBeGreaterThan(Number(t['--z-sticky']));
+  });
+  it('times the card animation with tokens', () => {
+    expect(css('.notification', 'animation')).toBe('notification-in var(--dur-slow) var(--ease-out)');
+  });
+  it('lines the state icon up with the label', () => {
+    expect(css('.notification-label', 'display')).toBe('inline-flex');
+    expect(css('.notification-label', 'gap')).toBe('var(--space-1)');
+  });
+});

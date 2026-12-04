@@ -2288,14 +2288,16 @@ body.reading-resizing {
 .notifications {
   position: fixed;
   right: 1rem;
-  bottom: 5.5rem;
-  /* Below the sidebar drawer and its backdrop (compact layout). */
+  /* --bar-h: the conclusion bar's height (ConclusionBar.tsx). --stack-lift: room for the New reply button (ConversationView.tsx). */
+  bottom: calc(var(--bar-h, 0px) + var(--stack-lift, 0px) + 1rem);
+  /* Below the sidebar drawer, its backdrop and dialogs. */
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   width: min(22rem, calc(100vw - 2rem));
-  max-height: calc(100vh - 7rem);
+  max-height: calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);
+  max-height: calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);
   overflow-y: auto;
 }
 .notifications-head {
@@ -2319,7 +2321,7 @@ body.reading-resizing {
   border: 1px solid var(--border);
   border-left: 4px solid var(--ok);
   box-shadow: var(--shadow);
-  animation: notification-in 0.18s ease-out;
+  animation: notification-in var(--dur-slow) var(--ease-out);
 }
 .notification-failed {
   border-left-color: var(--danger);
@@ -2344,11 +2346,14 @@ body.reading-resizing {
 }
 .notification-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
 }
 .notification-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--ok);

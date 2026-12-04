@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { carriedByAncestor, integrationState } from '../../shared/gate.js';
 import type { ReviewUnit, Thread } from '../../shared/types.js';
 import { firstLine } from '../labels.js';
@@ -64,6 +64,23 @@ function CodexDelivery({ unit }: { unit: ReviewUnit }) {
   );
 }
 
+/** Publishes the bar's height as --bar-h on the page root, so the notification stack can sit just above the bar. */
+function useBarHeight(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const write = () => root.style.setProperty('--bar-h', `${el.offsetHeight}px`);
+    write();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(write);
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      root.style.removeProperty('--bar-h');
+    };
+  }, [ref]);
+}
+
 const CHIPS = [
   { key: 'answered', statuses: ['awaiting', 'resolved'] },
   { key: 'answering', statuses: ['answering'] },
@@ -83,6 +100,8 @@ function tooEarlyReason(answering: number): string {
  */
 export function ConclusionBar({ onShowThread }: { onShowThread?(threadId: string): void }) {
   const { unit, actions } = useUnit();
+  const barRef = useRef<HTMLElement>(null);
+  useBarHeight(barRef);
   const [expanded, setExpanded] = useState(false);
   const state = integrationState(unit);
   const integrating = unit.integrating === true;
@@ -102,7 +121,7 @@ export function ConclusionBar({ onShowThread }: { onShowThread?(threadId: string
   }).filter((chip) => chip.count > 0);
 
   return (
-    <footer className="conclusion-bar">
+    <footer ref={barRef} className="conclusion-bar">
       {submitted && expanded && (
         <ol className="conclusion-list">
           {concluded.length === 0 && <li className="muted">No conclusions.</li>}

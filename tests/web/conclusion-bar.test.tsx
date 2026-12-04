@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { ConclusionBar } from '../../src/web/components/ConclusionBar.js';
 import { UnitProvider } from '../../src/web/unit-context.js';
 import { anchorOn, fakeActions, makeThread, makeUnit, renderInUnit } from './fixtures.js';
@@ -220,5 +220,47 @@ describe('ConclusionBar', () => {
       renderInUnit(<ConclusionBar />, unit);
       expect(screen.getByText('Queueing in Codex…')).toBeTruthy();
     });
+  });
+});
+
+describe('ConclusionBar height for the notification stack', () => {
+  const barH = () => document.documentElement.style.getPropertyValue('--bar-h');
+  const height = (px: number) => vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(px);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('writes its height to --bar-h, also where ResizeObserver does not exist, and removes it with the bar', () => {
+    height(52);
+    const { unmount } = renderInUnit(<ConclusionBar />, makeUnit());
+    expect(barH()).toBe('52px');
+    unmount();
+    expect(barH()).toBe('');
+  });
+
+  it('follows the bar when its height changes', () => {
+    const spy = height(52);
+    const observers: (() => void)[] = [];
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          observers.push(cb);
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    const { unmount } = renderInUnit(<ConclusionBar />, makeUnit());
+    expect(observers).toHaveLength(1);
+    spy.mockReturnValue(118);
+    act(() => observers[0]!());
+    expect(barH()).toBe('118px');
+    unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(barH()).toBe('');
   });
 });
