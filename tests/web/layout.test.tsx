@@ -158,6 +158,8 @@ describe('Sidebar groups', () => {
 
   it('shows the worktree name', () => {
     const { container } = render(<Sidebar sessions={sessions} unitsBySession={{}} selectedSession={null} onSelect={() => {}} />);
-    expect(container.querySelector('.session-meta')!.textContent).toContain('worktree: feat-x');
+    const chip = container.querySelector('.session-meta .worktree-chip')!;
+    expect(chip.getAttribute('title')).toBe('feat-x');
+    expect(chip.textContent).toBe('feat-x');
   });
 });

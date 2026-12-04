@@ -38,10 +38,12 @@ afterAll(() => {
     if (d) Object.defineProperty(HTMLElement.prototype, name, d);
     else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
   }
+  delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
 });
 afterEach(() => {
   cleanup();
   extra = 0;
+  scrolled.length = 0;
   vi.unstubAllGlobals();
 });
 
@@ -62,6 +64,18 @@ const scrollTo = (top: number) => {
   fireEvent.wheel(stream());
   fireEvent.scroll(stream());
 };
+const frames = async () => {
+  await act(async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+  });
+};
+/** Elements scrolled into view, in order. */
+const scrolled: Element[] = [];
+beforeEach(() => {
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this);
+  };
+});
 
 describe('ConversationView', () => {
   it('renders turns oldest first with the stream tab selected', () => {
@@ -74,16 +88,39 @@ describe('ConversationView', () => {
   it('only the latest open turn offers actions', () => {
     const units = turns(2);
     view(units);
-    expect(screen.getAllByRole('button', { name: 'Ask' })).toHaveLength(units[1].reply.blocks.length);
+    expect(screen.getAllByRole('button', { name: 'Ask about this paragraph' })).toHaveLength(units[1].reply.blocks.length);
     expect(screen.getAllByRole('button', { name: /Integrate conclusions/ })).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /Add file/ })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: /Add file/ }).textContent).toBe('Add file');
+    expect(screen.getByRole('button', { name: 'Add file' }).classList.contains('icon-btn')).toBe(true);
+  });
+
+  it('does not carry the "pressed too early" reason into the next turn', () => {
+    const { rerender } = view(turns(1));
+    fireEvent.click(screen.getByRole('button', { name: /Integrate conclusions/ }));
+    expect(screen.getByRole('status').textContent).toMatch(/Ask at least one question/);
+    rerender(<ConversationView session={session} units={turns(2)} actionsFor={actionsFor} />);
+    expect(screen.getByRole('status').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /Integrate conclusions/ }));
+    expect(screen.getByRole('status').textContent).toMatch(/Ask at least one question/);
   });
 
   it('no conclusion bar when the latest turn is stale', () => {
     view(turns(2, false));
     expect(screen.queryByRole('button', { name: /Integrate conclusions/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Add file/ })).toBeNull();
+  });
+
+  it('publishes the conclusion bar height only while there is a bar, also across a new turn', () => {
+    const barH = () => document.documentElement.style.getPropertyValue('--bar-h');
+    const { rerender, unmount } = view(turns(1));
+    expect(barH()).toBe('100px');
+    // A new turn remounts the bar (it is keyed by the turn): the old bar's cleanup must not win over the new bar.
+    rerender(<ConversationView session={session} units={turns(2)} actionsFor={actionsFor} />);
+    expect(barH()).toBe('100px');
+    unmount();
+    expect(barH()).toBe('');
+    view(turns(2, false));
+    expect(barH()).toBe('');
   });
 
   it("tabs list the latest turn's files with the threads still being answered", () => {
@@ -231,6 +268,30 @@ describe('ConversationView', () => {
     expect(screen.queryByRole('button', { name: /New reply/ })).toBeNull();
   });
 
+  it('lifts the notification stack over the New reply button while it is shown', () => {
+    const lift = () => document.documentElement.style.getPropertyValue('--stack-lift');
+    const arrive = () => {
+      const units = turns(35);
+      const utils = view(units);
+      scrollTo(800);
+      utils.rerender(<ConversationView session={session} units={[...units, turn(35)]} actionsFor={actionsFor} />);
+      return utils;
+    };
+    expect(lift()).toBe('');
+    arrive();
+    expect(screen.getByRole('button', { name: /New reply/ })).toBeTruthy();
+    // Every element is 100px tall in this file.
+    expect(lift()).toBe('calc(100px + 0.5rem)');
+    fireEvent.click(screen.getByRole('button', { name: /New reply/ }));
+    expect(lift()).toBe('');
+
+    cleanup();
+    const { unmount } = arrive();
+    expect(lift()).toBe('calc(100px + 0.5rem)');
+    unmount();
+    expect(lift()).toBe('');
+  });
+
   it('stays pinned to the bottom while content grows', () => {
     const observers: (() => void)[] = [];
     vi.stubGlobal(
@@ -294,11 +355,51 @@ describe('ConversationView', () => {
     expect(document.querySelector('.banner-responding')).toBeTruthy();
   });
 
-  it('shows the project and worktree in the header', () => {
-    view(turns(1), { session: { ...session, project: { key: 'c:/work', root: 'C:/work', worktree: 'feat-x' } } });
+  it('heads the conversation with the session title, the agent and the worktree', () => {
+    view(turns(1), { session: { ...session, title: 'Fix the preview tab', project: { key: 'c:/work', root: 'C:/work', worktree: 'feat-x' } } });
     const head = document.querySelector('.conversation-head')!;
-    expect(head.textContent).toContain('work');
-    expect(head.textContent).toContain('feat-x');
+    expect([...head.children].map((c) => c.className)).toEqual(['conversation-title', 'agent-badge agent-claude', 'worktree-chip']);
+    expect(head.querySelector('.conversation-title')!.textContent).toBe('Fix the preview tab');
+    expect(head.querySelector('.worktree-chip')!.getAttribute('title')).toBe('feat-x');
+    expect(head.querySelector('.worktree-chip svg[aria-hidden="true"]')).not.toBeNull();
+    expect(head.getAttribute('title')).toBe('Fix the preview tab\nwork\nC:/work');
+  });
+
+  it('falls back to the folder name without a session title or without session data', () => {
+    view(turns(1));
+    expect(document.querySelector('.conversation-title')!.textContent).toBe('work');
+    expect(document.querySelector('.conversation-head')!.getAttribute('title')).toBe('work\nC:/work');
+    cleanup();
+    render(<ConversationView session={undefined} units={turns(1)} actionsFor={actionsFor} />);
+    expect(document.querySelector('.conversation-title')!.textContent).toBe('work');
+    expect(document.querySelector('.worktree-chip')).toBeNull();
+  });
+
+  it('keeps a very long title and worktree name whole in the tooltips', () => {
+    const title = 'T'.repeat(300);
+    const worktree = 'w'.repeat(120);
+    view(turns(1), { session: { ...session, title, project: { key: 'c:/work', root: 'C:/work', worktree } } });
+    expect(document.querySelector('.conversation-head')!.getAttribute('title')!.split('\n')[0]).toBe(title);
+    expect(document.querySelector('.conversation-title')!.textContent).toBe(title);
+    expect(document.querySelector('.worktree-chip')!.getAttribute('title')).toBe(worktree);
+    expect(document.querySelector('.worktree-chip-name')!.textContent).toBe(worktree);
+  });
+
+  it('offers the shortcut list from a keyboard button at the right end of the header', () => {
+    const onShowShortcuts = vi.fn();
+    view(turns(1), { onShowShortcuts, session: { ...session, project: { key: 'c:/work', root: 'C:/work', worktree: 'feat-x' } } });
+    const head = document.querySelector('.conversation-head')!;
+    expect([...head.children].map((c) => c.className)).toEqual(['conversation-title', 'agent-badge agent-claude', 'worktree-chip', 'icon-btn shortcuts-btn']);
+    const button = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    expect(button.getAttribute('title')).toBe('Keyboard shortcuts (?)');
+    fireEvent.click(button);
+    expect(onShowShortcuts).toHaveBeenCalledTimes(1);
+  });
+
+  it('says which key cancels adding a file', () => {
+    view(turns(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
+    expect(screen.getByRole('button', { name: 'Cancel' }).getAttribute('title')).toBe('Cancel (Esc)');
   });
 });
 
@@ -309,10 +410,11 @@ describe('reading width', () => {
    * Gives the innermost first element of turn `index` a 20px box with its top at `top()` px from the
    * view's top (every other box is empty in jsdom); its ancestors span the edge.
    */
+  const firstHeld = (el: Element) => [...el.children].find((c) => !c.classList.contains('turn-head')) as HTMLElement | undefined;
   const crossing = (index: number, top: () => number) => {
     let leaf = sections()[index];
     const chain = [leaf];
-    while (leaf.firstElementChild) chain.push((leaf = leaf.firstElementChild as HTMLElement));
+    for (let next = firstHeld(leaf); next; next = firstHeld(leaf)) chain.push((leaf = next));
     const rect = (t: number, h: number) => ({ top: t, bottom: t + h, left: 0, right: 0, width: 0, height: h, x: 0, y: t, toJSON: () => ({}) });
     for (const el of chain) el.getBoundingClientRect = el === leaf ? () => rect(top(), 20) : () => rect(-500, 2000);
     return leaf;
@@ -415,12 +517,31 @@ describe('reading width', () => {
     scrollTo(420);
     const turn = sections()[3];
     turn.getBoundingClientRect = () => ({ top: -500, bottom: 1500, left: 0, right: 0, width: 0, height: 2000, x: 0, y: -500, toJSON: () => ({}) });
-    const block = turn.firstElementChild as HTMLElement;
+    const block = firstHeld(turn)!;
     expect(getComputedStyle(block).display).toBe('block');
     let top = 30;
     block.getBoundingClientRect = () => ({ top, bottom: top + 20, left: 0, right: 0, width: 0, height: 20, x: 0, y: top, toJSON: () => ({}) });
     alt('BracketLeft');
     top = 130;
+    act(() => observers.forEach((cb) => cb()));
+    expect(stream().scrollTop).toBe(520);
+  });
+
+  it('never holds the sticky turn head, which stays at the top whatever the text does', () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { observers.push(cb); } observe() {} disconnect() {} });
+    view(turns(10), { readingWidth: null, onReadingWidthChange: vi.fn() });
+    scrollTo(420);
+    const rect = (t: number, h: number) => ({ top: t, bottom: t + h, left: 0, right: 0, width: 0, height: h, x: 0, y: t, toJSON: () => ({}) });
+    const turn = sections()[3];
+    turn.getBoundingClientRect = () => rect(-500, 2000);
+    // Stuck at the view's top edge, as a sticky head is.
+    turn.querySelector<HTMLElement>('.turn-head')!.getBoundingClientRect = () => rect(0, 36);
+    let top = 60;
+    firstHeld(turn)!.getBoundingClientRect = () => rect(top, 20);
+    alt('BracketLeft');
+    // The text moved 100px down as it rewrapped; the head did not move.
+    top = 160;
     act(() => observers.forEach((cb) => cb()));
     expect(stream().scrollTop).toBe(520);
   });
@@ -466,24 +587,6 @@ describe('reading width', () => {
 });
 
 describe('ConversationView notification focus', () => {
-  const frames = async () => {
-    await act(async () => {
-      for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(() => r(undefined)));
-    });
-  };
-  const scrolled: Element[] = [];
-  beforeAll(() => {
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this);
-    };
-  });
-  afterAll(() => {
-    delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
-  });
-  afterEach(() => {
-    scrolled.length = 0;
-  });
-
   const threaded = (messages: Parameters<typeof makeThread>[2]['messages']) => {
     const base = turn(0, { status: 'open' });
     return [{ ...base, threads: [makeThread('t1', anchorOn(base), { unitId: base.id, messages })] }];
@@ -498,6 +601,7 @@ describe('ConversationView notification focus', () => {
     await frames();
     expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.threadId).toBe('t1');
     expect(document.querySelector('[data-thread-id="t1"]')!.classList.contains('flash-target')).toBe(true);
+    expect(document.activeElement).toBe(document.querySelector('[data-thread-id="t1"] > .thread-head .thread-toggle'));
   });
 
   it('goes to the newest follow-up and flashes its answer', async () => {
@@ -514,6 +618,7 @@ describe('ConversationView notification focus', () => {
     expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.messageId).toBe('q3');
     const flashed = [...document.querySelectorAll<HTMLElement>('.flash-target')].map((e) => e.dataset.messageId);
     expect(flashed).toEqual(['a3']);
+    expect(document.activeElement).toBe(document.querySelector('[data-thread-id="t1"] > .thread-head .thread-toggle'));
   });
 
   it('goes to the newest follow-up when its run failed', async () => {
@@ -527,14 +632,41 @@ describe('ConversationView notification focus', () => {
     await frames();
     expect((scrolled.at(-1) as HTMLElement | undefined)?.dataset.messageId).toBe('q2');
   });
+  it('moves focus to the turn a reply notification leads to, without leaving it focusable afterwards', async () => {
+    view(turns(3), { focus: { unitId: 'u1', seq: 1 } });
+    await frames();
+    const target = sections()[1]!;
+    expect(document.activeElement).toBe(target);
+    expect(target.getAttribute('tabindex')).toBe('-1');
+    fireEvent.blur(target);
+    expect(target.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('focuses the nested thread a notification leads to, not its parent', async () => {
+    const base = turn(0, { status: 'open' });
+    const answer = assistant('a1', 'First answer.');
+    const b = answer.blocks![0]!;
+    const parent = makeThread('t1', anchorOn(base), { unitId: base.id, messages: [{ id: 'q1', role: 'user', content: 'First?', createdAt: '' }, answer] });
+    const nested = makeThread('t2', { sourceId: 'msg:a1', blockId: b.id, quote: b.text, headingPath: b.headingPath, startLine: b.startLine, endLine: b.endLine }, { unitId: base.id, parentThreadId: 't1' });
+    view([{ ...base, threads: [parent, nested] }], { focus: { unitId: 'u0', threadId: 't2', seq: 1 } });
+    await frames();
+    const toggle = document.querySelector('[data-thread-id="t2"] > .thread-head .thread-toggle');
+    expect(toggle).not.toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('does not scroll again when it moves focus', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    view(turns(3), { focus: { unitId: 'u1', seq: 1 } });
+    await frames();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
 });
 
 describe('ConversationView file previews', () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
-  });
-  afterEach(() => {
-    delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
   });
 
   const CONTENT = ['one', 'two', 'three', 'four', 'five', 'six'].join('\n');
@@ -705,5 +837,57 @@ describe('ConversationView file previews', () => {
     expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText("This file may hold secrets and is not shown")).toBeTruthy();
     expect(stream().hidden).toBe(true);
+  });
+});
+
+describe('ConversationView conclusion-bar chips', () => {
+  const followedUp = [
+    { id: 'q1', role: 'user' as const, content: 'First?', createdAt: '' },
+    assistant('a1', 'First answer.'),
+    { id: 'q2', role: 'user' as const, content: 'Second?', createdAt: '' },
+    assistant('a2', 'Second answer.'),
+  ];
+  const toggleOf = (id: string) => document.querySelector<HTMLButtonElement>(`[data-thread-id="${id}"] .thread-toggle`)!;
+
+  it('a chip shows the first thread of that state from its top, unfolded and flashed', async () => {
+    const base = turn(0, { status: 'open' });
+    const threads = [
+      makeThread('low', anchorOn(base, 2), { unitId: base.id }),
+      makeThread('high', anchorOn(base, 1), { unitId: base.id, messages: followedUp }),
+    ];
+    view([{ ...base, threads }]);
+    fireEvent.click(toggleOf('high'));
+    expect(toggleOf('high').getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: '2 answered' }));
+    await frames();
+    const target = scrolled.at(-1) as HTMLElement;
+    expect(target.dataset.threadId).toBe('high');
+    expect(target.dataset.messageId).toBeUndefined();
+    expect(toggleOf('high').getAttribute('aria-expanded')).toBe('true');
+    expect(target.classList.contains('flash-target')).toBe(true);
+    expect(document.activeElement).toBe(toggleOf('high'));
+  });
+
+  it('a chip for a thread on a file opens that file tab', async () => {
+    const base = turn(0, { status: 'open' });
+    const content = 'const a = 1;';
+    base.files = [{ id: 'f1', kind: 'file', path: 'src/x.ts', content, language: 'ts', blocks: splitBlocks(content, 'text') }];
+    const onFile = { ...anchorOn(base), sourceId: 'f1', blockId: base.files[0].blocks[0].id };
+    view([{ ...base, threads: [makeThread('t1', onFile, { unitId: base.id, status: 'draft', sessionId: null })] }]);
+    fireEvent.click(screen.getByRole('button', { name: '1 draft' }));
+    await frames();
+    expect(screen.getByRole('tab', { name: /x\.ts/ }).getAttribute('aria-selected')).toBe('true');
+    expect((scrolled.at(-1) as HTMLElement).dataset.threadId).toBe('t1');
+  });
+
+  it('pressing the same chip again goes there again', async () => {
+    const base = turn(0, { status: 'open' });
+    view([{ ...base, threads: [makeThread('t1', anchorOn(base), { unitId: base.id })] }]);
+    fireEvent.click(screen.getByRole('button', { name: '1 answered' }));
+    await frames();
+    const before = scrolled.length;
+    fireEvent.click(screen.getByRole('button', { name: '1 answered' }));
+    await frames();
+    expect(scrolled.length).toBe(before + 1);
   });
 });

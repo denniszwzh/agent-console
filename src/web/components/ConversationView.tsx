@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { ReviewUnit, SessionActivity, SessionSummary } from '../../shared/types.js';
 import { api } from '../api.js';
 import { OpenFileLinkContext } from '../file-link-context.js';
-import { basename } from '../labels.js';
+import { basename, sessionTitle } from '../labels.js';
 import { latestFollowUp, threadChain, type FocusTarget } from '../notifications.js';
 import { isPreviewId, previewLabel, usePreviewTabs, type LoadPreview, type PreviewTab } from '../preview-tabs.js';
 import { narrower, readingWidthStyle, rootRemPx, wider, widthShortcut, type ReadingWidth } from '../reading-width.js';
@@ -16,6 +16,7 @@ import { RespondingBanner } from './Responding.js';
 import { AddFileButton, SourceTabs, type TabSpec } from './SourceTabs.js';
 import { SourceView } from './SourceView.js';
 import { TurnView } from './TurnView.js';
+import { WorktreeChip } from './WorktreeChip.js';
 
 /** Turns rendered at first, and added each time the reader nears the top. */
 const PAGE = 30;
@@ -36,6 +37,15 @@ interface TempTab {
   turnNumber: number;
 }
 
+/** A place to go to: a clicked notification (the focus prop) or a conclusion-bar chip. */
+interface Jump {
+  unitId: string;
+  threadId?: string;
+  /** Show the thread from its top rather than its newest follow-up. */
+  threadTop?: boolean;
+  seq: number;
+}
+
 interface Props {
   session: SessionSummary | undefined;
   /** The session's replies, oldest first. */
@@ -53,6 +63,8 @@ interface Props {
   /** The reading column's maximum width for the current layout (rem; null = full width). */
   readingWidth?: ReadingWidth;
   onReadingWidthChange?(width: ReadingWidth): void;
+  /** Opens the keyboard shortcut list; the header shows its button only when this is given. */
+  onShowShortcuts?(): void;
   /** Loads a linked file for its preview tab (injectable for tests). */
   loadPreview?: LoadPreview;
 }
@@ -69,7 +81,7 @@ function openCount(unit: ReviewUnit, sourceId: string): number {
  * first, opened at the bottom. Only the newest turn can be reviewed while it is open; its files are
  * tabs, and files of earlier turns open as temporary tabs.
  */
-export function ConversationView({ session, units, actionsFor, navToggle, responding, initialAnchor, onAnchorChange, focus, readingWidth = null, onReadingWidthChange, loadPreview = api.filePreview }: Props) {
+export function ConversationView({ session, units, actionsFor, navToggle, responding, initialAnchor, onAnchorChange, focus, readingWidth = null, onReadingWidthChange, onShowShortcuts, loadPreview = api.filePreview }: Props) {
   const latest = units[units.length - 1] as ReviewUnit | undefined;
   const [active, setActive] = useState(STREAM);
   const [temps, setTemps] = useState<TempTab[]>([]);
@@ -80,8 +92,12 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   });
   const [newTurn, setNewTurn] = useState(false);
   const [reveal, setReveal] = useState<Reveal | null>(null);
+  const [jump, setJump] = useState<Jump | null>(null);
+  /** Only grows, so every request (even to the same place) is a new one. */
+  const jumpSeq = useRef(0);
 
   const streamRef = useRef<HTMLDivElement>(null);
+  const newTurnRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   /** Kept in place while content grows (images, diagrams), until the reader scrolls. */
   const pinned = useRef<'bottom' | StreamAnchor | null>(null);
@@ -277,6 +293,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
       for (const child of parent.children) {
         // Not into diagrams (SVG): an HTML box is held.
         if (!(child instanceof HTMLElement)) continue;
+        // A sticky turn head always sits at the view's top edge: holding it would hold nothing.
+        if (child.classList.contains('turn-head')) continue;
         const box = child.getBoundingClientRect();
         if (box.bottom <= top) continue;
         if (box.top <= top) {
@@ -367,24 +385,32 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     [select],
   );
 
-  // A notification was clicked: open the place it points to, unfold the thread, and scroll it into view.
+  // A notification was clicked: it is a jump like the conclusion bar's chips.
   const focusSeq = focus?.seq;
   useEffect(() => {
-    if (!focus) return;
+    if (focus) setJump({ unitId: focus.unitId, threadId: focus.threadId, seq: ++jumpSeq.current });
+    // Only a new notification click is a request; later renders must not repeat it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusSeq]);
+
+  // Open the place a jump points to, unfold the thread, and scroll it into view.
+  const jumpSeqNow = jump?.seq;
+  useEffect(() => {
+    if (!jump) return;
     const list = unitsRef.current;
-    const index = list.findIndex((u) => u.id === focus.unitId);
+    const index = list.findIndex((u) => u.id === jump.unitId);
     if (index < 0) return;
     const unit = list[index];
-    const thread = focus.threadId ? unit.threads.find((t) => t.id === focus.threadId) : undefined;
+    const thread = jump.threadId ? unit.threads.find((t) => t.id === jump.threadId) : undefined;
     const root = thread ? rootSourceId(unit, thread) : unit.reply.id;
     if (root === unit.reply.id) select(STREAM);
     else onOpenFile(unit.id, root);
     if (index === list.length - 1) setNewTurn(false);
     if (index < firstRef.current) setFirstIndex(index);
-    if (thread) setReveal({ threadIds: new Set(threadChain(unit, thread.id)), seq: focus.seq });
+    if (thread) setReveal({ threadIds: new Set(threadChain(unit, thread.id)), seq: jump.seq });
 
     // After follow-ups, the newest exchange is what finished: show its question, with the answer flashed.
-    const followUp = thread ? latestFollowUp(thread) : null;
+    const followUp = thread && !jump.threadTop ? latestFollowUp(thread) : null;
     const byData = (selector: string, key: 'threadId' | 'unitId' | 'messageId', value: string) =>
       [...document.querySelectorAll<HTMLElement>(selector)].find((e) => e.dataset[key] === value);
     const find = () => {
@@ -429,6 +455,15 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
       flashed = flash;
       flash.classList.add('flash-target');
       flashTimer = setTimeout(() => flash.classList.remove('flash-target'), FLASH_MS);
+      // Keyboard and screen-reader users land where the view went: on the thread's own head button, or on the turn.
+      if (thread) {
+        target.closest<HTMLElement>('[data-thread-id]')?.querySelector<HTMLElement>(':scope > .thread-head .thread-toggle')?.focus({ preventScroll: true });
+      } else {
+        // A turn is not focusable by itself, and must not stay so: every later click on its text would focus it.
+        target.tabIndex = -1;
+        target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+        target.focus({ preventScroll: true });
+      }
     };
     frame = requestAnimationFrame(attempt);
     return () => {
@@ -438,7 +473,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     };
     // Only a new request moves the view; later renders must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusSeq]);
+  }, [jumpSeqNow]);
 
   const close = (id: string) => {
     if (isPreviewId(id)) removePreview(id);
@@ -472,6 +507,17 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     if (unit) file = { unit, sourceId: active.slice(sep + 1) };
   }
   const showingStream = file === null && !activePreview;
+  // The notification stack sits just above the conclusion bar, which is where the New reply button is: while the
+  // button is shown, the stack is lifted over it (styles.css reads --stack-lift next to --bar-h).
+  useLayoutEffect(() => {
+    const button = newTurnRef.current;
+    if (!newTurn || !showingStream || !button) return;
+    const root = document.documentElement;
+    root.style.setProperty('--stack-lift', `calc(${button.offsetHeight}px + 0.5rem)`);
+    return () => {
+      root.style.removeProperty('--stack-lift');
+    };
+  }, [newTurn, showingStream]);
   const fileSource = file ? file.unit.files.find((f) => f.id === file!.sourceId) : undefined;
 
   // After "Add to review", show the file's review tab once the refreshed unit lists it.
@@ -519,6 +565,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const agent = session?.agent ?? latest?.agent ?? responding?.agent ?? 'claude';
   const cwd = session?.cwd ?? latest?.cwd ?? responding?.cwd ?? '';
   const worktree = session?.project?.worktree;
+  const folder = basename(session?.project?.root ?? cwd);
+  const title = session ? sessionTitle(session) : basename(cwd) || cwd;
   const latestReviewable = latest && (latest.status === 'open' || latest.status === 'submitted');
   const shown = units.slice(firstIndex);
 
@@ -526,10 +574,15 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     <RevealContext.Provider value={reveal}>
       <OpenFileLinkContext.Provider value={openFileLink}>
         <div className="conversation">
-          <header className="conversation-head" title={cwd}>
+          <header className="conversation-head" title={[title, folder === title ? '' : folder, cwd].filter(Boolean).join('\n')}>
+            <span className="conversation-title">{title}</span>
             <span className={`agent-badge agent-${agent}`}>{agent}</span>
-            <span className="conversation-project">{basename(session?.project?.root ?? cwd) || cwd}</span>
-            {worktree && <span className="conversation-worktree">worktree: {worktree}</span>}
+            {worktree && <WorktreeChip name={worktree} />}
+            {onShowShortcuts && (
+              <button type="button" className="icon-btn shortcuts-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={onShowShortcuts}>
+                <Icon name="keyboard" />
+              </button>
+            )}
           </header>
           <SourceTabs
             tabs={tabs}
@@ -589,7 +642,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
                 {responding && <RespondingBanner activity={responding} unitOpen={latest?.status === 'open'} />}
               </div>
               {newTurn && (
-                <button type="button" className="btn primary new-turn" onClick={toBottom}>
+                <button ref={newTurnRef} type="button" className="btn primary new-turn" onClick={toBottom}>
                   <Icon name="arrow-down" />
                   New reply
                 </button>
@@ -611,7 +664,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
           )}
           {latest && latestReviewable && (
             <UnitProvider unit={latest} actions={actionsFor(latest)}>
-              <ConclusionBar />
+              <ConclusionBar key={latest.id} onShowThread={(threadId) => setJump({ unitId: latest.id, threadId, threadTop: true, seq: ++jumpSeq.current })} />
             </UnitProvider>
           )}
         </div>

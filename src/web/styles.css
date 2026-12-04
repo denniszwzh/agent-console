@@ -209,6 +209,9 @@ html {
   color: var(--text);
   font-size: var(--fs-2xl);
 }
+.placeholder .btn {
+  margin-top: var(--space-3);
+}
 
 .login {
   margin: 18vh auto 0;
@@ -259,28 +262,19 @@ html {
   color: var(--danger);
   font-size: var(--fs-md);
 }
+/* The sidebar's foot: the theme switch and, on the password entry, Sign out. It stays in view while the list scrolls. */
 .sidebar-foot {
   position: sticky;
-  z-index: 6; /* above a lifted project group */
+  z-index: 5; /* above a lifted project group */
   bottom: 0;
-  margin: auto -0.5rem 0;
-  padding: 0.6rem 0.75rem;
-  background: var(--panel);
-  border-top: 1px solid var(--border);
-}
-
-.toast {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-toast);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.5rem 1.25rem;
-  background: var(--danger-soft);
-  color: var(--danger);
-  border-bottom: 1px solid var(--danger);
+  gap: var(--space-2);
+  margin: auto -0.5rem 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel);
+  border-top: 1px solid var(--border);
 }
 
 /* ---- Sidebar ------------------------------------------------------------ */
@@ -306,10 +300,15 @@ html {
   letter-spacing: 0.02em;
   color: var(--text-soft);
 }
+.sidebar-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+}
 .sidebar-empty {
   padding: 0 0.75rem;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 .project-list,
 .session-list {
@@ -330,11 +329,11 @@ html {
   border: 0;
   background: transparent;
   color: var(--text-soft);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   font-weight: 700;
   text-align: left;
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 .project-head:hover {
   background: var(--accent-faint);
@@ -347,12 +346,9 @@ html {
 }
 .project-caret {
   flex: none;
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 160ms var(--ease-out, ease);
+  display: flex;
+  color: var(--muted);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 .project-head[aria-expanded='true'] .project-caret {
   transform: rotate(90deg);
@@ -372,25 +368,18 @@ html {
   gap: 0.4rem;
   padding: 0 0.25rem 0.7rem 0.5rem;
 }
-.sidebar-toolbar svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
 .sidebar-days {
   position: relative;
   display: flex;
   align-items: center;
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: 2rem;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text-soft);
-  transition: border-color 120ms ease;
+  transition: border-color var(--dur-fast) var(--ease-out);
 }
 .sidebar-days:hover {
   border-color: var(--border-strong);
@@ -409,7 +398,7 @@ html {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   appearance: none;
   cursor: pointer;
@@ -417,41 +406,39 @@ html {
 }
 .sidebar-days-icon,
 .sidebar-days-chevron {
+  display: flex;
   position: absolute;
   pointer-events: none;
 }
 .sidebar-days-icon {
   left: 0.6rem;
-  width: 14px;
-  height: 14px;
 }
 .sidebar-days-chevron {
   right: 0.55rem;
-  width: 14px;
-  height: 14px;
   opacity: 0.7;
 }
 .fold-toggle {
   display: flex;
   flex: none;
-  height: 30px;
-  padding: 2px;
+  height: 2rem;
+  padding: 1px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
 }
 .fold-btn {
   display: grid;
   place-items: center;
-  width: 30px;
+  width: 1.75rem;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .fold-btn:hover {
   background: var(--accent-faint);
@@ -461,14 +448,14 @@ html {
   transform: scaleY(0.8);
 }
 .fold-btn svg {
-  transition: transform 120ms ease;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .sidebar-hidden-note {
   margin: 0;
   padding: 0 0.75rem 1rem;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
 }
 
 /* Project rows: grip, name, move buttons. */
@@ -483,15 +470,15 @@ html {
   place-items: center;
   width: 18px;
   height: 28px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   opacity: 0.45;
   cursor: grab;
   touch-action: none;
   user-select: none;
   transition:
-    opacity 120ms ease,
-    background-color 120ms ease;
+    opacity var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
 }
 .project-grip svg {
   fill: currentColor;
@@ -518,25 +505,25 @@ html {
 /* Dragging: the picked-up group floats as a card, the others slide out of its way. */
 .project-group {
   position: relative;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
 }
 .project-list.is-sorting > .project-group:not(.is-lifted) {
-  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--dur-slow) var(--ease-out);
 }
 .project-group.is-lifted {
-  z-index: 5;
+  z-index: 4;
   background: var(--surface);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--border)),
     0 10px 28px -6px rgb(0 0 0 / 0.22),
     0 3px 8px rgb(0 0 0 / 0.08);
-  transition: box-shadow 160ms ease;
+  transition: box-shadow var(--dur-base) var(--ease-out);
   will-change: transform;
 }
 .project-group.is-settling {
   transition:
-    transform 200ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 200ms ease;
+    transform var(--dur-slow) var(--ease-out),
+    box-shadow var(--dur-slow) var(--ease-out);
   box-shadow: 0 0 0 1px var(--border);
 }
 .project-group.is-lifted .project-grip {
@@ -557,24 +544,23 @@ html {
 }
 .session-btn {
   display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
   width: 100%;
+  padding: var(--space-2) var(--space-3);
   border: 0;
+  border-radius: var(--radius-md);
   background: transparent;
   text-align: left;
   cursor: pointer;
-  border-radius: 6px;
-}
-.session-btn {
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.5rem 0.75rem;
 }
 .session-btn:hover {
   background: var(--accent-faint);
 }
+/* Selected: tinted, with a bar inside the left edge. Not a raised card, which read as a button of its own. */
 .session.selected > .session-btn {
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .agent-dot {
   flex: none;
@@ -596,7 +582,15 @@ html {
   min-width: 0;
   flex: 1;
 }
+/* First line: the title (up to three lines) and, at its right, how long ago the session last changed. */
+.session-top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
 .session-project {
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
   /* Long names wrap (up to three lines) instead of being cut off; the tooltip has the whole name. */
   display: -webkit-box;
@@ -610,14 +604,50 @@ html {
   font-weight: 500;
   color: var(--text-soft);
 }
-.session-meta {
-  font-size: 0.75rem;
+.session-time {
+  flex: none;
+  font-size: var(--fs-xs);
+  line-height: 1.875; /* 22.5px: one line of the title, so the time sits on the title's first line */
   color: var(--muted);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
-.session-worktree {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
+/* Below the title: the agent and, in a git worktree, the worktree's whole name. */
+.session-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.session-agent {
+  flex: none;
+}
+/* In a row the whole worktree name can be read: it wraps instead of being cut. The header's chip is cut with an
+   ellipsis and hidden on a phone, and a touch screen has no tooltip, so the name must be complete here. */
+.session-meta .worktree-chip {
+  align-items: flex-start;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
+  font-size: var(--fs-xs);
+}
+.session-meta .worktree-chip .icon {
+  flex: none;
+  margin-top: 0.125rem; /* centres the 14px icon on the first 18px line */
+}
+.session-meta .worktree-chip-name {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+/* --muted on the selected row's tint is on the 4.5:1 line in the dark theme. */
+.session.selected .session-meta,
+.session.selected .session-time,
+.session.selected .worktree-chip {
+  color: var(--text-soft);
 }
 .session-badges {
   display: flex;
@@ -628,11 +658,49 @@ html {
 .open-count {
   flex: none;
   padding: 0 0.45rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--warn-soft);
   color: var(--warn);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
+}
+
+/* Theme switch in the foot: follow the system, light, dark. Built like the fold buttons of the toolbar. */
+.theme-switch {
+  display: flex;
+  flex: none;
+  height: 2rem;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+}
+.theme-option {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.theme-option:hover {
+  background: var(--accent-faint);
+  color: var(--text);
+}
+.theme-option[aria-checked='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.theme-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* ---- Unit header, banners, tabs ---------------------------------------- */
@@ -651,6 +719,8 @@ html {
   color: var(--muted);
 }
 .agent-badge {
+  flex: none;
+  white-space: nowrap;
   padding: 0.05rem 0.5rem;
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
@@ -675,56 +745,69 @@ html {
   white-space: nowrap;
   min-width: 0;
 }
-.unit-time,
-.unit-status {
-  flex: none;
-  white-space: nowrap;
-}
-.unit-status {
-  margin-left: auto;
-  font-weight: 600;
-}
-.unit-status-stale {
-  color: var(--warn);
-}
-.unit-status-submitted {
-  color: var(--ok);
-}
 
-.banner {
-  margin: 0.25rem 1.25rem 0.5rem;
-  padding: 0.6rem 1rem;
-  border-radius: var(--radius-lg);
+.callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   font-size: var(--fs-md);
+  color: var(--text);
 }
-.banner-stale {
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-weight: 600;
-}
-.banner-scan {
+.callout-info {
   background: var(--accent-faint);
+  border-color: var(--border);
 }
-.banner-scan p {
+.callout-warn {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+}
+.callout-danger {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+.callout-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  /* One line box tall, so the icon centres on the first line of text. */
+  min-height: 1.5em;
+}
+.callout-info .callout-icon {
+  color: var(--accent-strong);
+}
+.callout-warn .callout-icon {
+  color: var(--warn);
+}
+.callout-danger .callout-icon {
+  color: var(--danger);
+}
+.callout-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.callout-body p {
   margin: 0 0 0.25rem;
 }
-.banner-danger {
-  background: var(--danger-soft);
-  color: var(--danger);
-  border: 1px solid var(--danger);
-}
-.banner-danger ul {
+.callout-body ul {
   margin: 0.4rem 0;
   padding-left: 1.2rem;
 }
-.banner-danger code {
-  font-family: var(--font-mono);
-  font-size: 0.875em;
+.callout-title {
+  display: block;
+  font-weight: 600;
 }
-.banner .hint {
+.callout .hint {
   margin: 0;
   font-size: var(--fs-sm);
-  opacity: 0.85;
+  color: var(--text-soft);
+}
+.callout code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
 }
 
 .tabs {
@@ -780,8 +863,8 @@ html {
   margin-left: 0.15rem;
   padding: 0 0.4rem;
   border-radius: var(--radius-pill);
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
   font-size: var(--fs-xs);
   font-weight: 600;
 }
@@ -793,14 +876,37 @@ html {
   color: var(--muted);
   font-size: var(--fs-xs);
 }
+.worktree-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 1000 auto;
+  min-width: 4.5rem;
+  max-width: 16rem;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.worktree-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
 .add-file-btn {
-  margin-bottom: 0.3rem;
+  margin-left: auto;
+  align-self: center;
 }
 .add-file {
+  margin-left: auto;
   display: flex;
   gap: 0.4rem;
   margin-bottom: 0.35rem;
   flex: 1;
+  /* Room for the field and both buttons comes first; the tab list beside it scrolls and can give way.
+     3.5rem: the menu button and the strip's two gaps. */
+  min-width: min(100% - 3.5rem, 20rem);
   max-width: 40rem;
 }
 .add-file input {
@@ -828,24 +934,20 @@ html {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
 }
-.source-path {
+.source-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
   margin: -0.75rem 0 1.25rem;
+}
+.source-path {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   color: var(--muted);
   word-break: break-all;
-}
-.note {
-  margin: 0.5rem 0;
-  padding: 0.5rem 0.8rem;
-  border-radius: var(--radius-md);
-  background: var(--accent-faint);
-  color: var(--muted);
-  font-size: var(--fs-md);
-}
-.note.error {
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 .image-source img {
   max-width: 100%;
@@ -886,26 +988,47 @@ html {
 .block-body {
   border-radius: var(--radius-sm);
 }
-.block.has-threads > .block-body {
-  box-shadow: -0.9rem 0 0 -0.6rem var(--accent);
-}
 .ask-btn {
   position: absolute;
   top: 0.25rem;
   right: -2.3rem;
-  padding: 0.1rem 0.45rem;
-  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.25rem;
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--accent-strong);
-  font-size: var(--fs-xs);
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
+  opacity: 0.35;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.ask-btn:hover {
+  background: var(--accent-faint);
+}
+.ask-count {
+  font-size: var(--fs-xs);
+  font-weight: 600;
 }
 .block:hover > .ask-btn,
 .ask-btn:focus-visible {
   opacity: 1;
+}
+@media (hover: none) {
+  .ask-btn {
+    opacity: 0.7;
+  }
+}
+.ask-btn.has-threads {
+  opacity: 1;
+  color: var(--accent-strong);
 }
 .block:hover > .block-body {
   background: var(--accent-faint);
@@ -1085,8 +1208,46 @@ html {
 
 /* ---- Code --------------------------------------------------------------- */
 
+/* Fenced code in replies and answers: the frame carries the look, the head row holds the language and copy button. */
+.code-frame {
+  margin: 0 0 1rem;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.code-frame > .code-block {
+  margin: 0;
+  padding-top: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-height: 1.75rem;
+  padding-right: var(--space-1);
+}
+.code-head .copy-btn {
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.code-frame:hover .copy-btn,
+.code-head .copy-btn:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .code-head .copy-btn {
+    opacity: 1;
+  }
+}
 .code-block {
-  position: relative;
   margin: 0 0 1rem;
   padding: 0.85rem 1rem;
   overflow-x: auto;
@@ -1109,17 +1270,20 @@ html {
   font-style: var(--shiki-light-font-style);
   font-weight: var(--shiki-light-font-weight);
 }
+/* Dark code colours: with a forced dark theme, or a dark system that no forced light theme overrides. */
+:root[data-theme='dark'] .code-block span[style] {
+  color: var(--shiki-dark);
+  font-style: var(--shiki-dark-font-style);
+  font-weight: var(--shiki-dark-font-weight);
+}
 @media (prefers-color-scheme: dark) {
-  .code-block span[style] {
+  :root:not([data-theme='light']) .code-block span[style] {
     color: var(--shiki-dark);
     font-style: var(--shiki-dark-font-style);
     font-weight: var(--shiki-dark-font-weight);
   }
 }
 .code-lang {
-  position: absolute;
-  top: 0.2rem;
-  right: 0.5rem;
   font-family: var(--font-sans);
   font-size: var(--fs-xs);
   color: var(--muted);
@@ -1131,7 +1295,6 @@ html {
   margin-right: 1.25ch;
   text-align: right;
   color: var(--muted);
-  opacity: 0.7;
   user-select: none;
 }
 .code-block .line.hl {
@@ -1163,17 +1326,39 @@ html {
   color: var(--text);
   word-break: break-all;
 }
+.file-preview-bar .code-lang {
+  margin-left: auto;
+}
+.file-preview-bar .copy-btn {
+  margin-left: auto;
+}
+.file-preview-bar .code-lang + .copy-btn {
+  margin-left: 0;
+}
 .file-preview-note {
   margin: 0 0 0.5rem;
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.source-code .code-block {
-  margin-bottom: 0.75rem;
+.source-file {
+  padding: 0.6rem 0;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
-/* The file path above already names the language. */
-.source-code .code-lang {
-  display: none;
+.source-file > .block > .block-body > .code-block,
+.source-file > .source-gap {
+  margin: 0;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+/* Threads and the composer opened under a block sit inside the frame, level with the code's own inline padding. */
+.source-file > .block > .block-threads,
+.source-file > .block > .composer {
+  margin-left: 1rem;
+  margin-right: 1rem;
 }
 
 .mermaid,
@@ -1358,31 +1543,53 @@ html {
 }
 .thread {
   margin: 0.5rem 0;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-lg);
-  background: var(--accent-faint);
   font-size: var(--fs-base);
 }
-.thread.status-resolved,
-.thread.status-expired {
-  border-left-color: var(--border-strong);
+.thread.status-resolved {
+  border-left-color: var(--ok);
 }
 .thread.status-error {
   border-left-color: var(--danger);
 }
-.thread-head {
+.thread.status-draft,
+.thread.status-expired {
+  border-left-color: var(--border-strong);
+}
+.thread-toggle {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0.75rem;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-lg);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.thread-toggle:hover {
+  background: var(--accent-faint);
 }
 .thread-summary {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-soft);
   min-width: 0;
+}
+.thread-count {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--muted);
 }
 .thread-body {
   padding: 0 1rem 0.75rem 1rem;
@@ -1413,17 +1620,12 @@ html {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
-  background: var(--you-soft);
-  border: 1px solid var(--you-border);
-  border-left: 4px solid var(--you);
 }
 .msg-user-text {
   min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-weight: 500;
+  font-weight: 600;
 }
 /* The "You" tag on the user's own messages. */
 .you-label {
@@ -1440,8 +1642,11 @@ html {
 .msg-assistant .markdown {
   font-size: var(--fs-base);
 }
+.msg-assistant .block-body {
+  padding-right: 2rem;
+}
 .msg-assistant .ask-btn {
-  right: -0.5rem;
+  right: 0;
 }
 .thread-busy {
   color: var(--accent-strong);
@@ -1493,8 +1698,8 @@ html {
   color: var(--accent-strong);
 }
 .status-pill.status-awaiting {
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 .status-pill.status-resolved {
   background: var(--ok-soft);
@@ -1506,6 +1711,13 @@ html {
 }
 .status-pill.status-expired {
   text-decoration: line-through;
+}
+.layout-compact .thread-body {
+  padding: 0 0.6rem 0.6rem;
+}
+.layout-compact .thread-toggle {
+  padding-left: 0.6rem;
+  padding-right: 0.6rem;
 }
 
 /* ---- Composer ----------------------------------------------------------- */
@@ -1552,6 +1764,9 @@ html {
 
 /* ---- Conclusion bar ----------------------------------------------------- */
 
+.conclusion-bar .callout {
+  margin: 0.4rem 0 0;
+}
 .conclusion-bar {
   position: sticky;
   bottom: 0;
@@ -1568,6 +1783,38 @@ html {
 }
 .bar-row .spacer {
   flex: 1;
+}
+.bar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.bar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 1.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.bar-chip:hover {
+  border-color: currentColor;
+}
+.bar-chip-answered,
+.bar-chip-answering {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.bar-chip-error {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .conclusion-list {
   max-height: 40vh;
@@ -1633,8 +1880,9 @@ html {
 .layout-compact .tabs {
   padding: 0 0.5rem;
 }
-.layout-compact .banner {
-  margin: 0.25rem 0.5rem 0.5rem;
+.layout-compact .turn > .callout {
+  margin-left: 0.5rem;
+  margin-right: 0.5rem;
 }
 .layout-compact .reading {
   padding: 0.5rem 0.5rem 2rem;
@@ -1646,22 +1894,22 @@ html {
 .layout-compact .ask-btn {
   right: -2.2rem;
 }
+/* Same specificity as ".layout-compact .ask-btn" and later in the file: keeps the answer's button inside the thread card. */
+.layout-compact .msg-assistant .ask-btn {
+  right: 0;
+}
 .layout-compact .conclusion-bar {
   padding: 0.5rem 0.75rem;
 }
+.layout-compact .bar-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+.layout-compact .bar-row .btn {
+  justify-content: center;
+}
 
 /* Main session working on a turn (prompt hook → Stop hook). */
-.banner-responding {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  background: var(--accent-faint);
-  color: var(--accent);
-  border: 1px solid var(--accent);
-}
-.banner-responding .responding-dot {
-  margin-top: 0.4rem;
-}
 .responding-text {
   display: flex;
   flex-wrap: wrap;
@@ -1831,31 +2079,58 @@ html {
 /* ---- Conversation turns ------------------------------------------------- */
 
 .turn {
-  padding: 0.5rem 0 1rem;
+  padding: 0 0 1rem;
 }
-.turn-divider {
+.turn-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  margin: 0.75rem 1.25rem 0.5rem;
+  gap: var(--space-2);
+  min-height: var(--turn-head-h);
+  padding: 0 1.25rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
   font-size: var(--fs-xs);
   color: var(--muted);
+  white-space: nowrap;
 }
-.turn-divider::after {
-  content: '';
-  flex: 1;
-  border-top: 1px solid var(--border);
-  order: 1;
+.turn-number {
+  flex: none;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
 }
-.turn-divider .unit-status {
-  order: 2;
-  margin-left: 0;
+/* The time gives way first on a very narrow screen; the number, badge and pill keep their size. */
+.turn-time {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-head > .agent-badge {
+  flex: none;
+}
+.turn-status {
+  margin-left: auto;
+}
+.turn-status-open {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.turn-status-submitted {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.turn-status-stale {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 .turn-prompts {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  margin: 0 1.25rem 0.75rem;
+  margin: 0.75rem 1.25rem 0.75rem;
 }
 .turn-prompts-omitted {
   font-size: var(--fs-xs);
@@ -1867,9 +2142,9 @@ html {
   gap: 0.6rem;
   padding: 0.6rem 0.85rem;
   border-radius: var(--radius-lg);
-  background: var(--you-soft);
-  border: 1px solid var(--you-border);
-  border-left: 4px solid var(--you);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--you);
 }
 .turn-prompt-text {
   font-weight: 500;
@@ -1889,10 +2164,6 @@ html {
 .turn-prompt-delivery .turn-prompt-text {
   font-weight: 400;
 }
-.turn-reply > .agent-badge {
-  display: inline-block;
-  margin: 0 1.25rem 0.25rem;
-}
 .turn-files {
   display: flex;
   flex-wrap: wrap;
@@ -1902,7 +2173,7 @@ html {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.turn .banner {
+.turn > .callout {
   margin-left: 1.25rem;
   margin-right: 1.25rem;
 }
@@ -1916,6 +2187,7 @@ html {
   min-height: 0;
 }
 .conversation-head {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -1923,15 +2195,15 @@ html {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.conversation-project {
-  font-weight: 600;
-  color: var(--text-soft);
-}
-.conversation-worktree {
-  font-family: var(--font-mono);
+.conversation-title {
+  flex: 1 1 auto;
+  min-width: 6rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--text);
 }
 .conversation .tabs {
   position: static;
@@ -1944,6 +2216,12 @@ html {
 }
 .stream {
   position: relative;
+  isolation: isolate;
+  --turn-head-h: 2.25rem;
+}
+/* The stream is its own stacking context, so this only orders the button above the turn heads. */
+.stream .ask-selection {
+  z-index: var(--z-toast);
 }
 .stream[hidden] {
   display: none;
@@ -2021,10 +2299,7 @@ body.reading-resizing {
   text-align: center;
 }
 .turn-reply {
-  padding: 0 1.25rem;
-}
-.turn-reply > .agent-badge {
-  margin: 0 0 0.35rem;
+  padding: 0.75rem 1.25rem 0;
 }
 .file-pane {
   /* Read by .file-preview-bar, which covers this padding when stuck. */
@@ -2033,6 +2308,7 @@ body.reading-resizing {
 }
 .new-turn {
   position: sticky;
+  z-index: var(--z-sticky);
   bottom: 1rem;
   display: flex;
   width: max-content;
@@ -2047,6 +2323,12 @@ body.reading-resizing {
 .main > .banner-responding {
   margin: 0.5rem 1.25rem;
 }
+.stream-content > .banner-responding {
+  margin: 0.25rem 1.25rem 0.5rem;
+}
+.layout-compact .stream-content > .banner-responding {
+  margin: 0.25rem 0.5rem 0.5rem;
+}
 .layout-compact .conversation-head,
 .layout-compact .turn-reply,
 .layout-compact .file-pane {
@@ -2054,10 +2336,18 @@ body.reading-resizing {
   padding-right: 0.5rem;
 }
 .layout-compact .turn-prompts,
-.layout-compact .turn-divider,
 .layout-compact .turn-files {
   margin-left: 0.5rem;
   margin-right: 0.5rem;
+}
+.layout-compact .turn-head {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+@media (max-width: 480px) {
+  .conversation-head .worktree-chip {
+    display: none;
+  }
 }
 
 /* Conclusion bar: integration status, why it cannot start, and why the last one stopped. */
@@ -2066,14 +2356,14 @@ body.reading-resizing {
 }
 .bar-reason {
   font-size: var(--fs-sm);
-  margin-right: 0.6rem;
+  color: var(--text-soft);
 }
-.conclusion-bar .delivery.error {
-  margin-top: 0.4rem;
-  padding: 0.35rem 0.6rem;
-  border-radius: var(--radius-md);
-  background: var(--danger-soft);
-  color: var(--danger);
+/* Empty until the button is pressed too early: out of the layout (no gap) but still a live region for screen readers. */
+.bar-reason:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 
 /* ---- Notifications ------------------------------------------------------ */
@@ -2082,15 +2372,30 @@ body.reading-resizing {
 .notifications {
   position: fixed;
   right: 1rem;
-  bottom: 5.5rem;
-  /* Below the sidebar drawer and its backdrop (compact layout). */
+  /* --bar-h: the conclusion bar's height (ConclusionBar.tsx). --stack-lift: room for the New reply button (ConversationView.tsx). */
+  bottom: calc(var(--bar-h, 0px) + var(--stack-lift, 0px) + 1rem);
+  /* Below the sidebar drawer, its backdrop and dialogs. */
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   width: min(22rem, calc(100vw - 2rem));
-  max-height: calc(100vh - 7rem);
+  max-height: calc(100vh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);
   overflow-y: auto;
+}
+/* Phones: the visible height, without the part under the browser's address bar. A second max-height line in the rule
+   above would not do: a browser without dvh accepts it (it contains var()) and then drops both. */
+@supports (height: 100dvh) {
+  .notifications {
+    max-height: calc(100dvh - var(--bar-h, 0px) - var(--stack-lift, 0px) - 2rem);
+  }
+}
+/* Failures on top (each one an alert), then the finished work (one polite region); the stack scrolls as a whole. */
+.notifications-errors,
+.notifications-finished {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 .notifications-head {
   display: flex;
@@ -2113,9 +2418,10 @@ body.reading-resizing {
   border: 1px solid var(--border);
   border-left: 4px solid var(--ok);
   box-shadow: var(--shadow);
-  animation: notification-in 0.18s ease-out;
+  animation: notification-in var(--dur-slow) var(--ease-out);
 }
-.notification-failed {
+.notification-failed,
+.notification-error {
   border-left-color: var(--danger);
 }
 .notification-open {
@@ -2136,18 +2442,39 @@ body.reading-resizing {
 .notification-open:hover {
   background: var(--accent-faint);
 }
+/* A failed action: nothing to open, so the content is not a button. */
+.notification-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+}
+.notification-message {
+  max-height: 8rem;
+  overflow-y: auto;
+  font-size: var(--fs-sm);
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .notification-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
 }
 .notification-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--ok);
 }
-.notification-failed .notification-label {
+.notification-failed .notification-label,
+.notification-error .notification-label {
   color: var(--danger);
 }
 .notification-time {
@@ -2179,10 +2506,17 @@ body.reading-resizing {
     transform: translateY(0.5rem);
   }
 }
-/* Room above a turn or thread scrolled to from a notification. */
-.turn,
-.thread {
+/* Room above a thread or follow-up scrolled to from a notification, clear of the sticky turn head. */
+.thread,
+.msg {
   scroll-margin-top: 0.75rem;
+}
+.stream .thread,
+.stream .msg {
+  scroll-margin-top: calc(var(--turn-head-h) + 0.75rem);
+}
+.turn {
+  scroll-margin-top: 0;
 }
 /* The place a clicked notification led to. */
 .flash-target {
@@ -2207,31 +2541,276 @@ body.reading-resizing {
   }
 }
 
-/* ---- Settings dialog ------------------------------------------------------ */
+/* Failures reported while a modal dialog is open, shown inside it: the stack is behind the backdrop and inert then. */
+.dialog-errors {
+  margin-bottom: var(--space-3);
+}
+/* Newest on top, but oldest first in the document: a failure that repeats moves only its own alert. The list itself
+   never scrolls: a reversed scroll container would open at the oldest note. */
+.dialog-errors-list {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-1);
+}
+.dialog-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--danger);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--text);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+  flex: none; /* never squeezed: when the list is too long its wrapper scrolls */
+}
+.dialog-error .icon {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--danger);
+}
+/* A full-screen diagram has no dialog body to hold them: they float at its bottom edge, clear of the tools, and a
+   long list scrolls instead of covering the diagram. */
+.diagram-overlay > .dialog-errors {
+  position: absolute;
+  bottom: var(--space-2);
+  left: 50%;
+  z-index: 1;
+  width: min(30rem, calc(100% - 2rem));
+  max-height: 40%;
+  margin: 0;
+  overflow-y: auto;
+  transform: translateX(-50%);
+}
 
-.sidebar-title-actions {
+/* ---- Skeleton ----------------------------------------------------------- */
+
+/* Stands in for a conversation, a file or the session list while it loads. The bars appear only after 300 ms (Skeleton.tsx). */
+.skeleton-conversation {
+  padding: var(--space-4) var(--space-5);
+}
+.layout-compact .skeleton-conversation {
+  padding: var(--space-3) var(--space-2);
+}
+/* In the sidebar, while the session list itself is on its way. */
+.skeleton-sidebar {
+  padding: var(--space-1) var(--space-3);
+}
+.skeleton-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 46rem;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.skeleton-head,
+.skeleton-line {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: var(--border-strong);
+}
+.skeleton-head {
+  width: 40%;
+  height: 1.25rem;
+  margin-bottom: var(--space-2);
+}
+.skeleton-line {
+  height: 0.75rem;
+}
+
+/* ---- Shortcuts dialog ---------------------------------------------------- */
+
+.shortcuts-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  place-items: start center;
+  padding: 12vh var(--space-4) var(--space-4);
+  /* The same dimming as .drawer-backdrop. */
+  background: rgb(0 0 0 / 0.3);
+}
+.shortcuts-dialog {
+  width: min(30rem, 100%);
+  max-height: 76vh;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+/* Focus lands on the dialog itself when it opens; the ring belongs to its controls. */
+.shortcuts-dialog:focus {
+  outline: none;
+}
+.shortcuts-head {
   display: flex;
   align-items: center;
-  gap: 0.1rem;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
 }
-.sidebar-settings {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 26px;
-  padding: 0;
-  color: var(--muted);
+.shortcuts-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
 }
-.sidebar-settings svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
+.shortcuts-list {
+  margin: 0;
 }
+.shortcuts-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+.shortcuts-row dt {
+  flex: none;
+  display: flex;
+  gap: var(--space-1);
+  width: 9rem;
+}
+.shortcuts-row dd {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-soft);
+}
+.shortcuts-dialog kbd {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+/* ---- Touch targets ------------------------------------------------------- */
+
+/*
+ * Fingers need 40px. Every selector starts with the surface it is for (the main view, the notification stack, a
+ * dialog, the sidebar, the sign-in screen, the "Can't reach" screen, a full-screen diagram), so nothing is resized by
+ * accident. The Alt+S switcher has no rule: it exists only while Alt is held on a keyboard.
+ * Keep this the last section before "Settings dialog": some of these rules only tie with the ones they override and
+ * win by coming later. That section comes after this one, so it must not set a height, min-height or width on the
+ * buttons and the day box that are resized here.
+ */
+@media (pointer: coarse) {
+  .main .icon-btn,
+  .notifications .icon-btn,
+  .shortcuts-dialog .icon-btn {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  /* The Ask button keeps its 28px box, which a bigger one would push over the text; only its hit area grows. */
+  .main .ask-btn::after {
+    content: '';
+    position: absolute;
+    inset: -0.375rem;
+  }
+  .main .ask-selection {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  .main .thread-toggle,
+  .main .tab,
+  .main .btn,
+  .main .bar-chip,
+  .main .diagram-btn,
+  .notifications .btn {
+    min-height: 2.5rem;
+  }
+  .main .diagram-btn {
+    min-width: 2.5rem;
+  }
+  /* The percentage keeps its width, which the rule above would otherwise shrink. */
+  .main .diagram-zoom {
+    min-width: 3.2rem;
+  }
+  /* With 40px buttons the tools no longer fit over a narrow diagram: they sit above it and wrap. */
+  .main .diagram-toolbar {
+    position: static;
+    flex-wrap: wrap;
+    width: fit-content;
+    max-width: calc(100% - 0.8rem);
+    margin: 0.4rem 0.4rem 0;
+    opacity: 1;
+  }
+  .main .diagram-source {
+    padding-top: 1rem;
+  }
+  .main .bar-chip {
+    padding: 0 var(--space-3);
+  }
+  /* The sidebar, the settings dialog, the sign-in screen, the "Can't reach" screen and a full-screen diagram. */
+  .sidebar .icon-btn,
+  .settings-dialog .icon-btn {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  .sidebar .btn,
+  .sidebar .project-head,
+  .sidebar .session-btn,
+  .sidebar .sidebar-days,
+  .settings-dialog .btn,
+  .settings-dialog .day-add-input,
+  .login .btn,
+  .login input,
+  .gate .btn,
+  .diagram-full .diagram-btn {
+    min-height: 2.5rem;
+  }
+  .diagram-full .diagram-btn {
+    min-width: 2.5rem;
+  }
+  /* The percentage keeps its width, which the rule above would otherwise shrink. */
+  .diagram-full .diagram-zoom {
+    min-width: 3.2rem;
+  }
+  /* The two pills let go of their height, so their segments can grow. */
+  .sidebar .fold-toggle,
+  .sidebar .theme-switch {
+    height: auto;
+    padding: 0;
+  }
+  .sidebar .fold-btn,
+  .sidebar .theme-option {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  /* The drag grip keeps its 18x28 box (a 40px one would push the group name 22px away from its sessions). Only its
+     hit area grows to 40px: 6px above and below, 8px left up to the sidebar's edge, 14px right. */
+  .sidebar .project-grip {
+    position: relative;
+  }
+  .sidebar .project-grip::after {
+    content: '';
+    position: absolute;
+    inset: -0.375rem -0.875rem -0.375rem -0.5rem;
+  }
+  /* Those 14px would cover half of the caret. The group name and the session rows both move 0.5rem right, so the
+     hit area stops short of the caret and the two stay lined up as they are for a mouse. */
+  .sidebar .project-head {
+    padding-left: 0.85rem;
+  }
+  .sidebar .project-group .session-list {
+    margin-left: 1.55rem;
+  }
+}
+
+/* ---- Settings dialog ------------------------------------------------------ */
+
 .settings-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 70; /* above the sidebar drawer and its backdrop */
+  z-index: var(--z-modal); /* above the sidebar drawer and its backdrop */
   display: grid;
   place-items: start center;
   padding: 12vh 1rem 1rem;
@@ -2243,7 +2822,7 @@ body.reading-resizing {
   overflow-y: auto;
   padding: 1rem 1.1rem 1.1rem;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.35);
@@ -2259,29 +2838,8 @@ body.reading-resizing {
 }
 .settings-head h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--fs-lg);
   font-weight: 650;
-}
-.settings-close {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.settings-close:hover {
-  background: var(--accent-faint);
-  color: var(--text-soft);
-}
-.settings-dialog svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
 }
 .settings-section {
   padding-top: 0.75rem;
@@ -2289,13 +2847,13 @@ body.reading-resizing {
 }
 .settings-section h3 {
   margin: 0 0 0.2rem;
-  font-size: 0.9rem;
+  font-size: var(--fs-md);
   font-weight: 650;
 }
 .settings-hint {
   margin: 0 0 0.75rem;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: var(--fs-sm);
 }
 .day-chips {
   display: flex;
@@ -2309,32 +2867,24 @@ body.reading-resizing {
   display: inline-flex;
   align-items: center;
   gap: 0.15rem;
-  height: 30px;
+  min-height: 2rem;
   padding: 0 0.2rem 0 0.7rem;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-faint);
   color: var(--accent-strong);
-  font-size: 0.82rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+/* An .icon-btn in the chip's own colour. No size here: the touch rules, which come before this section, set it. */
 .day-chip-remove {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
+  border-radius: var(--radius-pill);
   color: inherit;
-  opacity: 0.7;
-  cursor: pointer;
 }
 .day-chip-remove:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
-  opacity: 1;
+  color: inherit;
 }
 .day-chip-remove:disabled {
   opacity: 0.25;
@@ -2342,18 +2892,19 @@ body.reading-resizing {
 }
 .day-add {
   display: flex;
+  align-items: stretch;
   gap: 0.4rem;
 }
 .day-add-input {
   width: 7rem;
-  height: 30px;
+  height: 2rem;
   padding: 0 0.7rem;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
   font-variant-numeric: tabular-nums;
 }
 .day-add-input:focus-visible {
@@ -2364,14 +2915,13 @@ body.reading-resizing {
   border-color: var(--danger);
 }
 .day-add .btn {
-  height: 30px;
-  padding: 0 0.9rem;
-  border-radius: 999px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
 }
 .day-add-error {
   margin: 0.4rem 0 0;
   color: var(--danger);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
 }
 .settings-reset {
   margin-top: 0.9rem;
@@ -2385,6 +2935,6 @@ body.reading-resizing {
   .settings-dialog {
     width: 100%;
     max-height: 85vh;
-    border-radius: 14px 14px 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   }
 }

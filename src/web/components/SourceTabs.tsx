@@ -101,14 +101,13 @@ export function AddFileButton({ onAdding }: { onAdding(): void }) {
       <button type="submit" className="btn primary" disabled={!path.trim() || busy}>
         Add
       </button>
-      <button type="button" className="btn ghost" onClick={() => setAdding(false)}>
+      <button type="button" className="btn ghost" title="Cancel (Esc)" onClick={() => setAdding(false)}>
         Cancel
       </button>
     </form>
   ) : (
-    <button type="button" className="btn ghost add-file-btn" onClick={() => setAdding(true)}>
+    <button type="button" className="icon-btn add-file-btn" aria-label="Add file" title="Add file" onClick={() => setAdding(true)}>
       <Icon name="plus" />
-      Add file
     </button>
   );
 }

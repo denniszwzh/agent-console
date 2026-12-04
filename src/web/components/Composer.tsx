@@ -53,10 +53,10 @@ export function Composer({ quote, placeholder, submitLabel, initialText, onSubmi
       />
       <div className="composer-actions">
         <span className="hint">Ctrl+Enter to send · Esc to cancel</span>
-        <button type="button" className="btn ghost" onClick={onCancel}>
+        <button type="button" className="btn ghost" title="Cancel (Esc)" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="btn primary" disabled={!text.trim() || busy}>
+        <button type="submit" className="btn primary" title={`${submitLabel} (Ctrl+Enter)`} disabled={!text.trim() || busy}>
           {submitLabel}
         </button>
       </div>

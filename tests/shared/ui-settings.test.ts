@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isUiSettings, isValidRecentDaysOptions, parseUiSettingsPatch, sortDayOptions } from '../../src/shared/ui-settings.js';
+import { DEFAULT_UI_SETTINGS, isUiSettings, isValidRecentDaysOptions, isValidTheme, parseUiSettingsPatch, sortDayOptions } from '../../src/shared/ui-settings.js';
 
 describe('parseUiSettingsPatch', () => {
   it('accepts a revision with either field and drops unknown fields', () => {
@@ -24,7 +24,7 @@ describe('parseUiSettingsPatch', () => {
 });
 describe('isUiSettings', () => {
   it('checks every field', () => {
-    const ok = { revision: 1, projectOrder: [], recentDays: null, recentDaysOptions: [1, 7] };
+    const ok = { revision: 1, projectOrder: [], recentDays: null, recentDaysOptions: [1, 7], theme: 'system' };
     expect(isUiSettings(ok)).toBe(true);
     const bad = [
       [],
@@ -33,6 +33,8 @@ describe('isUiSettings', () => {
       { ...ok, projectOrder: [1] },
       { revision: 1, projectOrder: [], recentDays: null },
       { ...ok, recentDaysOptions: [] },
+      { revision: 1, projectOrder: [], recentDays: null, recentDaysOptions: [1, 7] },
+      { ...ok, theme: 'blue' },
     ];
     for (const v of bad) expect(isUiSettings(v)).toBe(false);
   });
@@ -56,5 +58,27 @@ describe('recent-days options', () => {
   });
   it('rejects bad options in a patch', () => {
     expect(parseUiSettingsPatch({ revision: 1, recentDaysOptions: [] })).toEqual({ ok: false, error: 'recentDaysOptions is invalid' });
+  });
+});
+
+describe('theme', () => {
+  it('is the system theme by default', () => {
+    expect(DEFAULT_UI_SETTINGS.theme).toBe('system');
+  });
+  it('accepts the three themes and nothing else', () => {
+    for (const v of ['system', 'light', 'dark']) expect(isValidTheme(v)).toBe(true);
+    for (const v of ['', 'Dark', 'auto', 'blue', 1, null, undefined, ['dark']]) expect(isValidTheme(v)).toBe(false);
+  });
+  it('a patch may carry only the theme', () => {
+    expect(parseUiSettingsPatch({ revision: 1, theme: 'dark' })).toEqual({ ok: true, patch: { revision: 1, theme: 'dark' } });
+  });
+  it('rejects a theme it does not know in a patch', () => {
+    for (const theme of ['blue', 'Dark', null, 1]) {
+      expect(parseUiSettingsPatch({ revision: 1, theme })).toEqual({ ok: false, error: 'theme is invalid' });
+    }
+  });
+  it('pin: treats an undefined theme in a patch as absent', () => {
+    expect(parseUiSettingsPatch({ revision: 1, recentDays: 3, theme: undefined })).toEqual({ ok: true, patch: { revision: 1, recentDays: 3 } });
+    expect(parseUiSettingsPatch({ revision: 1, theme: undefined }).ok).toBe(false);
   });
 });

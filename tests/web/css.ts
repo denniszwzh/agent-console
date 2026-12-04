@@ -12,22 +12,6 @@ export function readCss(file: 'tokens.css' | 'styles.css'): string {
   return readFileSync(fileURLToPath(new URL(`../../src/web/${file}`, import.meta.url)), 'utf8');
 }
 
-/**
- * Drops the parts of styles.css that are migrated in batch 4, so the scale rules below skip them:
- * the "Sidebar" and "Settings dialog" sections (header to the next "/* ---- " header or the end of the file;
- * a missing section is not an error) and the .sidebar-foot rule.
- */
-export function stripDeferred(raw: string): string {
-  let out = raw;
-  for (const name of ['Sidebar', 'Settings dialog']) {
-    const start = out.indexOf(`/* ---- ${name}`);
-    if (start < 0) continue;
-    const next = out.indexOf('/* ---- ', start + 1);
-    out = out.slice(0, start) + (next < 0 ? '' : out.slice(next));
-  }
-  return out.replace(/^\.sidebar-foot\s*\{[^}]*\}\s*/gm, '');
-}
-
 interface Found extends Decl {
   /** The at-rule preludes (e.g. "@media (prefers-color-scheme: dark)") the declaration sits in. */
   at: string[];
@@ -94,16 +78,23 @@ export function decls(raw: string): Decl[] {
   return walk(raw).map(({ selector, prop, value }) => ({ selector, prop, value }));
 }
 
-const DARK_QUERY = '@media (prefers-color-scheme: dark)';
+/** Every declaration that sits inside the given at-rule (e.g. "@media (prefers-color-scheme: dark)"). */
+export function declsInside(raw: string, atRule: string): Decl[] {
+  return walk(raw)
+    .filter((d) => d.at.includes(atRule))
+    .map(({ selector, prop, value }) => ({ selector, prop, value }));
+}
 
-/** Custom properties of tokens.css with var() references resolved. dark = light values overlaid with the prefers-color-scheme: dark block. */
+const DARK_QUERY = '@media (prefers-color-scheme: dark)';
+const FORCED_DARK = ":root[data-theme='dark']";
+const SYSTEM_DARK = ":root:not([data-theme='light'])";
+
+/** Custom properties of tokens.css with var() references resolved. dark = light values overlaid with the forced-dark block. */
 export function themeTokens(theme: 'light' | 'dark'): Record<string, string> {
   const tokens: Record<string, string> = {};
   for (const d of walk(readCss('tokens.css'))) {
-    if (!d.prop.startsWith('--') || d.selector !== ':root') continue;
-    const dark = d.at.includes(DARK_QUERY);
-    if (dark && theme === 'light') continue;
-    tokens[d.prop] = d.value;
+    if (!d.prop.startsWith('--') || d.at.length > 0) continue;
+    if (d.selector === ':root' || (theme === 'dark' && d.selector === FORCED_DARK)) tokens[d.prop] = d.value;
   }
   const resolve = (value: string, depth = 0): string => {
     if (depth > 10) throw new Error(`var() cycle in tokens.css near "${value}"`);
@@ -114,6 +105,16 @@ export function themeTokens(theme: 'light' | 'dark'): Record<string, string> {
     });
   };
   return Object.fromEntries(Object.entries(tokens).map(([k, v]) => [k, resolve(v)]));
+}
+
+/** tokens.css lists the dark values twice: forced by the theme setting, and from the system unless light is forced. */
+export function darkBlocks(): { forced: Decl[]; system: Decl[] } {
+  const all = walk(readCss('tokens.css'));
+  const plain = ({ selector, prop, value }: Found): Decl => ({ selector, prop, value });
+  return {
+    forced: all.filter((d) => d.selector === FORCED_DARK && d.at.length === 0).map(plain),
+    system: all.filter((d) => d.selector === SYSTEM_DARK && d.at.length === 1 && d.at[0] === DARK_QUERY).map(plain),
+  };
 }
 
 function luminance(hex: string): number {

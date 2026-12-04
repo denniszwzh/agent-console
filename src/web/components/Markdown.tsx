@@ -155,7 +155,7 @@ const components: Components = {
         </figure>
       );
     }
-    return <CodeBlock code={text} lang={lang} />;
+    return <CodeBlock code={text} lang={lang} head />;
   },
   img: LocalImage,
   a: MarkdownLink,

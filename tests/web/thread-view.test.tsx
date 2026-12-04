@@ -34,11 +34,11 @@ describe('ThreadView', () => {
     );
     unit.threads = [parent, child, grandchild];
     renderInUnit(<ThreadView thread={parent} />, unit);
-    expect(screen.getByText('Why not SSO?')).toBeTruthy();
+    expect(screen.getByText('Why not SSO?', { selector: '.msg-user-text' })).toBeTruthy();
     expect(screen.getByText('Because of latency.')).toBeTruthy();
-    expect(screen.getByText('How much cost?')).toBeTruthy();
+    expect(screen.getByText('How much cost?', { selector: '.msg-user-text' })).toBeTruthy();
     expect(screen.getByText('Roughly ten dollars.')).toBeTruthy();
-    expect(screen.getByText('Per month?')).toBeTruthy();
+    expect(screen.getByText('Per month?', { selector: '.msg-user-text' })).toBeTruthy();
     expect(screen.getByText('Draft')).toBeTruthy();
     expect(screen.getAllByText('Answered')).toHaveLength(2);
   });
@@ -76,7 +76,7 @@ describe('ThreadView', () => {
         <ThreadView thread={t} />
       </UnitProvider>,
     );
-    expect(screen.getByText('Question t1?')).toBeTruthy();
+    expect(screen.getByText('Question t1?', { selector: '.msg-user-text' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Follow up' })).toBeNull();
   });
 
@@ -86,10 +86,10 @@ describe('ThreadView', () => {
     unit.threads = [t];
     renderInUnit(<ThreadView thread={t} />, unit);
     expect(screen.getByText('Concluded')).toBeTruthy();
-    const toggle = screen.getByRole('button', { name: /Collapse|Expand/ });
-    expect(toggle.classList.contains('icon-btn')).toBe(true);
+    const toggle = document.querySelector<HTMLButtonElement>('.thread-toggle')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Expand/ }));
+    fireEvent.click(toggle);
     expect(screen.getByText('Keep it.')).toBeTruthy();
   });
 
@@ -103,9 +103,49 @@ describe('ThreadView', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
+  describe('thread head', () => {
+    const toggle = () => document.querySelector<HTMLButtonElement>('.thread-toggle')!;
+    const parts = () => [...toggle().children].map((c) => (c.tagName.toLowerCase() === 'svg' ? 'icon' : c.className));
+
+    it('is one button with the state, the question and the message count, open or folded', () => {
+      const unit = makeUnit();
+      const t = makeThread('t1', anchorOn(unit), {
+        messages: [{ id: 'q1', role: 'user', content: '## Why not SSO?\nsecond line', createdAt: '' }, assistant('m1', 'Latency.')],
+      });
+      unit.threads = [t];
+      renderInUnit(<ThreadView thread={t} />, unit);
+      expect(document.querySelectorAll('.thread-head button')).toHaveLength(1);
+      expect(toggle().getAttribute('aria-expanded')).toBe('true');
+      expect(parts()).toEqual(['icon', 'status-pill status-awaiting', 'thread-summary', 'thread-count']);
+      expect(toggle().querySelector('.thread-summary')!.textContent).toBe('Why not SSO?');
+      expect(toggle().querySelector('.thread-count')!.textContent).toBe('2 messages');
+      fireEvent.click(toggle());
+      expect(toggle().getAttribute('aria-expanded')).toBe('false');
+      expect(toggle().querySelector('.thread-summary')!.textContent).toBe('Why not SSO?');
+      expect(document.querySelector('.thread-body')).toBeNull();
+    });
+
+    it('cuts a long question at 80 characters', () => {
+      const unit = makeUnit();
+      const t = makeThread('t1', anchorOn(unit), { messages: [{ id: 'q1', role: 'user', content: 'x'.repeat(200), createdAt: '' }] });
+      unit.threads = [t];
+      renderInUnit(<ThreadView thread={t} />, unit);
+      expect(toggle().querySelector('.thread-summary')!.textContent).toBe(`${'x'.repeat(80)}…`);
+    });
+
+    it('still shows the state and the count when the question is blank', () => {
+      const unit = makeUnit();
+      const t = makeThread('t1', anchorOn(unit), { status: 'draft', sessionId: null, messages: [{ id: 'q1', role: 'user', content: '  \n ', createdAt: '' }] });
+      unit.threads = [t];
+      renderInUnit(<ThreadView thread={t} />, unit);
+      expect(parts()).toEqual(['icon', 'status-pill status-draft', 'thread-count']);
+      expect(toggle().querySelector('.thread-count')!.textContent).toBe('1 message');
+    });
+  });
+
   describe('reveal animation', () => {
-    const expandButton = () => screen.getByRole('button', { name: 'Expand' });
-    const collapseButton = () => screen.getByRole('button', { name: 'Collapse' });
+    const expandButton = () => document.querySelector<HTMLButtonElement>('.thread-toggle')!;
+    const collapseButton = () => document.querySelector<HTMLButtonElement>('.thread-toggle')!;
     const body = () => document.querySelector('.thread-body');
 
     it('does not animate a thread that is open on first render', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReviewUnit, ThreadStatus } from '../../src/shared/types.js';
-import { detectCompletions, latestFollowUp, mergeSeen, stackCompletions, threadChain, unshown, type Completion } from '../../src/web/notifications.js';
+import { MAX_ERRORS, detectCompletions, latestFollowUp, mergeSeen, stackCompletions, stackErrors, threadChain, unshown, type Completion } from '../../src/web/notifications.js';
 import { anchorOn, assistant, makeThread, makeUnit } from './fixtures.js';
 
 const NOW = 1_000;
@@ -134,5 +134,39 @@ describe('latestFollowUp', () => {
   it('gives the newest follow-up and its answer', () => {
     expect(latestFollowUp(thread([q('q1'), assistant('a1', 'A'), q('q2'), assistant('a2', 'B'), q('q3'), assistant('a3', 'C')]))).toEqual({ questionId: 'q3', answerId: 'a3' });
     expect(latestFollowUp(thread([q('q1'), assistant('a1', 'A'), q('q2')]))).toEqual({ questionId: 'q2' });
+  });
+});
+
+describe('stackErrors', () => {
+  it('adds a failure as the newest', () => {
+    expect(stackErrors(stackErrors([], 'a', 1), 'b', 2)).toEqual([
+      { message: 'a', count: 1, at: 1 },
+      { message: 'b', count: 1, at: 2 },
+    ]);
+  });
+  it('counts the same message on one card, makes it the newest, and leaves the old list alone', () => {
+    const before = stackErrors(stackErrors([], 'a', 1), 'b', 2);
+    expect(stackErrors(before, 'a', 3)).toEqual([
+      { message: 'b', count: 1, at: 2 },
+      { message: 'a', count: 2, at: 3 },
+    ]);
+    expect(before).toEqual([
+      { message: 'a', count: 1, at: 1 },
+      { message: 'b', count: 1, at: 2 },
+    ]);
+  });
+  it('keeps every failure until dismissed; only past 20 different ones is the oldest dropped, as a memory bound', () => {
+    let stack: ReturnType<typeof stackErrors> = [];
+    for (let i = 0; i < MAX_ERRORS; i++) stack = stackErrors(stack, `e${i}`, i);
+    expect(MAX_ERRORS).toBe(20);
+    expect(stack).toHaveLength(20);
+    expect(stack[0]!.message).toBe('e0');
+    stack = stackErrors(stack, 'one more', 99);
+    expect(stack).toHaveLength(20);
+    expect(stack[0]!.message).toBe('e1');
+    expect(stack.at(-1)!.message).toBe('one more');
+  });
+  it('keeps a failure that has no message', () => {
+    expect(stackErrors([], '', 7)).toEqual([{ message: '', count: 1, at: 7 }]);
   });
 });
