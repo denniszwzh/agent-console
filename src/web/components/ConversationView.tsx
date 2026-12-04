@@ -37,6 +37,15 @@ interface TempTab {
   turnNumber: number;
 }
 
+/** A place to go to: a clicked notification (the focus prop) or a conclusion-bar chip. */
+interface Jump {
+  unitId: string;
+  threadId?: string;
+  /** Show the thread from its top rather than its newest follow-up. */
+  threadTop?: boolean;
+  seq: number;
+}
+
 interface Props {
   session: SessionSummary | undefined;
   /** The session's replies, oldest first. */
@@ -81,6 +90,9 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   });
   const [newTurn, setNewTurn] = useState(false);
   const [reveal, setReveal] = useState<Reveal | null>(null);
+  const [jump, setJump] = useState<Jump | null>(null);
+  /** Only grows, so every request (even to the same place) is a new one. */
+  const jumpSeq = useRef(0);
 
   const streamRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -370,24 +382,32 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     [select],
   );
 
-  // A notification was clicked: open the place it points to, unfold the thread, and scroll it into view.
+  // A notification was clicked: it is a jump like the conclusion bar's chips.
   const focusSeq = focus?.seq;
   useEffect(() => {
-    if (!focus) return;
+    if (focus) setJump({ unitId: focus.unitId, threadId: focus.threadId, seq: ++jumpSeq.current });
+    // Only a new notification click is a request; later renders must not repeat it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusSeq]);
+
+  // Open the place a jump points to, unfold the thread, and scroll it into view.
+  const jumpSeqNow = jump?.seq;
+  useEffect(() => {
+    if (!jump) return;
     const list = unitsRef.current;
-    const index = list.findIndex((u) => u.id === focus.unitId);
+    const index = list.findIndex((u) => u.id === jump.unitId);
     if (index < 0) return;
     const unit = list[index];
-    const thread = focus.threadId ? unit.threads.find((t) => t.id === focus.threadId) : undefined;
+    const thread = jump.threadId ? unit.threads.find((t) => t.id === jump.threadId) : undefined;
     const root = thread ? rootSourceId(unit, thread) : unit.reply.id;
     if (root === unit.reply.id) select(STREAM);
     else onOpenFile(unit.id, root);
     if (index === list.length - 1) setNewTurn(false);
     if (index < firstRef.current) setFirstIndex(index);
-    if (thread) setReveal({ threadIds: new Set(threadChain(unit, thread.id)), seq: focus.seq });
+    if (thread) setReveal({ threadIds: new Set(threadChain(unit, thread.id)), seq: jump.seq });
 
     // After follow-ups, the newest exchange is what finished: show its question, with the answer flashed.
-    const followUp = thread ? latestFollowUp(thread) : null;
+    const followUp = thread && !jump.threadTop ? latestFollowUp(thread) : null;
     const byData = (selector: string, key: 'threadId' | 'unitId' | 'messageId', value: string) =>
       [...document.querySelectorAll<HTMLElement>(selector)].find((e) => e.dataset[key] === value);
     const find = () => {
@@ -441,7 +461,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     };
     // Only a new request moves the view; later renders must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusSeq]);
+  }, [jumpSeqNow]);
 
   const close = (id: string) => {
     if (isPreviewId(id)) removePreview(id);
@@ -616,7 +636,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
           )}
           {latest && latestReviewable && (
             <UnitProvider unit={latest} actions={actionsFor(latest)}>
-              <ConclusionBar />
+              <ConclusionBar onShowThread={(threadId) => setJump({ unitId: latest.id, threadId, threadTop: true, seq: ++jumpSeq.current })} />
             </UnitProvider>
           )}
         </div>

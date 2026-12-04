@@ -373,3 +373,18 @@ describe('code and file view', () => {
     expect(css('.code-block.numbered .ln', 'opacity')).toBeUndefined();
   });
 });
+
+describe('conclusion bar', () => {
+  it('makes each state chip a 24px target in its state colour', () => {
+    expect(css('.bar-chip', 'min-height')).toBe('1.5rem');
+    expect(css('.bar-chip', 'font-size')).toBe('var(--fs-xs)');
+    expect(css('.bar-chip', 'color')).toBe('var(--muted)');
+    expect(css('.bar-chip-answered, .bar-chip-answering', 'background')).toBe('var(--accent-soft)');
+    expect(css('.bar-chip-answered, .bar-chip-answering', 'color')).toBe('var(--accent-strong)');
+    expect(css('.bar-chip-error', 'color')).toBe('var(--danger)');
+  });
+  it('stacks the chips and a full-width button in the compact layout', () => {
+    expect(css('.layout-compact .bar-row', 'flex-direction')).toBe('column');
+    expect(css('.layout-compact .bar-row', 'align-items')).toBe('stretch');
+  });
+});

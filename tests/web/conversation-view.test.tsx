@@ -38,10 +38,12 @@ afterAll(() => {
     if (d) Object.defineProperty(HTMLElement.prototype, name, d);
     else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
   }
+  delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
 });
 afterEach(() => {
   cleanup();
   extra = 0;
+  scrolled.length = 0;
   vi.unstubAllGlobals();
 });
 
@@ -62,6 +64,18 @@ const scrollTo = (top: number) => {
   fireEvent.wheel(stream());
   fireEvent.scroll(stream());
 };
+const frames = async () => {
+  await act(async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+  });
+};
+/** Elements scrolled into view, in order. */
+const scrolled: Element[] = [];
+beforeEach(() => {
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this);
+  };
+});
 
 describe('ConversationView', () => {
   it('renders turns oldest first with the stream tab selected', () => {
@@ -509,24 +523,6 @@ describe('reading width', () => {
 });
 
 describe('ConversationView notification focus', () => {
-  const frames = async () => {
-    await act(async () => {
-      for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(() => r(undefined)));
-    });
-  };
-  const scrolled: Element[] = [];
-  beforeAll(() => {
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this);
-    };
-  });
-  afterAll(() => {
-    delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
-  });
-  afterEach(() => {
-    scrolled.length = 0;
-  });
-
   const threaded = (messages: Parameters<typeof makeThread>[2]['messages']) => {
     const base = turn(0, { status: 'open' });
     return [{ ...base, threads: [makeThread('t1', anchorOn(base), { unitId: base.id, messages })] }];
@@ -575,9 +571,6 @@ describe('ConversationView notification focus', () => {
 describe('ConversationView file previews', () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
-  });
-  afterEach(() => {
-    delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
   });
 
   const CONTENT = ['one', 'two', 'three', 'four', 'five', 'six'].join('\n');
@@ -748,5 +741,56 @@ describe('ConversationView file previews', () => {
     expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText("This file may hold secrets and is not shown")).toBeTruthy();
     expect(stream().hidden).toBe(true);
+  });
+});
+
+describe('ConversationView conclusion-bar chips', () => {
+  const followedUp = [
+    { id: 'q1', role: 'user' as const, content: 'First?', createdAt: '' },
+    assistant('a1', 'First answer.'),
+    { id: 'q2', role: 'user' as const, content: 'Second?', createdAt: '' },
+    assistant('a2', 'Second answer.'),
+  ];
+  const toggleOf = (id: string) => document.querySelector<HTMLButtonElement>(`[data-thread-id="${id}"] .thread-toggle`)!;
+
+  it('a chip shows the first thread of that state from its top, unfolded and flashed', async () => {
+    const base = turn(0, { status: 'open' });
+    const threads = [
+      makeThread('low', anchorOn(base, 2), { unitId: base.id }),
+      makeThread('high', anchorOn(base, 1), { unitId: base.id, messages: followedUp }),
+    ];
+    view([{ ...base, threads }]);
+    fireEvent.click(toggleOf('high'));
+    expect(toggleOf('high').getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: '2 answered' }));
+    await frames();
+    const target = scrolled.at(-1) as HTMLElement;
+    expect(target.dataset.threadId).toBe('high');
+    expect(target.dataset.messageId).toBeUndefined();
+    expect(toggleOf('high').getAttribute('aria-expanded')).toBe('true');
+    expect(target.classList.contains('flash-target')).toBe(true);
+  });
+
+  it('a chip for a thread on a file opens that file tab', async () => {
+    const base = turn(0, { status: 'open' });
+    const content = 'const a = 1;';
+    base.files = [{ id: 'f1', kind: 'file', path: 'src/x.ts', content, language: 'ts', blocks: splitBlocks(content, 'text') }];
+    const onFile = { ...anchorOn(base), sourceId: 'f1', blockId: base.files[0].blocks[0].id };
+    view([{ ...base, threads: [makeThread('t1', onFile, { unitId: base.id, status: 'draft', sessionId: null })] }]);
+    fireEvent.click(screen.getByRole('button', { name: '1 draft' }));
+    await frames();
+    expect(screen.getByRole('tab', { name: /x\.ts/ }).getAttribute('aria-selected')).toBe('true');
+    expect((scrolled.at(-1) as HTMLElement).dataset.threadId).toBe('t1');
+  });
+
+  it('pressing the same chip again goes there again', async () => {
+    const base = turn(0, { status: 'open' });
+    view([{ ...base, threads: [makeThread('t1', anchorOn(base), { unitId: base.id })] }]);
+    fireEvent.click(screen.getByRole('button', { name: '1 answered' }));
+    await frames();
+    const before = scrolled.length;
+    fireEvent.click(screen.getByRole('button', { name: '1 answered' }));
+    await frames();
+    expect(scrolled.length).toBe(before + 1);
   });
 });

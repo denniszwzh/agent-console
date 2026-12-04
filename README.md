@@ -472,9 +472,10 @@ Select text in a reply, a changed file or an answer (or use the Ask button besid
 forked from that answer's session. In an answered thread, **Follow up** continues in the same fork. Each thread is sent on
 its own, whenever you like; there are no drafts to collect first.
 
-Nothing goes back to the main session until you press **Integrate conclusions** at the bottom right of the conversation. It can be
-pressed when the latest reply is still under review, at least one thread has its answer, and no thread is still being
-answered (the bar says how many are). Agent Console then writes a one-line conclusion for every answered thread,
+Nothing goes back to the main session until you press **Integrate conclusions** at the bottom right of the conversation. The
+bar lists the latest reply's threads by state (answered, answering, draft, error); click one to go to the first thread in
+that state. Integrating needs at least one answered thread and no thread still being answered: if you press the button
+before that, nothing is sent and the bar says what to wait for. Agent Console then writes a one-line conclusion for every answered thread,
 reusing each thread's fork (children first, so a parent's conclusion includes its children's), and submits them
 together. Threads whose answer failed, and unsent drafts left from older versions, are left out and do not block it.
 While it runs, the bar shows the progress and the threads cannot be changed. If a conclusion fails, the integration

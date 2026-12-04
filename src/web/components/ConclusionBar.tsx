@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { carriedByAncestor, integrationState } from '../../shared/gate.js';
 import type { ReviewUnit, Thread } from '../../shared/types.js';
 import { firstLine } from '../labels.js';
+import { threadsInReadingOrder } from '../thread-order.js';
 import { fire, useUnit } from '../unit-context.js';
 import { Callout } from './Callout.js';
 import { CopyButton } from './CopyButton.js';
@@ -63,8 +64,24 @@ function CodexDelivery({ unit }: { unit: ReviewUnit }) {
   );
 }
 
-/** The single action of a turn under review: conclude every answered thread and hand them back. */
-export function ConclusionBar() {
+const CHIPS = [
+  { key: 'answered', statuses: ['awaiting', 'resolved'] },
+  { key: 'answering', statuses: ['answering'] },
+  { key: 'draft', statuses: ['draft'] },
+  { key: 'error', statuses: ['error'] },
+] as const;
+
+/** Why integrating cannot start yet (the button was pressed too early). */
+function tooEarlyReason(answering: number): string {
+  if (answering > 0) return `Wait for ${answering} ${answering === 1 ? 'thread' : 'threads'} still being answered.`;
+  return 'Ask at least one question and wait for its answer first.';
+}
+
+/**
+ * The single action of a turn under review: conclude every answered thread and hand them back.
+ * `onShowThread` is called with the id of the thread a state chip leads to.
+ */
+export function ConclusionBar({ onShowThread }: { onShowThread?(threadId: string): void }) {
   const { unit, actions } = useUnit();
   const [expanded, setExpanded] = useState(false);
   const state = integrationState(unit);
@@ -73,11 +90,16 @@ export function ConclusionBar() {
   // Children are folded into their nearest concluded ancestor, as in the bundle.
   const concluded = unit.threads.filter((t) => t.status === 'resolved' && !carriedByAncestor(unit.threads, t));
 
-  let reason = '';
-  if (!submitted && !integrating) {
-    if (state.answering > 0) reason = `${state.answering} still answering`;
-    else if (state.answered === 0) reason = 'No answered threads yet';
-  }
+  // Set when the button was pressed while integrating was not possible; cleared once it is.
+  const [asked, setAsked] = useState(false);
+  if (asked && state.canIntegrate) setAsked(false);
+
+  const showChips = unit.status === 'open' && !integrating;
+  const ordered = showChips ? threadsInReadingOrder(unit) : [];
+  const chips = CHIPS.map((chip) => {
+    const threads = ordered.filter((t) => (chip.statuses as readonly string[]).includes(t.status));
+    return { key: chip.key, count: threads.length, first: threads[0] };
+  }).filter((chip) => chip.count > 0);
 
   return (
     <footer className="conclusion-bar">
@@ -100,17 +122,31 @@ export function ConclusionBar() {
             Integrating conclusions… ({state.concluded}/{state.total})
           </span>
         ) : (
-          <span className="bar-status muted">{state.answered > 0 ? `${state.answered} answered` : ''}</span>
+          <div className="bar-chips">
+            {chips.map((chip) => (
+              <button key={chip.key} type="button" className={`bar-chip bar-chip-${chip.key}`} onClick={() => onShowThread?.(chip.first.id)}>
+                {chip.key === 'answering' && <span className="responding-dot" aria-hidden="true" />}
+                {chip.count} {chip.key}
+              </button>
+            ))}
+          </div>
         )}
         <span className="spacer" />
-        {reason && <span className="bar-reason muted">{reason}</span>}
+        {asked && !submitted && !integrating && (
+          <span className="bar-reason" role="status">
+            {tooEarlyReason(state.answering)}
+          </span>
+        )}
         {!submitted && (
           <button
             type="button"
             className="btn primary"
-            disabled={!state.canIntegrate}
+            disabled={integrating}
             title="Write a one-line conclusion for each answered thread and pass them to the main session with your next message"
-            onClick={() => fire(actions.integrate())}
+            onClick={() => {
+              if (!state.canIntegrate) setAsked(true);
+              else fire(actions.integrate());
+            }}
           >
             {integrating ? 'Integrating…' : 'Integrate conclusions'}
           </button>

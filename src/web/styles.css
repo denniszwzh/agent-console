@@ -1703,6 +1703,38 @@ html {
 .bar-row .spacer {
   flex: 1;
 }
+.bar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.bar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 1.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.bar-chip:hover {
+  border-color: currentColor;
+}
+.bar-chip-answered,
+.bar-chip-answering {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.bar-chip-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
 .conclusion-list {
   max-height: 40vh;
   overflow-y: auto;
@@ -1787,6 +1819,13 @@ html {
 }
 .layout-compact .conclusion-bar {
   padding: 0.5rem 0.75rem;
+}
+.layout-compact .bar-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+.layout-compact .bar-row .btn {
+  justify-content: center;
 }
 
 /* Main session working on a turn (prompt hook → Stop hook). */
@@ -2221,7 +2260,7 @@ body.reading-resizing {
 }
 .bar-reason {
   font-size: var(--fs-sm);
-  margin-right: 0.6rem;
+  color: var(--text-soft);
 }
 
 /* ---- Notifications ------------------------------------------------------ */
