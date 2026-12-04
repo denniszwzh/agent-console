@@ -40,7 +40,7 @@ describe('Skeleton', () => {
   });
 
   it('draws a title bar and lines of different lengths for each kind', () => {
-    const count = (kind: 'conversation' | 'file') => {
+    const count = (kind: 'conversation' | 'file' | 'sidebar') => {
       const { container, unmount } = render(<Skeleton kind={kind} />);
       wait(300);
       const widths = [...container.querySelectorAll<HTMLElement>('.skeleton-line')].map((l) => l.style.width);
@@ -50,6 +50,7 @@ describe('Skeleton', () => {
     };
     expect(count('conversation')).toEqual({ heads: 1, lines: 6, distinct: 6 });
     expect(count('file')).toEqual({ heads: 1, lines: 8, distinct: 8 });
+    expect(count('sidebar')).toEqual({ heads: 1, lines: 4, distinct: 4 });
   });
 
   it('cancels its own timer when the load finishes before the delay, and draws nothing afterwards', () => {

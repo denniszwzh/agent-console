@@ -9,6 +9,8 @@ let sessions: SessionSummary[] = [];
 let unitsGate: Promise<void> = Promise.resolve();
 /** Set by a test to stand in for a server that cannot be reached. */
 let failSessions = false;
+/** Held open by a test to keep the session list itself from arriving. */
+let sessionsGate: Promise<void> = Promise.resolve();
 
 vi.mock('../../src/web/api.js', async (orig) => ({
   ...(await orig<typeof import('../../src/web/api.js')>()),
@@ -17,6 +19,7 @@ vi.mock('../../src/web/api.js', async (orig) => ({
     saveUiSettings: async () => ({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' }),
     authMode: async () => ({ mode: 'token' }),
     sessions: async () => {
+      await sessionsGate;
       if (failSessions) throw new Error('server unreachable');
       return sessions;
     },
@@ -40,6 +43,7 @@ beforeEach(() => {
   sessions = [{ sessionId: 's1', agent: 'claude', cwd: 'C:/work', lastActivity: '2026-11-16T05:00:00.000Z', title: 'one' }];
   unitsGate = Promise.resolve();
   failSessions = false;
+  sessionsGate = Promise.resolve();
 });
 afterEach(cleanup);
 
@@ -90,5 +94,38 @@ describe('App while loading', () => {
     render(<App />);
     expect(await screen.findByText('Select a conversation in the sidebar to start reviewing.')).toBeTruthy();
     expect(document.querySelector('.skeleton')).toBeNull();
+  });
+
+  it('shows the sidebar as loading until the list arrives, never "No replies yet"', async () => {
+    let open!: () => void;
+    sessionsGate = new Promise<void>((r) => {
+      open = r;
+    });
+    render(<App />);
+    expect(document.querySelector('.sidebar .skeleton-sidebar')!.getAttribute('aria-busy')).toBe('true');
+    expect(screen.queryByText(/No replies yet/)).toBeNull();
+    await act(async () => {
+      open();
+    });
+    await screen.findByText('work', { selector: '.project-name' });
+    expect(document.querySelector('.skeleton-sidebar')).toBeNull();
+  });
+
+  it('says in the sidebar that the load failed, and loads again on Retry', async () => {
+    failSessions = true;
+    render(<App />);
+    expect(await screen.findByText('The conversations could not be loaded.')).toBeTruthy();
+    expect(screen.queryByText(/No replies yet/)).toBeNull();
+    failSessions = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('work', { selector: '.project-name' });
+    expect(screen.queryByText('The conversations could not be loaded.')).toBeNull();
+  });
+
+  it('pin: with no sessions at all, the sidebar says so once the load is done', async () => {
+    sessions = [];
+    render(<App />);
+    expect(await screen.findByText(/^No replies yet\./)).toBeTruthy();
+    expect(document.querySelector('.skeleton-sidebar')).toBeNull();
   });
 });

@@ -513,3 +513,47 @@ describe('Sidebar foot', () => {
     expect(renderSidebar().container.querySelector('.sidebar-foot')).toBeNull();
   });
 });
+
+describe('Sidebar while the list loads', () => {
+  const NONE = { sessions: [], unitsBySession: {} };
+
+  it('is busy and readable as "Loading" instead of claiming there are no replies', () => {
+    const { container } = renderSidebar({ ...NONE, listState: 'loading' });
+    const skeleton = container.querySelector('.skeleton-sidebar')!;
+    expect(skeleton.getAttribute('aria-busy')).toBe('true');
+    expect(skeleton.textContent).toBe('Loading');
+    expect(screen.queryByText(/No replies yet/)).toBeNull();
+  });
+
+  it('says the load failed instead of claiming there are no replies', () => {
+    const { container } = renderSidebar({ ...NONE, listState: 'failed' });
+    expect(screen.getByText('The conversations could not be loaded.').className).toBe('sidebar-empty');
+    expect(container.querySelector('.skeleton')).toBeNull();
+    expect(screen.queryByText(/No replies yet/)).toBeNull();
+  });
+
+  it('pin: says there are no replies yet once the load is done, and by default', () => {
+    renderSidebar({ ...NONE, listState: 'ready' });
+    expect(screen.getByText(/^No replies yet\./)).toBeTruthy();
+    cleanup();
+    const { container } = renderSidebar(NONE);
+    expect(screen.getByText(/^No replies yet\./)).toBeTruthy();
+    expect(container.querySelector('.skeleton')).toBeNull();
+  });
+
+  it('lists the sessions it has in every state: the list may arrive before the rest', () => {
+    for (const listState of ['loading', 'failed', 'ready'] as const) {
+      const { container } = renderSidebar({ listState });
+      expect(names(container)).toEqual(['a', 'b', 'c']);
+      expect(container.querySelector('.skeleton')).toBeNull();
+      expect(container.querySelector('.sidebar-empty')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('keeps the toolbar and the foot while loading', () => {
+    renderSidebar({ ...NONE, listState: 'loading', onSignOut: () => {} });
+    expect(screen.getByRole('button', { name: 'Collapse all' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  });
+});

@@ -469,6 +469,7 @@ export function App() {
           onMoveProject={(move, presentKeys) => ui.change({ kind: 'move', move, presentKeys })}
           responding={respondingIds}
           unitsBySession={shownUnits}
+          listState={loaded ? 'ready' : loadFailed ? 'failed' : 'loading'}
           selectedSession={selected}
           drawer={layout.compact}
           onHide={layout.hide}

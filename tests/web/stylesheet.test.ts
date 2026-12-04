@@ -551,6 +551,10 @@ describe('skeleton', () => {
     expect(css('.layout-compact .skeleton-conversation', 'padding')).toBe('var(--space-3) var(--space-2)');
     expect(css('.skeleton-file', 'padding')).toBeUndefined();
   });
+  it('lines the sidebar skeleton up with the session rows', () => {
+    expect(css('.skeleton-sidebar', 'padding')).toBe('var(--space-1) var(--space-3)');
+    expect(section('Skeleton')).toMatch(/^\.skeleton-sidebar \{/m);
+  });
   it('lives in its own section, before the Settings dialog section', () => {
     const raw = readCss('styles.css');
     expect(raw.indexOf('/* ---- Skeleton')).toBeGreaterThan(raw.indexOf('/* ---- Notifications'));

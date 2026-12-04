@@ -2542,12 +2542,16 @@ body.reading-resizing {
 
 /* ---- Skeleton ----------------------------------------------------------- */
 
-/* Stands in for a conversation or a file while it loads. The bars appear only after 300 ms (Skeleton.tsx). */
+/* Stands in for a conversation, a file or the session list while it loads. The bars appear only after 300 ms (Skeleton.tsx). */
 .skeleton-conversation {
   padding: var(--space-4) var(--space-5);
 }
 .layout-compact .skeleton-conversation {
   padding: var(--space-3) var(--space-2);
+}
+/* In the sidebar, while the session list itself is on its way. */
+.skeleton-sidebar {
+  padding: var(--space-1) var(--space-3);
 }
 .skeleton-body {
   display: flex;

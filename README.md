@@ -409,12 +409,13 @@ the conclusion bar: click it to go there, or dismiss it. An action that fails (a
 question the server refuses) shows a card with a red edge on top of the same stack. It stays until you dismiss it,
 and the same failure happening again is counted on its card instead of being shown twice.
 
-While the conversations or a file preview load, a grey placeholder is shown (only when loading takes longer than about
-a third of a second). If the first load fails, the main view says "Could not load the conversations." with a **Retry**
-button, the reason is on an error card, and the panel also loads again by itself when a lost connection to the server
-comes back. On screens up to 480px wide the header shows the title and the agent only (the worktree name is hidden; it
-is still listed in the sidebar), and on touch screens the buttons, tabs and thread heads of the main view are at least
-40px tall.
+While the session list, the conversations or a file preview load, a grey placeholder is shown (only when loading takes
+longer than about a third of a second); the sidebar does not say "No replies yet" before the list has arrived. If the
+first load fails, the main view says "Could not load the conversations." with a **Retry** button, the sidebar says
+"The conversations could not be loaded.", the reason is on an error card, and the panel also loads again by itself
+when a lost connection to the server comes back. On screens up to 480px wide the header shows the title and the agent
+only (the worktree name is hidden; it is still listed in the sidebar), and on touch screens the buttons, tabs and
+thread heads of the main view are at least 40px tall.
 
 The prompts come from the agent's transcript. The server reads them when a reply arrives, and fills in earlier
 replies in the background after it starts. It skips text the agents inject (system reminders, environment context,

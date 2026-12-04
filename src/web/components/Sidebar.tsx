@@ -16,6 +16,7 @@ import {
 import { answeringThreadCount } from '../unit-context.js';
 import { Icon } from './Icon.js';
 import { useNow } from './Responding.js';
+import { Skeleton } from './Skeleton.js';
 import { SidebarToolbar } from './SidebarToolbar.js';
 import { ThemeSwitch } from './ThemeSwitch.js';
 import { WorktreeChip } from './WorktreeChip.js';
@@ -38,6 +39,8 @@ interface Props {
   /** Session ids whose main session is working on a turn right now. */
   responding?: ReadonlySet<string>;
   unitsBySession: Record<string, ReviewUnit[] | undefined>;
+  /** Where the first load stands. Until it is `ready`, an empty list is not yet "no replies". Defaults to `ready`. */
+  listState?: 'loading' | 'failed' | 'ready';
   selectedSession: string | null;
   onSelect(sessionId: string): void;
   /** Hides the sidebar (collapse when docked, close when shown as a drawer). */
@@ -100,6 +103,7 @@ export function Sidebar({
   onMoveProject,
   responding,
   unitsBySession,
+  listState = 'ready',
   selectedSession,
   onSelect,
   onHide,
@@ -326,7 +330,9 @@ export function Sidebar({
         onCollapseAll={() => setAll(new Set(allGroups.map((g) => g.key)))}
         onExpandAll={() => setAll(new Set())}
       />
-      {sessions.length === 0 && (
+      {sessions.length === 0 && listState === 'loading' && <Skeleton kind="sidebar" />}
+      {sessions.length === 0 && listState === 'failed' && <p className="sidebar-empty">The conversations could not be loaded.</p>}
+      {sessions.length === 0 && listState === 'ready' && (
         <p className="sidebar-empty">No replies yet. Talk to Claude Code or Codex in the terminal and the replies show up here.</p>
       )}
       {sessions.length > 0 && shownSessions.length === 0 && (
