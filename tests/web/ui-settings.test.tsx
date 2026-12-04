@@ -42,6 +42,7 @@ const settings = (revision: number, projectOrder: string[] = [], recentDays: num
   projectOrder,
   recentDays,
   recentDaysOptions: [1, 3, 7, 14, 30],
+  theme: 'system',
 });
 
 /** The error the client throws for a 409 whose body is the server's current settings. */
@@ -214,7 +215,7 @@ describe('useUiSettings', () => {
     act(() => s.hook.result.current.change(intent));
     expect(s.puts[0].patch).toEqual({ revision: 3, projectOrder: ['b', 'a'] });
     await act(async () =>
-      s.puts[0].reject(new ApiError('conflict', 409, undefined, { revision: 9, projectOrder: ['x', 'a', 'b'], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] })),
+      s.puts[0].reject(new ApiError('conflict', 409, undefined, { revision: 9, projectOrder: ['x', 'a', 'b'], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' })),
     );
     expect(s.puts).toHaveLength(2);
     expect(s.puts[1].patch).toEqual({ revision: 9, projectOrder: applyMove(['x', 'a', 'b'], ['a', 'b'], intent.move) });

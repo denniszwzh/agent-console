@@ -21,7 +21,7 @@ vi.mock('../../src/web/api.js', async (orig) => {
       sessions: async () => sessions,
       activity: async () => [],
       units: async () => [],
-      uiSettings: async () => ({ revision: 1, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] }),
+      uiSettings: async () => ({ revision: 1, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' }),
       saveUiSettings: (...a: unknown[]) => h.saveUiSettings(...a),
     },
     subscribeEvents: () => () => {},
@@ -43,7 +43,7 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
   h.saveUiSettings
     .mockReset()
-    .mockResolvedValue({ revision: 2, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 10, 14, 30] });
+    .mockResolvedValue({ revision: 2, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 10, 14, 30], theme: 'system' });
 });
 afterEach(cleanup);
 

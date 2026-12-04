@@ -1,3 +1,11 @@
+/** How the panel is coloured: follow the system, or always light or dark. */
+export type Theme = 'system' | 'light' | 'dark';
+export const THEMES: readonly Theme[] = Object.freeze(['system', 'light', 'dark'] as const);
+
+export function isValidTheme(v: unknown): v is Theme {
+  return typeof v === 'string' && (THEMES as readonly string[]).includes(v);
+}
+
 /** Sidebar settings stored on the server and shared by every client. */
 export interface UiSettings {
   /** Bumped on every successful write; a PUT must carry the revision it was based on. */
@@ -8,6 +16,8 @@ export interface UiSettings {
   recentDays: number | null;
   /** The day counts offered in the sidebar's day menu, ascending; "All time" is always offered on top of them. */
   recentDaysOptions: number[];
+  /** Light, dark, or whatever the system uses. */
+  theme: Theme;
 }
 
 export interface UiSettingsPatch {
@@ -15,6 +25,7 @@ export interface UiSettingsPatch {
   projectOrder?: string[];
   recentDays?: number | null;
   recentDaysOptions?: number[];
+  theme?: Theme;
 }
 
 export const DEFAULT_RECENT_DAYS_OPTIONS: readonly number[] = Object.freeze([1, 3, 7, 14, 30]);
@@ -25,6 +36,7 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   projectOrder: [],
   recentDays: null,
   recentDaysOptions: [...DEFAULT_RECENT_DAYS_OPTIONS],
+  theme: 'system',
 };
 
 export const MAX_RECENT_DAYS = 365;
@@ -70,7 +82,8 @@ export function isUiSettings(v: unknown): v is UiSettings {
     isValidRevision(v.revision) &&
     isValidProjectOrder(v.projectOrder) &&
     isValidRecentDays(v.recentDays) &&
-    isValidRecentDaysOptions(v.recentDaysOptions)
+    isValidRecentDaysOptions(v.recentDaysOptions) &&
+    isValidTheme(v.theme)
   );
 }
 
@@ -91,7 +104,16 @@ export function parseUiSettingsPatch(body: unknown): { ok: true; patch: UiSettin
     if (!isValidRecentDaysOptions(body.recentDaysOptions)) return { ok: false, error: 'recentDaysOptions is invalid' };
     patch.recentDaysOptions = sortDayOptions(body.recentDaysOptions);
   }
-  if (patch.projectOrder === undefined && patch.recentDays === undefined && patch.recentDaysOptions === undefined) {
+  if ('theme' in body && body.theme !== undefined) {
+    if (!isValidTheme(body.theme)) return { ok: false, error: 'theme is invalid' };
+    patch.theme = body.theme;
+  }
+  if (
+    patch.projectOrder === undefined &&
+    patch.recentDays === undefined &&
+    patch.recentDaysOptions === undefined &&
+    patch.theme === undefined
+  ) {
     return { ok: false, error: 'Nothing to change' };
   }
   return { ok: true, patch };

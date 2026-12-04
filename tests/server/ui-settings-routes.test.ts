@@ -47,7 +47,7 @@ describe('ui settings routes', () => {
   it('returns defaults', async () => {
     const res = await mk().app.inject({ method: 'GET', url: '/api/ui-settings', headers: AUTH });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30] });
+    expect(res.json()).toEqual({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' });
   });
 
   it('saves a patch and emits the new settings', async () => {
@@ -120,5 +120,19 @@ describe('ui settings routes', () => {
     await put(a.app, { revision: 0, recentDays: 14 });
     const res = await b.app.inject({ method: 'GET', url: '/api/ui-settings', headers: AUTH });
     expect(res.json()).toMatchObject({ revision: 1, recentDays: 14 });
+  });
+  it('saves the theme and emits it', async () => {
+    const { app, events } = mk();
+    const res = await put(app, { revision: 0, theme: 'dark' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().theme).toBe('dark');
+    expect(events).toEqual([{ type: 'ui-settings.updated', settings: res.json() }]);
+  });
+
+  it('pin: rejects a theme it does not know and writes nothing', async () => {
+    const { app, events } = mk();
+    for (const theme of ['blue', 'Dark', null, 1]) expect((await put(app, { revision: 0, theme })).statusCode).toBe(400);
+    expect(events).toEqual([]);
+    expect(existsSync(join(home, 'ui-settings.json'))).toBe(false);
   });
 });
