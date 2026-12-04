@@ -12,6 +12,8 @@ export const ErrorsContext = createContext<readonly ErrorNote[]>([]);
  * Each failure is an alert of its own, so a new one is announced alone, not together with those already shown.
  * The count is the card's running count: a failure first reported before the dialog opened that happens again while
  * it is open is listed here with every time it has happened, the same number its card shows.
+ * The outer element is what scrolls when a list is too long (full-screen diagram); the inner one reverses the order
+ * on screen, so the scroll starts at the newest.
  */
 export function DialogErrors() {
   const errors = useContext(ErrorsContext);
@@ -20,15 +22,17 @@ export function DialogErrors() {
   if (recent.length === 0) return null;
   return (
     <div className="dialog-errors">
-      {recent.map((e) => (
-        <p key={e.message} className="dialog-error" role="alert">
-          <Icon name="alert-triangle" size={14} />
-          <span>
-            {e.message || 'Action failed'}
-            {e.count > 1 ? ` (${e.count} times)` : ''}
-          </span>
-        </p>
-      ))}
+      <div className="dialog-errors-list">
+        {recent.map((e) => (
+          <p key={e.message} className="dialog-error" role="alert">
+            <Icon name="alert-triangle" size={14} />
+            <span>
+              {e.message || 'Action failed'}
+              {e.count > 1 ? ` (${e.count} times)` : ''}
+            </span>
+          </p>
+        ))}
+      </div>
     </div>
   );
 }

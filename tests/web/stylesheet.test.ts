@@ -532,9 +532,13 @@ describe('errors in dialogs', () => {
     // Never squeezed by the list it is in: a list that is too long scrolls.
     expect(css('.dialog-error', 'flex')).toBe('none');
     expect(css('.dialog-error .icon', 'color')).toBe('var(--danger)');
-    expect(css('.dialog-error', 'border-left')).toBe('3px solid var(--danger)');
+    expect(css('.dialog-error', 'border-left')).toBe('4px solid var(--danger)');
+    // The same edge width as the card in the stack.
+    expect(css('.dialog-error', 'border-left')!.split(' ')[0]).toBe(css('.notification', 'border-left')!.split(' ')[0]);
     // Newest on top, oldest first in the document: a repeat moves only its own alert.
-    expect(css('.dialog-errors', 'flex-direction')).toBe('column-reverse');
+    expect(css('.dialog-errors-list', 'display')).toBe('flex');
+    expect(css('.dialog-errors-list', 'flex-direction')).toBe('column-reverse');
+    expect(css('.dialog-errors-list', 'gap')).toBe('var(--space-1)');
     for (const theme of ['light', 'dark'] as const) {
       const t = themeTokens(theme);
       expect(contrast(t['--text']!, t['--danger-soft']!)).toBeGreaterThanOrEqual(4.5);
@@ -557,6 +561,15 @@ describe('errors in dialogs', () => {
     expect(css(sel, 'overflow-y')).toBe('auto');
     // Inside the two dialogs the dialog itself scrolls, so the list has no limit of its own there.
     expect(css('.dialog-errors', 'max-height')).toBeUndefined();
+  });
+  it('scrolls the outer element, never the reversed list, so a long list opens at the newest failure', () => {
+    expect(css('.diagram-overlay > .dialog-errors', 'overflow-y')).toBe('auto');
+    expect(css('.dialog-errors', 'flex-direction')).toBeUndefined();
+    expect(css('.dialog-errors', 'display')).toBeUndefined();
+    expect(css('.diagram-overlay > .dialog-errors', 'flex-direction')).toBeUndefined();
+    expect(css('.dialog-errors-list', 'overflow')).toBeUndefined();
+    expect(css('.dialog-errors-list', 'overflow-y')).toBeUndefined();
+    expect(css('.dialog-errors-list', 'max-height')).toBeUndefined();
   });
   it('keeps the rules in the Notifications section', () => {
     expect(section('Notifications')).toMatch(/^\.dialog-errors \{/m);

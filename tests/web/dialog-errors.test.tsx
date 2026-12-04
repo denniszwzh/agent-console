@@ -35,9 +35,14 @@ describe('errors while a dialog is open', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' }).contains(alert)).toBe(true);
     // The list itself is not an alert: each failure is, so a new one is announced alone.
     const list = alert.parentElement!;
-    expect(list.className).toBe('dialog-errors');
+    expect(list.className).toBe('dialog-errors-list');
     expect(list.hasAttribute('role')).toBe(false);
-    expect(list.previousElementSibling!.className).toBe('settings-head');
+    expect(list.children).toHaveLength(1);
+    const outer = list.parentElement!;
+    expect(outer.className).toBe('dialog-errors');
+    expect(outer.hasAttribute('role')).toBe(false);
+    expect(outer.children).toHaveLength(1);
+    expect(outer.previousElementSibling!.className).toBe('settings-head');
   });
 
   it('does not repeat a failure from before the dialog opened', () => {
@@ -83,8 +88,9 @@ describe('errors while a dialog is open', () => {
     rerender(provide([note('Connection lost', T0 + 1)], <ShortcutsDialog onClose={() => {}} />));
     const alert = screen.getByRole('alert');
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' }).contains(alert)).toBe(true);
-    expect(alert.parentElement!.className).toBe('dialog-errors');
-    expect(alert.parentElement!.previousElementSibling!.className).toBe('shortcuts-head');
+    expect(alert.parentElement!.className).toBe('dialog-errors-list');
+    expect(alert.parentElement!.parentElement!.className).toBe('dialog-errors');
+    expect(alert.parentElement!.parentElement!.previousElementSibling!.className).toBe('shortcuts-head');
   });
 
   it('shows them over a full-screen diagram, and only those reported since it went full screen', () => {
@@ -106,7 +112,7 @@ describe('errors while a dialog is open', () => {
     const abc = [note('A', T0 + 1), note('B', T0 + 2), note('C', T0 + 3)];
     rerender(provide(abc, settings));
     const [a, b, c] = [...document.querySelectorAll('.dialog-error')];
-    const list = document.querySelector('.dialog-errors')!;
+    const list = document.querySelector('.dialog-errors-list')!;
     const observer = new MutationObserver(() => {});
     observer.observe(list, { childList: true });
     rerender(provide(stackErrors(abc, 'A', T0 + 4), settings));
