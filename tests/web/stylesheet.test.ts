@@ -740,6 +740,14 @@ describe('theme switch', () => {
       expect(contrast(t['--muted']!, t['--surface']!)).toBeGreaterThanOrEqual(4.5);
     }
   });
+  it('marks the checked theme with a ring, not only a tint', () => {
+    expect(css(".theme-option[aria-checked='true']", 'box-shadow')).toBe('inset 0 0 0 1px var(--accent)');
+    for (const theme of ['light', 'dark'] as const) {
+      const t = themeTokens(theme);
+      expect(contrast(t['--accent']!, t['--accent-soft']!)).toBeGreaterThanOrEqual(3);
+      expect(contrast(t['--accent']!, t['--surface']!)).toBeGreaterThanOrEqual(3);
+    }
+  });
   it('shows keyboard focus on a segment', () => {
     expect(css('.theme-option:focus-visible', 'outline')).toBe('2px solid var(--accent)');
   });

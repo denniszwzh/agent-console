@@ -62,6 +62,32 @@ describe('ThemeSwitch', () => {
     expect(onChange).toHaveBeenLastCalledWith('light');
   });
 
+  it('pin: keeps the page from scrolling on the four arrow keys', () => {
+    render(<ThemeSwitch theme="light" onChange={() => {}} />);
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+      radio('Light').focus();
+      expect(fireEvent.keyDown(document.activeElement!, { key })).toBe(false);
+    }
+  });
+
+  it('leaves arrow keys with Alt, Ctrl or Meta to the browser', () => {
+    const onChange = vi.fn();
+    render(<ThemeSwitch theme="system" onChange={onChange} />);
+    for (const mod of ['altKey', 'ctrlKey', 'metaKey']) {
+      expect(fireEvent.keyDown(radio('System'), { key: 'ArrowRight', [mod]: true })).toBe(true);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('does not flip through the themes while an arrow key is held', () => {
+    const onChange = vi.fn();
+    render(<ThemeSwitch theme="system" onChange={onChange} />);
+    radio('System').focus();
+    expect(fireEvent.keyDown(radio('System'), { key: 'ArrowRight', repeat: true })).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(radio('System'));
+  });
+
   it('leaves other keys alone, so Tab leaves the group and page shortcuts still work', () => {
     const onChange = vi.fn();
     render(<ThemeSwitch theme="system" onChange={onChange} />);

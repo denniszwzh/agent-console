@@ -13,8 +13,11 @@ export function ThemeSwitch({ theme, onChange }: { theme: Theme; onChange(theme:
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-    if (step === 0) return;
+    // Alt+arrow is Back / Forward in the browser: leave modified arrows alone.
+    if (step === 0 || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
+    // A held key repeats; every change is a save, so only the first press counts.
+    if (e.repeat) return;
     const next = (index + step + OPTIONS.length) % OPTIONS.length;
     buttons.current[next]?.focus();
     onChange(OPTIONS[next]!.value);

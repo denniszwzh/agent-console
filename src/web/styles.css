@@ -696,6 +696,7 @@ html {
 .theme-option[aria-checked='true'] {
   background: var(--accent-soft);
   color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .theme-option:focus-visible {
   outline: 2px solid var(--accent);
