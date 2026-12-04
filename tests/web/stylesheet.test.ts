@@ -538,6 +538,9 @@ describe('touch targets', () => {
 
   it('keeps every coarse-pointer rule in one block, the last thing before the Settings dialog section', () => {
     expect(blocks).toHaveLength(1);
+    // A second query written differently (any-pointer: coarse, (hover: none) and (pointer: coarse), (pointer:coarse))
+    // would escape the block's scope test below.
+    expect(raw.match(/coarse/g)).toHaveLength(1);
     const end = blocks[0]!.index! + blocks[0]![0].length;
     expect(raw.slice(end).trimStart().startsWith('/* ---- Settings dialog')).toBe(true);
     expect(raw.indexOf('/* ---- Touch targets')).toBeGreaterThan(raw.indexOf('/* ---- Shortcuts dialog'));
@@ -572,6 +575,17 @@ describe('touch targets', () => {
     expect(at('.main .thread-toggle, .main .tab, .main .btn, .main .bar-chip, .main .diagram-btn, .notifications .btn', 'min-height')).toBe('2.5rem');
     expect(at('.main .diagram-btn', 'min-width')).toBe('2.5rem');
     expect(at('.main .bar-chip', 'padding')).toBe('0 var(--space-3)');
+  });
+
+  it('puts the diagram tools above a diagram instead of over it, where 40px buttons would not fit', () => {
+    expect(at('.main .diagram-toolbar', 'position')).toBe('static');
+    expect(at('.main .diagram-toolbar', 'flex-wrap')).toBe('wrap');
+    expect(at('.main .diagram-toolbar', 'max-width')).toBe('calc(100% - 0.8rem)');
+    expect(at('.main .diagram-toolbar', 'opacity')).toBe('1');
+    expect(at('.main .diagram-source', 'padding-top')).toBe('1rem');
+    expect(at('.main .diagram-zoom', 'min-width')).toBe('3.2rem');
+    expect(css('.diagram-toolbar', 'position')).toBe('absolute');
+    expect(css('.diagram-source', 'padding')).toBe('2.8rem 1rem 1rem');
   });
 
   it('pin: leaves the sizes for a mouse as they were', () => {

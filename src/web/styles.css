@@ -2585,6 +2585,22 @@ body.reading-resizing {
   .main .diagram-btn {
     min-width: 2.5rem;
   }
+  /* The percentage keeps its width, which the rule above would otherwise shrink. */
+  .main .diagram-zoom {
+    min-width: 3.2rem;
+  }
+  /* With 40px buttons the tools no longer fit over a narrow diagram: they sit above it and wrap. */
+  .main .diagram-toolbar {
+    position: static;
+    flex-wrap: wrap;
+    width: fit-content;
+    max-width: calc(100% - 0.8rem);
+    margin: 0.4rem 0.4rem 0;
+    opacity: 1;
+  }
+  .main .diagram-source {
+    padding-top: 1rem;
+  }
   .main .bar-chip {
     padding: 0 var(--space-3);
   }
