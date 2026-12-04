@@ -67,7 +67,6 @@ function mk(opts: { heartbeatMs?: number; port?: number; engine?: ThreadEngine; 
     bus,
     engine,
     config: { port: 4317, concurrency: 1, hardGate: true, runTimeoutMs: 600_000 },
-    codexQueue: async () => false,
     webRoot: join(home, 'no-web'),
     activity: opts.activity,
     heartbeatMs: opts.heartbeatMs,
@@ -105,7 +104,7 @@ describe('remote entry: route protection', () => {
     const api = routes.filter((r) => r.url.startsWith('/api/') && r.method !== 'HEAD');
     // Sanity: the enumeration saw the event stream and the unit/thread routes, but no hook route.
     expect(api.map((r) => `${r.method} ${r.url}`)).toEqual(
-      expect.arrayContaining(['GET /api/events', 'GET /api/sessions', 'POST /api/units/:id/integrate', 'POST /api/threads/:id/send']),
+      expect.arrayContaining(['GET /api/events', 'GET /api/sessions', 'POST /api/units/:id/threads', 'POST /api/threads/:id/send']),
     );
     expect(api.filter((r) => r.url.startsWith('/api/hooks/'))).toEqual([]);
     const leaks: string[] = [];
@@ -176,18 +175,16 @@ describe('remote entry: route protection', () => {
     expect((await a.inject({ method: 'GET', url: '/api/sessions', headers: withSession(id, { origin: 'https://ws1.corp:4318' }) })).statusCode).toBe(200);
   });
 
-  it('leaves the shared submitter and activity tracker to the local entry', async () => {
+  it('leaves the shared activity tracker to the local entry', async () => {
     const store = new UnitStore();
     const bus = new EventBus();
     const engine = new ThreadEngine(store, bus, {}, 1, { gitStatus: async () => null });
     const activity = new ActivityTracker(bus);
-    const setSubmitter = vi.spyOn(engine, 'setSubmitter');
     const closeActivity = vi.spyOn(activity, 'close');
     const { app: a } = mk({ engine, activity, bus });
     await a.ready();
     await a.close();
     app = null;
-    expect(setSubmitter).not.toHaveBeenCalled();
     expect(closeActivity).not.toHaveBeenCalled();
   });
 

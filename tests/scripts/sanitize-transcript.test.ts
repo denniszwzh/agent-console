@@ -4,7 +4,6 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without type declarations
 import { createSanitizer, INJECTED_TAGS as SCRIPT_TAGS } from '../../scripts/sanitize-transcript.mjs';
-import { isCodexInstruction } from '../../src/agents/codex.js';
 import { findChangedFilesCodex } from '../../src/server/rollout.js';
 import { findChangedFilesClaude } from '../../src/server/transcript.js';
 import { cleanPromptText, INJECTED_TAGS, readUserPrompts } from '../../src/server/turn-prompts.js';
@@ -51,7 +50,7 @@ describe('sanitize-transcript keeps what the parsers read (real fixtures)', () =
     for (const agent of ['claude', 'codex'] as const) {
       const pa = (await readUserPrompts(agent, src))!;
       const pb = (await readUserPrompts(agent, out))!;
-      expect(pb.map((p) => [p.at, p.delivery])).toEqual(pa.map((p) => [p.at, p.delivery]));
+      expect(pb.map((p) => p.at)).toEqual(pa.map((p) => p.at));
     }
   });
 
@@ -177,7 +176,7 @@ describe('sanitize-transcript removes private content', () => {
   it('keeps the conclusion hand-back sentence recognisable', () => {
     const text = 'Read the review conclusions in C:\\Users\\Dennis\\.agent-console\\conclusions\\u1.md and apply them.';
     const out = one({ text }).text;
-    expect(isCodexInstruction(out)).toBe(true);
+    expect(out).toMatch(/^Read the review conclusions in .+ and apply them\.$/s);
     expect(out).not.toContain('Dennis');
   });
 

@@ -64,7 +64,6 @@ export const api = {
   sendThread: (threadId: string) => request<Thread>('POST', `/api/threads/${enc(threadId)}/send`),
   followUp: (threadId: string, text: string) => request<Thread>('POST', `/api/threads/${enc(threadId)}/messages`, { text }),
   retry: (threadId: string) => request<Thread>('POST', `/api/threads/${enc(threadId)}/retry`),
-  integrate: (unitId: string) => request<{ accepted: boolean }>('POST', `/api/units/${enc(unitId)}/integrate`),
   addFile: (unitId: string, path: string) => request<Source>('POST', `/api/units/${enc(unitId)}/files`, { path }),
   filePreview: (unitId: string, sourceId: string, href: string) =>
     request<FilePreview>('GET', `/api/units/${enc(unitId)}/file?source=${enc(sourceId)}&href=${enc(href)}`),

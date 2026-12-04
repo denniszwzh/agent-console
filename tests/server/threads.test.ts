@@ -41,7 +41,6 @@ function makeUnit(store: UnitStore, over: Partial<ReviewUnit> = {}): ReviewUnit 
     files: [],
     threads: [],
     status: 'open',
-    delivered: false,
     warnings: [],
     ...over,
   };
@@ -52,13 +51,6 @@ function makeUnit(store: UnitStore, over: Partial<ReviewUnit> = {}): ReviewUnit 
 /** Sends every unsent thread of unit-1, one by one (what pressing each thread's send button does). */
 function sendAll(engine: ThreadEngine): void {
   for (const t of currentStore.get('unit-1')!.threads) if (t.status === 'draft') engine.sendThread(t.id);
-}
-
-/** Gives a thread a conclusion directly (integration is covered in integrate.test.ts). */
-function conclude(id: string, conclusion: string | null): void {
-  const u = currentStore.get('unit-1')!;
-  Object.assign(u.threads.find((t) => t.id === id)!, { status: 'resolved', conclusion, noConclusion: conclusion === null });
-  currentStore.save(u);
 }
 
 type Script = (req: RunRequest, n: number) => AgentEvent[] | Promise<AgentEvent[]>;
@@ -209,7 +201,6 @@ describe('ThreadEngine', () => {
     expect(() => engine.deleteDraft(t.id)).toThrow(ConflictError);
     expect(() => engine.followUp(t.id, 'x')).toThrow(ConflictError);
     expect(() => engine.retry(t.id)).toThrow(ConflictError);
-    expect(() => engine.integrate('unit-1')).toThrow(ConflictError);
   });
 
   it('deleteDraft only removes drafts', async () => {
@@ -352,7 +343,7 @@ describe('unit routes', () => {
 
   it('requires auth', async () => {
     const { app: a } = app(() => answer('f'));
-    const res = await a.inject({ method: 'POST', url: '/api/units/unit-1/integrate', headers: { host: headers.host } });
+    const res = await a.inject({ method: 'POST', url: '/api/units/unit-1/threads', headers: { host: headers.host }, payload: {} });
     expect(res.statusCode).toBe(401);
   });
 
@@ -374,7 +365,7 @@ describe('unit routes', () => {
     expect((await a.inject({ method: 'POST', url: `/api/threads/${id}/retry`, headers })).statusCode).toBe(409);
     expect((await a.inject({ method: 'POST', url: `/api/threads/${id}/send`, headers })).statusCode).toBe(409);
     expect((await a.inject({ method: 'DELETE', url: `/api/threads/${id}`, headers })).statusCode).toBe(409);
-    for (const removed of ['/api/units/unit-1/send', '/api/units/unit-1/submit', `/api/threads/${id}/resolve`]) {
+    for (const removed of ['/api/units/unit-1/send', '/api/units/unit-1/submit', '/api/units/unit-1/integrate', `/api/threads/${id}/resolve`]) {
       expect((await a.inject({ method: 'POST', url: removed, headers })).statusCode).toBe(404);
     }
   });
@@ -523,72 +514,6 @@ describe('ThreadEngine fix round 1', () => {
   });
 });
 
-describe('ThreadEngine ancestor reopening (final review item 1)', () => {
-  /** Answers every run; conclusion runs (resume, non-fork) return a one-line conclusion. */
-  const script: Script = (req, n) => (req.fork ? answer(`fork-${n}`) : answer(req.parentSessionId, 'Concluded.'));
-
-  async function answered(engine: ThreadEngine, parentId?: string) {
-    const t = engine.addDraft('unit-1', anchor, 'q', parentId);
-    sendAll(engine);
-    await engine.whenIdle();
-    return t;
-  }
-
-  it('adding a child under a resolved parent reopens the parent', async () => {
-    const { engine, store } = setup(script);
-    const p = await answered(engine);
-    conclude(p.id, 'parent decision');
-    expect(engine.getThread(p.id).status).toBe('resolved');
-    engine.addDraft('unit-1', anchor, 'child q', p.id);
-    expect(store.get('unit-1')!.threads.find((t) => t.id === p.id)).toMatchObject({
-      status: 'awaiting',
-      conclusion: null,
-      noConclusion: false,
-    });
-  });
-
-  it('a follow-up on a resolved child reopens its resolved parent', async () => {
-    const { engine } = setup(script);
-    const p = await answered(engine);
-    const c = await answered(engine, p.id);
-    conclude(c.id, 'child decision');
-    conclude(p.id, null);
-    expect(engine.getThread(p.id)).toMatchObject({ status: 'resolved', noConclusion: true });
-    engine.followUp(c.id, 'one more thing');
-    expect(engine.getThread(p.id)).toMatchObject({ status: 'awaiting', conclusion: null, noConclusion: false });
-    await engine.whenIdle();
-  });
-
-  it('walks a deeper chain for both a new child and a follow-up', async () => {
-    const { engine } = setup(script);
-    const p = await answered(engine);
-    const c = await answered(engine, p.id);
-    const g = await answered(engine, c.id);
-    conclude(g.id, 'g');
-    conclude(c.id, 'c');
-    conclude(p.id, 'p');
-    engine.addDraft('unit-1', anchor, 'great-grandchild', g.id);
-    for (const id of [g.id, c.id, p.id]) {
-      expect(engine.getThread(id)).toMatchObject({ status: 'awaiting', conclusion: null, noConclusion: false });
-    }
-  });
-
-  it('a follow-up on a resolved grandchild reopens every resolved ancestor', async () => {
-    const { engine } = setup(script);
-    const p = await answered(engine);
-    const c = await answered(engine, p.id);
-    const g = await answered(engine, c.id);
-    conclude(g.id, 'g');
-    conclude(c.id, 'c');
-    conclude(p.id, 'p');
-    engine.followUp(g.id, 'more?');
-    expect(engine.getThread(c.id)).toMatchObject({ status: 'awaiting', conclusion: null });
-    expect(engine.getThread(p.id)).toMatchObject({ status: 'awaiting', conclusion: null });
-    await engine.whenIdle();
-  });
-
-});
-
 describe('ThreadEngine run timeout and expiry (final review item 3 / R-F2)', () => {
   /** Never yields and ignores its signal (a hung CLI): only the engine can free the slot. */
   class HangingAdapter implements AgentAdapter {
@@ -636,7 +561,7 @@ describe('ThreadEngine run timeout and expiry (final review item 3 / R-F2)', () 
     }
   });
 
-  it('a timed-out answer retried resends the question (not a conclusion run)', async () => {
+  it('a timed-out answer retried resends the question', async () => {
     const store = new UnitStore();
     makeUnit(store);
     const requests: RunRequest[] = [];

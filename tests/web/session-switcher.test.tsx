@@ -125,7 +125,7 @@ describe('SessionSwitcher', () => {
     vi.useFakeTimers({ now: T0 });
     const u1 = makeUnit({ id: 'u1', sessionId: 's1' });
     u1.threads = [makeThread('t1', anchorOn(u1)), makeThread('t2', anchorOn(u1))];
-    const u2 = makeUnit({ id: 'u2', sessionId: 's2', status: 'submitted' });
+    const u2 = makeUnit({ id: 'u2', sessionId: 's2', status: 'stale' });
     u2.threads = [makeThread('t3', anchorOn(u2), { status: 'answering' })];
     const units = { s1: [u1], s2: [u2] };
     const { rerender } = render(
@@ -135,11 +135,28 @@ describe('SessionSwitcher', () => {
     expect(r1.textContent).toContain('Responding');
     expect(r1.textContent).toContain('1:23');
     expect(r1.textContent).not.toContain('未結');
-    expect(r1.textContent).toContain('In review');
     expect(r2.textContent).toContain('thread answering');
-    expect(r2.textContent).toContain('Sent');
     rerender(<SessionSwitcher sessions={[s1, s2]} unitsBySession={units} activity={[]} selectedSession={null} onSelect={() => {}} />);
     expect(rows()[0].textContent).not.toContain('Responding');
+  });
+
+  it("shows no per-session status tag for the latest turn, while the live badges stay", () => {
+    vi.useFakeTimers({ now: T0 });
+    const u1 = makeUnit({ id: 'u1', sessionId: 's1', status: 'open' });
+    u1.threads = [makeThread('t1', anchorOn(u1), { status: 'answering' }), makeThread('t2', anchorOn(u1), { status: 'answering' })];
+    const u2 = makeUnit({ id: 'u2', sessionId: 's2', status: 'stale' });
+    render(
+      <SessionSwitcher sessions={[s1, s2]} unitsBySession={{ s1: [u1], s2: [u2] }} activity={[responding(ago(5_000))]} selectedSession={null} onSelect={() => {}} />,
+    );
+    const [r1, r2] = rows();
+    expect(document.querySelector('.switcher-status')).toBeNull();
+    for (const label of ['Active', 'Expired', 'In review', 'Sent']) {
+      expect(r1.textContent).not.toContain(label);
+      expect(r2.textContent).not.toContain(label);
+    }
+    expect(r1.textContent).toContain('Responding');
+    expect(r1.textContent).toContain('2 threads answering');
+    expect(r2.textContent).not.toContain('Responding');
   });
 
   it('marks the current session and selects on click', () => {

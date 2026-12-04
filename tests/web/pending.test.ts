@@ -62,8 +62,7 @@ describe('applyPending', () => {
   it('appends a follow-up and marks the thread answering', () => {
     const unit = makeUnit();
     const t = makeThread('t1', anchorOn(unit), {
-      status: 'resolved',
-      conclusion: 'done',
+      status: 'awaiting',
       messages: [userMessage('Why?'), assistant('a1', 'Because.')],
     });
     unit.threads = [t];
@@ -71,7 +70,6 @@ describe('applyPending', () => {
     const op: PendingOp = { kind: 'followUp', key: 'k', sessionId: unit.sessionId, threadId: 't1', message, baseCount: 2 };
     const shown = applyPending([unit], [op])[0].threads[0];
     expect(shown.status).toBe('answering');
-    expect(shown.conclusion).toBeNull();
     expect(shown.messages.at(-1)).toBe(message);
   });
 
@@ -119,26 +117,38 @@ describe('upsertThread', () => {
   });
 });
 
-describe('reopening concluded ancestors', () => {
-  it('a question inside a concluded answer reopens that thread and its concluded ancestors', () => {
+describe('ancestors of a new answer', () => {
+  it('a question inside an answer leaves that thread and its ancestors as they are', () => {
     const unit = makeUnit();
-    const root = makeThread('root', anchorOn(unit), { status: 'resolved', conclusion: 'root done' });
-    const mid = makeThread('mid', anchorOn(unit), { parentThreadId: 'root', status: 'resolved', conclusion: 'mid done' });
-    const other = makeThread('other', anchorOn(unit), { status: 'resolved', conclusion: 'untouched' });
+    const root = makeThread('root', anchorOn(unit));
+    const mid = makeThread('mid', anchorOn(unit), { parentThreadId: 'root' });
+    const other = makeThread('other', anchorOn(unit));
     unit.threads = [root, mid, other];
     const thread = optimisticThread(unit, anchorOn(unit), 'Deeper?', 'mid');
     const op: PendingOp = { kind: 'ask', key: thread.id, sessionId: unit.sessionId, unitId: unit.id, thread, knownIds: new Set(['root', 'mid', 'other']) };
-    const byId = new Map(applyPending([unit], [op])[0].threads.map((t) => [t.id, t]));
-    expect(byId.get('root')).toMatchObject({ status: 'awaiting', conclusion: null });
-    expect(byId.get('mid')).toMatchObject({ status: 'awaiting', conclusion: null });
-    expect(byId.get('other')).toBe(other);
+    const out = applyPending([unit], [op])[0].threads;
+    expect(out.slice(0, 3)).toEqual([root, mid, other]);
+    for (const [i, t] of [root, mid, other].entries()) expect(out[i]).toBe(t);
+    expect(out[3]).toBe(thread);
   });
 
-  it('the server copy of an answering child reopens its concluded parent', () => {
+  it('a follow-up on a child leaves its parent as it is', () => {
     const unit = makeUnit();
-    unit.threads = [makeThread('p', anchorOn(unit), { status: 'resolved', conclusion: 'done' })];
+    const parent = makeThread('p', anchorOn(unit));
+    unit.threads = [parent, makeThread('c', anchorOn(unit), { parentThreadId: 'p', messages: [userMessage('Why?'), assistant('a1', 'Because.')] })];
+    const op: PendingOp = { kind: 'followUp', key: 'k', sessionId: unit.sessionId, threadId: 'c', message: userMessage('More?'), baseCount: 2 };
+    const out = applyPending([unit], [op])[0].threads;
+    expect(out[0]).toBe(parent);
+    expect(out[1].status).toBe('answering');
+  });
+
+  it('the server copy of an answering child leaves its parent as it is', () => {
+    const unit = makeUnit();
+    const parent = makeThread('p', anchorOn(unit));
+    unit.threads = [parent];
     const child = makeThread('c', anchorOn(unit), { parentThreadId: 'p', status: 'answering' });
     const threads = upsertThread([unit], child)[0].threads;
-    expect(threads.find((t) => t.id === 'p')).toMatchObject({ status: 'awaiting', conclusion: null });
+    expect(threads[0]).toBe(parent);
+    expect(threads[1]).toBe(child);
   });
 });

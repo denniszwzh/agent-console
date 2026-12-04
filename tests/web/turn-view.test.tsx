@@ -46,11 +46,12 @@ describe('TurnView', () => {
     expect(container.textContent).toContain('line 20');
   });
 
-  it('shows the delivery instruction as a marker', () => {
-    const { container } = view(makeUnit({ prompts: [prompt('Read the review conclusions in C:\\x.md and apply them.', { delivery: true })] }));
-    expect(container.textContent).not.toContain('Read the review conclusions');
-    fireEvent.click(screen.getByRole('button', { name: /Review conclusions applied/ }));
-    expect(container.textContent).toContain('Read the review conclusions');
+  it('shows an old conclusion hand-back like any other prompt', () => {
+    const text = 'Read the review conclusions in C:/x.md and apply them.';
+    const { container } = view(makeUnit({ prompts: [prompt(text)] }));
+    expect(container.textContent).toContain(text);
+    expect(container.querySelector('.turn-prompt-delivery')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Review conclusions applied/ })).toBeNull();
   });
 
   it('old turn has no ask buttons and no stale banner', () => {
@@ -103,15 +104,25 @@ describe('TurnView', () => {
     expect([...head.children].map((c) => c.className)).toEqual(['turn-number', 'turn-time', 'agent-badge agent-codex', 'status-pill turn-status turn-status-open']);
     expect(head.querySelector('.turn-number')!.textContent).toBe('Turn 3');
     expect(head.querySelector('.turn-time')!.textContent).not.toBe('');
-    expect(head.querySelector('.status-pill')!.textContent).toBe('In review');
+    expect(head.querySelector('.status-pill')!.textContent).toBe('Active');
     expect(container.querySelectorAll('.agent-badge')).toHaveLength(1);
     expect(container.querySelector('.turn-divider')).toBeNull();
   });
 
-  it.each([['submitted', 'Sent'], ['stale', 'Expired']] as const)('marks a %s turn', (status, label) => {
-    const { container } = view(makeUnit({ status }), { latest: false });
+  it.each([['open', 'Active', true], ['stale', 'Expired', false]] as const)('labels a %s turn %s', (status, label, latest) => {
+    const { container } = view(makeUnit({ status }), { latest });
     const pill = container.querySelector('.turn-head .status-pill')!;
     expect(pill.textContent).toBe(label);
     expect(pill.classList.contains(`turn-status-${status}`)).toBe(true);
+  });
+
+  it('never says In review or Sent', () => {
+    for (const status of ['open', 'stale'] as const) {
+      const { container } = view(makeUnit({ status }), { latest: status === 'open' });
+      const pill = container.querySelector('.turn-head .status-pill')!.textContent;
+      expect(pill).not.toBe('In review');
+      expect(pill).not.toBe('Sent');
+      cleanup();
+    }
   });
 });

@@ -34,7 +34,6 @@ function fullApp(): { app: FastifyInstance; routes: { method: string; url: strin
     bus,
     engine,
     config: { port: PORT, concurrency: 1, hardGate: true, runTimeoutMs: 600_000 },
-    codexQueue: async () => false,
     webRoot: join(home, 'no-web'),
   });
   const routes: { method: string; url: string }[] = [];
@@ -71,12 +70,15 @@ describe('every /api route requires the token (final review item 13)', () => {
           'GET /api/sessions',
           'GET /api/units/:id',
           'POST /api/hooks/claude/stop',
-          'POST /api/hooks/claude/prompt/ack',
-          'POST /api/units/:id/integrate',
+          'GET /api/hooks/claude/prompt',
+          'POST /api/units/:id/threads',
           'POST /api/threads/:id/send',
           'GET /api/units/:id/image',
         ]),
       );
+      // The conclusion hand-back routes are gone.
+      expect(api).not.toContain('POST /api/units/:id/integrate');
+      expect(api).not.toContain('POST /api/hooks/claude/prompt/ack');
       expect(leaks).toEqual([]);
     } finally {
       await app.close();

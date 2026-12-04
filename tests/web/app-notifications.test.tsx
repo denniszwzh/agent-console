@@ -202,7 +202,7 @@ describe('App completion notifications', () => {
     await event({ type: 'unit.updated', unitId: 's1-u1', sessionId: 's1' });
     fireEvent.click(cards()[0].querySelector('.notification-close')!);
 
-    // The thread is briefly seen running again without a new question (a conclusion run, a retried load).
+    // The thread is briefly seen running again without a new question (a retried load).
     unitsBy.s1 = [makeUnit({ id: 's1-u1', sessionId: 's1', threads: [t('answering')] })];
     await event({ type: 'unit.updated', unitId: 's1-u1', sessionId: 's1' });
     unitsBy.s1 = [makeUnit({ id: 's1-u1', sessionId: 's1', threads: [t('awaiting')] })];

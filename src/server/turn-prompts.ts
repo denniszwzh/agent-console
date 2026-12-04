@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import readline from 'node:readline';
-import { isCodexInstruction } from '../agents/codex.js';
 import type { AgentKind, TurnPrompt } from '../shared/types.js';
 
 /** Prompts kept per turn; earlier ones in the same window are only counted. */
@@ -77,7 +76,7 @@ function promptOf(parts: string[] | undefined, at: unknown): TurnPrompt | undefi
   const texts = (parts ?? []).map(cleanPromptText).filter((t): t is string => t !== undefined);
   if (texts.length === 0) return undefined;
   const text = texts.join('\n\n');
-  return isCodexInstruction(text) ? { text, at, delivery: true } : { text, at };
+  return { text, at };
 }
 
 function claudePrompt(rec: Rec): TurnPrompt | undefined {

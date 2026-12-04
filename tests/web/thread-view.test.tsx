@@ -64,7 +64,7 @@ describe('ThreadView', () => {
     expect(actions.deleteThread).toHaveBeenCalledWith('t1');
   });
 
-  it('nothing can be changed while conclusions are being integrated', () => {
+  it('nothing can be changed once the turn is no longer open, and its threads start folded', () => {
     const unit = makeUnit();
     const t = makeThread('t1', anchorOn(unit));
     unit.threads = [t];
@@ -72,25 +72,40 @@ describe('ThreadView', () => {
     const { rerender } = renderInUnit(<ThreadView thread={t} />, unit, actions);
     expect(screen.getByRole('button', { name: 'Follow up' })).toBeTruthy();
     rerender(
-      <UnitProvider unit={{ ...unit, integrating: true }} actions={actions}>
+      <UnitProvider unit={{ ...unit, status: 'stale' }} actions={actions}>
         <ThreadView thread={t} />
       </UnitProvider>,
     );
     expect(screen.getByText('Question t1?', { selector: '.msg-user-text' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Follow up' })).toBeNull();
+    cleanup();
+    renderInUnit(<ThreadView thread={t} />, { ...unit, status: 'stale' }, actions);
+    expect(document.querySelector('.thread-toggle')!.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('a concluded thread shows its conclusion', () => {
+  it('an answered thread starts open, offers a follow-up and has no conclusion', () => {
     const unit = makeUnit();
-    const t = makeThread('t1', anchorOn(unit), { status: 'resolved', conclusion: 'Keep it.' });
+    const t = makeThread('t1', anchorOn(unit), { messages: [{ id: 'q', role: 'user', content: 'Question t1?', createdAt: '' }, assistant('a1', 'Because.')] });
     unit.threads = [t];
     renderInUnit(<ThreadView thread={t} />, unit);
-    expect(screen.getByText('Concluded')).toBeTruthy();
+    expect(screen.getByText('Answered')).toBeTruthy();
+    expect(document.querySelector('.thread-toggle')!.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Follow up' })).toBeTruthy();
+    expect(document.querySelector('.thread-conclusion')).toBeNull();
+    expect(screen.queryByText('Concluded')).toBeNull();
+    expect(screen.queryByText(/Conclusion/)).toBeNull();
+  });
+
+  it('an expired thread starts folded', () => {
+    const unit = makeUnit();
+    const t = makeThread('t1', anchorOn(unit), { status: 'expired' });
+    unit.threads = [t];
+    renderInUnit(<ThreadView thread={t} />, unit);
     const toggle = document.querySelector<HTMLButtonElement>('.thread-toggle')!;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     fireEvent.click(toggle);
-    expect(screen.getByText('Keep it.')).toBeTruthy();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('shows the error with a retry button', () => {
@@ -179,7 +194,7 @@ describe('ThreadView', () => {
 
     it('does not animate a thread opened by a notification', () => {
       const unit = makeUnit();
-      const t = makeThread('t1', anchorOn(unit), { status: 'resolved' });
+      const t = makeThread('t1', anchorOn(unit), { status: 'expired' });
       unit.threads = [t];
       const view = render(withReveal(unit, t, null));
       expect(body()).toBeNull();
@@ -190,7 +205,7 @@ describe('ThreadView', () => {
 
     it('does not animate when a notification reopens a thread the reader had expanded and collapsed', () => {
       const unit = makeUnit();
-      const t = makeThread('t1', anchorOn(unit), { status: 'resolved' });
+      const t = makeThread('t1', anchorOn(unit), { status: 'expired' });
       unit.threads = [t];
       const view = render(withReveal(unit, t, null));
       fireEvent.click(expandButton());

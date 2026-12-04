@@ -14,8 +14,6 @@ export interface UnitActions {
   sendThread(threadId: string): Promise<void>;
   followUp(threadId: string, text: string): Promise<void>;
   retry(threadId: string): Promise<void>;
-  /** Concludes every answered thread and hands the conclusions to the main session. */
-  integrate(): Promise<void>;
   addFile(path: string): Promise<void>;
   /** Adds a file to this unit's review, or finds it there; resolves to its source id. Other failures are reported and reject. */
   openInReview(path: string): Promise<string>;
@@ -23,7 +21,7 @@ export interface UnitActions {
 
 export interface UnitContextValue {
   unit: ReviewUnit;
-  /** Anything but an open unit is browse-only history; so is a unit whose conclusions are being integrated. */
+  /** Anything but an open unit is browse-only history. */
   readOnly: boolean;
   actions: UnitActions;
   /** Threads anchored on one block of one source (a reply, a file, or 'msg:<id>'). */
@@ -45,7 +43,7 @@ export function UnitProvider({ unit, actions, children }: { unit: ReviewUnit; ac
     }
     return {
       unit,
-      readOnly: unit.status !== 'open' || unit.integrating === true,
+      readOnly: unit.status !== 'open',
       actions,
       threadsAt: (sourceId, blockId) => byAnchor.get(`${sourceId}\n${blockId}`) ?? [],
       imageUrl: (sourceId, p) => imageUrl(unit.id, sourceId, p),

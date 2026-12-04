@@ -218,9 +218,6 @@ describe('callouts', () => {
     expect(css('.stream-content > .banner-responding', 'margin')).toBe('0.25rem 1.25rem 0.5rem');
     expect(css('.layout-compact .stream-content > .banner-responding', 'margin')).toBe('0.25rem 0.5rem 0.5rem');
   });
-  it('keeps the failure message tight inside the conclusion bar', () => {
-    expect(css('.conclusion-bar .callout', 'margin')).toBe('0.4rem 0 0');
-  });
 });
 
 describe('motion', () => {
@@ -300,16 +297,6 @@ describe('conversation header and tab strip', () => {
   });
 });
 
-describe('conclusion bar reason', () => {
-  it('takes no room while empty but stays in the accessibility tree', () => {
-    expect(css('.bar-reason:empty', 'position')).toBe('absolute');
-    expect(css('.bar-reason:empty', 'width')).toBe('0');
-    expect(css('.bar-reason:empty', 'height')).toBe('0');
-    expect(css('.bar-reason:empty', 'overflow')).toBe('hidden');
-    expect(css('.bar-reason:empty', 'display')).toBeUndefined();
-  });
-});
-
 describe('turn head', () => {
   it('sticks to the top of the stream above the content', () => {
     expect(css('.turn-head', 'position')).toBe('sticky');
@@ -341,9 +328,19 @@ describe('turn head', () => {
     expect(css('.new-turn', 'z-index')).toBe('var(--z-sticky)');
     expect(css('.stream .ask-selection', 'z-index')).toBe('var(--z-toast)');
   });
-  it.each([['open', 'accent-soft', 'accent-strong'], ['submitted', 'ok-soft', 'ok'], ['stale', 'warn-soft', 'warn']])('colours the %s state', (state, bg, fg) => {
+  it.each([['open', 'ok-soft', 'ok'], ['stale', 'warn-soft', 'warn']])('colours the %s state', (state, bg, fg) => {
     expect(css(`.turn-status-${state}`, 'background')).toBe(`var(--${bg})`);
     expect(css(`.turn-status-${state}`, 'color')).toBe(`var(--${fg})`);
+  });
+  it('marks the active state with a dot in its own colour', () => {
+    expect(css('.turn-status-open', 'display')).toBe('inline-flex');
+    expect(css('.turn-status-open', 'align-items')).toBe('center');
+    expect(css('.turn-status-open::before', 'content')).toBe("''");
+    expect(css('.turn-status-open::before', 'border-radius')).toBe('50%');
+    expect(css('.turn-status-open::before', 'background')).toBe('currentColor');
+  });
+  it('has no rule left for the sent state', () => {
+    expect(readCss('styles.css')).not.toMatch(/\.turn-status-submitted/);
   });
   it('has no rules left for the old divider, the badge above the reply, or the old state text', () => {
     expect(readCss('styles.css')).not.toMatch(/\.turn-divider|\.turn-reply > \.agent-badge|\.unit-status/);
@@ -384,7 +381,6 @@ describe('threads and colour use', () => {
     expect(css('.thread', 'background')).toBe('var(--surface)');
     expect(css('.thread', 'border')).toBe('1px solid var(--border)');
     expect(css('.thread', 'border-left')).toBe('3px solid var(--accent)');
-    expect(css('.thread.status-resolved', 'border-left-color')).toBe('var(--ok)');
     expect(css('.thread.status-error', 'border-left-color')).toBe('var(--danger)');
     expect(css('.thread.status-draft, .thread.status-expired', 'border-left-color')).toBe('var(--border-strong)');
   });
@@ -459,7 +455,13 @@ describe('code and file view', () => {
   });
 });
 
-describe('conclusion bar', () => {
+describe('thread bar', () => {
+  it('stays pinned under the conversation', () => {
+    expect(css('.thread-bar', 'position')).toBe('sticky');
+    expect(css('.thread-bar', 'bottom')).toBe('0');
+    expect(css('.thread-bar', 'z-index')).toBe('var(--z-sticky)');
+    expect(css('.layout-compact .thread-bar', 'padding')).toBe('0.5rem 0.75rem');
+  });
   it('makes each state chip a 24px target in its state colour', () => {
     expect(css('.bar-chip', 'min-height')).toBe('1.5rem');
     expect(css('.bar-chip', 'font-size')).toBe('var(--fs-xs)');
@@ -468,14 +470,14 @@ describe('conclusion bar', () => {
     expect(css('.bar-chip-answered, .bar-chip-answering', 'color')).toBe('var(--accent-strong)');
     expect(css('.bar-chip-error', 'color')).toBe('var(--danger)');
   });
-  it('stacks the chips and a full-width button in the compact layout', () => {
-    expect(css('.layout-compact .bar-row', 'flex-direction')).toBe('column');
-    expect(css('.layout-compact .bar-row', 'align-items')).toBe('stretch');
+  it('has no rules left for the conclusion bar, its button row, status, reason or delivery note', () => {
+    const raw = readCss('styles.css');
+    expect(raw).not.toMatch(/\.conclusion-|\.bar-row\b|\.bar-status\b|\.bar-reason\b|\.delivery\b|\.turn-prompt-delivery|\.thread-conclusion|\.status-resolved|\.switcher-status/);
   });
 });
 
 describe('notification stack', () => {
-  it('sits 1rem above the conclusion bar whatever its height, over the New reply button, and at the bottom without either', () => {
+  it('sits 1rem above the thread bar whatever its height, over the New reply button, and at the bottom without either', () => {
     expect(css('.notifications', 'bottom')).toBe('calc(var(--bar-h, 0px) + var(--stack-lift, 0px) + 1rem)');
   });
   it('never grows past the visible screen: dvh where it exists, vh before it as the fallback', () => {
@@ -937,7 +939,7 @@ describe('touch targets', () => {
     expect(at('.main .ask-selection', 'min-width')).toBe('2.5rem');
   });
 
-  it('makes thread heads, tabs, text buttons and the conclusion-bar chips 40px tall', () => {
+  it('makes thread heads, tabs, text buttons and the thread-bar chips 40px tall', () => {
     expect(at('.main .thread-toggle, .main .tab, .main .btn, .main .bar-chip, .main .diagram-btn, .notifications .btn', 'min-height')).toBe('2.5rem');
     expect(at('.main .diagram-btn', 'min-width')).toBe('2.5rem');
     expect(at('.main .bar-chip', 'padding')).toBe('0 var(--space-3)');
@@ -1034,9 +1036,8 @@ describe('touch targets', () => {
     expect(css('.bar-chip', 'min-height')).toBe('1.5rem');
   });
 
-  it('pin: the narrow layout still stacks the conclusion bar and tightens the thread, as before', () => {
-    expect(css('.layout-compact .bar-row', 'flex-direction')).toBe('column');
-    expect(css('.layout-compact .bar-row .btn', 'justify-content')).toBe('center');
+  it('pin: the narrow layout still tightens the thread bar and the thread, as before', () => {
+    expect(css('.layout-compact .thread-bar', 'padding')).toBe('0.5rem 0.75rem');
     expect(css('.layout-compact .thread-body', 'padding')).toBe('0 0.6rem 0.6rem');
     expect(css('.layout-compact .conversation-head, .layout-compact .turn-reply, .layout-compact .file-pane', 'padding-left')).toBe('0.5rem');
   });

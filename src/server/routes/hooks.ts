@@ -11,8 +11,7 @@ import { takeSnapshot } from '../snapshot.js';
 import type { EventBus } from '../events.js';
 import type { UnitStore } from '../store.js';
 import type { ForkRegistry } from '../app.js';
-import { buildConclusionBundle } from '../conclusion.js';
-import { conclusionFile, pathKey } from '../paths.js';
+import { pathKey } from '../paths.js';
 import { acceptableTranscriptPath, type ActivityTracker } from '../activity.js';
 import { MAX_SCAN_FILES, scanTurnFiles, type TurnScan } from '../turn-files.js';
 import { promptsInWindow, readUserPrompts } from '../turn-prompts.js';
@@ -139,7 +138,6 @@ export function registerHookRoutes(
         files,
         threads: [],
         status: 'open',
-        delivered: false,
         warnings: [],
         ...(scanNotice ? { scanNotice } : {}),
         ...(acceptableTranscriptPath(transcriptPath) ? { transcriptPath } : {}),
@@ -153,13 +151,10 @@ export function registerHookRoutes(
       for (const prev of store.listBySession(sessionId)) {
         if (prev.status !== 'open') continue;
         prev.status = 'stale';
-        // Answers stay readable as they were; only unsent and unfinished threads end here. A thread
-        // being concluded already has its answer.
+        // Answers stay readable as they were; only unsent and unfinished threads end here.
         for (const t of prev.threads) {
-          if (t.status === 'answering' && prev.integrating) t.status = 'awaiting';
-          else if (t.status === 'draft' || t.status === 'answering') t.status = 'expired';
+          if (t.status === 'draft' || t.status === 'answering') t.status = 'expired';
         }
-        delete prev.integrating;
         store.save(prev);
         staled.push(prev);
       }
@@ -191,9 +186,9 @@ export function registerHookRoutes(
     ingestStop('codex', (rollout) => findChangedFilesCodex(rollout), (req.body ?? {}) as StopBody, reply),
   );
 
-  // Called by the UserPromptSubmit hook on every prompt: returns what to inject (or block), and,
+  // Called by the UserPromptSubmit hook on every prompt: says whether to block it (hardGate), and,
   // unless the prompt is blocked, marks the session as working on a turn until its Stop arrives.
-  // Codex has no prompt injection; these two hooks only drive the "responding" status.
+  // Codex prompts are never blocked; these two hooks only drive the "responding" status.
   app.post('/api/hooks/codex/prompt', async (req, reply) => {
     const body = (req.body ?? {}) as { session_id?: unknown; cwd?: unknown; transcript_path?: unknown; prompt?: unknown; turn_id?: unknown };
     const sessionId = body.session_id;
@@ -233,25 +228,11 @@ export function registerHookRoutes(
       });
     };
 
-    const units = store.listBySession(session);
-    const pending = units
-      .filter((u) => u.status === 'submitted' && !u.delivered)
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
-    if (pending) {
-      // Two-phase delivery: only the hook's ack (after it wrote the text) marks the unit delivered,
-      // so a hook killed mid-way re-injects next time instead of losing the conclusions.
-      const text = `Conclusions file: ${conclusionFile(pending.id)}\n\n${buildConclusionBundle(pending)}`;
-      startTurn();
-      return { action: 'inject', text, unitId: pending.id };
-    }
-
     if (config.hardGate) {
-      const latestOpen = units
+      const latestOpen = store
+        .listBySession(session)
         .filter((u) => u.status === 'open')
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      if (latestOpen?.integrating) {
-        return { action: 'block', reason: 'Agent Console: the review conclusions are being integrated. Wait for them before continuing.' };
-      }
       const n = latestOpen ? latestOpen.threads.filter((t) => t.status === 'answering').length : 0;
       if (n > 0) {
         return {
@@ -262,19 +243,5 @@ export function registerHookRoutes(
     }
     startTurn();
     return { action: 'none' };
-  });
-
-  app.post('/api/hooks/claude/prompt/ack', async (req, reply) => {
-    const unitId = ((req.body ?? {}) as { unitId?: unknown }).unitId;
-    if (!isSafeId(unitId)) return reply.code(400).send({ error: 'unitId required' });
-    const unit = store.get(unitId);
-    if (!unit) return reply.code(404).send({ error: 'unit not found' });
-    if (unit.status !== 'submitted') return reply.code(409).send({ error: `unit is ${unit.status}` });
-    if (!unit.delivered) {
-      unit.delivered = true;
-      store.save(unit);
-      bus.emit({ type: 'unit.updated', unitId: unit.id, sessionId: unit.sessionId });
-    }
-    return { ok: true };
   });
 }

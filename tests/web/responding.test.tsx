@@ -50,12 +50,13 @@ describe('RespondingBanner', () => {
     expect(banner.textContent).toContain('for 1:03');
   });
 
-  it('reminds to integrate before the next reply, and says when the session has gone quiet', () => {
+  it('says when the session has gone quiet, and never mentions integrating', () => {
     vi.useFakeTimers({ now: T0 + 4 * 60_000 });
-    render(<RespondingBanner activity={activity()} unitOpen />);
+    render(<RespondingBanner activity={activity()} />);
     const text = screen.getByRole('status').textContent ?? '';
     expect(text).toContain('No activity for 4 min');
-    expect(text).toContain('Integrate conclusions');
+    expect(text).not.toContain('Integrate');
+    expect(text).not.toContain('conclusion');
   });
 });
 

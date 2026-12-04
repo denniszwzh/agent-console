@@ -50,7 +50,7 @@ export interface Message {
   blocks?: Block[];
 }
 
-export type ThreadStatus = 'draft' | 'answering' | 'awaiting' | 'resolved' | 'error' | 'expired';
+export type ThreadStatus = 'draft' | 'answering' | 'awaiting' | 'error' | 'expired';
 
 export interface Thread {
   id: string;
@@ -61,8 +61,6 @@ export interface Thread {
   sessionId: string | null;
   status: ThreadStatus;
   messages: Message[];
-  conclusion: string | null;
-  noConclusion: boolean;
   error?: string;
 }
 
@@ -70,11 +68,9 @@ export interface Thread {
 export interface TurnPrompt {
   text: string;
   at: string;
-  /** Agent Console's own "apply the review conclusions" instruction, not typed by the user. */
-  delivery?: boolean;
 }
 
-export type UnitStatus = 'open' | 'submitted' | 'stale';
+export type UnitStatus = 'open' | 'stale';
 
 export interface ReviewUnit {
   id: string;
@@ -86,15 +82,6 @@ export interface ReviewUnit {
   files: Source[];
   threads: Thread[];
   status: UnitStatus;
-  delivered: boolean;
-  /** Absolute path of the conclusion bundle file (set at submit; the UI offers it as a fallback). */
-  conclusionsPath?: string;
-  /** Set while the server writes each answered thread's conclusion before submitting them. */
-  integrating?: boolean;
-  /** Why the last integration stopped before submitting (a conclusion run failed, or a restart). */
-  integrationError?: string;
-  /** Codex only: how a submitted unit was handed back (set at submit). */
-  delivery?: { queued: boolean; instruction: string };
   warnings: { at: string; threadId: string; paths: string[] }[];
   /** Set when the end-of-turn scan left files out (over the per-turn cap) or did not finish its walk. */
   scanNotice?: { omitted: number; incomplete: boolean };
@@ -113,7 +100,7 @@ export interface Config {
   port: number;
   concurrency: number;
   hardGate: boolean;
-  /** Upper bound for one fork run (answer or conclusion), in milliseconds. */
+  /** Upper bound for one fork run, in milliseconds. */
   runTimeoutMs: number;
   /** Optional password-protected HTTPS entry; validated by resolveRemoteConfig. */
   remote?: unknown;

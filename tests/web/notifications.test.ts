@@ -22,9 +22,11 @@ describe('detectCompletions', () => {
     ]);
   });
 
-  it('skips the delivery prompt and falls back to the reply text', () => {
-    const next = makeUnit({ id: 'unit-2', prompts: [{ text: 'apply conclusions', at: '', delivery: true }] });
-    expect(detectCompletions([], [next], NOW)[0].text).toBe('Plan');
+  it('falls back to the reply text without a prompt', () => {
+    for (const prompts of [undefined, []]) {
+      const next = makeUnit({ id: 'unit-2', prompts });
+      expect(detectCompletions([], [next], NOW)[0].text).toBe('Plan');
+    }
   });
 
   it('reports a thread that finished answering, with its latest question', () => {
@@ -50,13 +52,6 @@ describe('detectCompletions', () => {
     expect(detectCompletions([unitWith('draft')], [unitWith('answering')], NOW)).toEqual([]);
     expect(detectCompletions([unitWith('awaiting')], [unitWith('awaiting')], NOW)).toEqual([]);
     expect(detectCompletions([unitWith('answering')], [unitWith('expired')], NOW)).toEqual([]);
-    // A concluded thread reopened because a child thread was added under it.
-    expect(detectCompletions([unitWith('resolved')], [unitWith('awaiting')], NOW)).toEqual([]);
-  });
-
-  it('ignores conclusion runs while integrating', () => {
-    expect(detectCompletions([unitWith('answering', { integrating: true })], [unitWith('awaiting', { integrating: true })], NOW)).toEqual([]);
-    expect(detectCompletions([unitWith('answering', { integrating: true })], [unitWith('awaiting')], NOW)).toEqual([]);
   });
 });
 

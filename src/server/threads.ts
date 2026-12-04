@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentAdapter, AgentEvent } from '../agents/adapter.js';
 import { splitBlocks } from '../shared/blocks.js';
-import { concludableChildren, integrationState, isExcluded } from '../shared/gate.js';
 import type { AgentKind, Anchor, Message, ReviewUnit, Thread } from '../shared/types.js';
 import type { EventBus } from './events.js';
 import { changedPaths, defaultGitStatus, defaultStat, fingerprint, type Fingerprints, type GitStatusProbe, type StatFn } from './postcheck.js';
-import { conclusionPrompt, questionPrompt } from './prompts.js';
+import { questionPrompt } from './prompts.js';
 import type { UnitStore } from './store.js';
 
 export class ConflictError extends Error {}
@@ -46,10 +45,6 @@ export class ThreadEngine {
   private active = 0;
   private waiting: (() => void)[] = [];
   private inflight = new Set<Promise<void>>();
-  /** unitId -> conclusion runs queued or running for it. */
-  private concluding = new Map<string, number>();
-  /** Hands an integrated unit back to the main session (writes the bundle, marks it submitted). */
-  private submitter?: (unitId: string) => Promise<unknown>;
   /** threadId -> abort controller of its in-flight run. */
   private runs = new Map<string, AbortController>();
   private runTimeoutMs: number;
@@ -68,13 +63,6 @@ export class ThreadEngine {
     for (const s of store.listSessions()) {
       for (const u of store.listBySession(s.sessionId)) {
         let dirty = false;
-        // An integration does not survive a restart: its conclusion runs are gone.
-        if (u.status === 'open' && u.integrating) {
-          for (const t of u.threads) if (t.status === 'answering') t.status = 'awaiting';
-          u.integrating = false;
-          u.integrationError = 'Interrupted by server restart';
-          dirty = true;
-        }
         for (const t of u.threads) {
           this.threadUnit.set(t.id, u.id);
           if (t.sessionId) this.forkSessions.add(t.sessionId);
@@ -110,16 +98,11 @@ export class ThreadEngine {
     return this.locate(threadId).thread;
   }
 
-  setSubmitter(fn: (unitId: string) => Promise<unknown>): void {
-    this.submitter = fn;
-  }
-
   // ---- actions -------------------------------------------------------------
 
   /** Creates an unsent thread; `ask` sends it at once. */
   addDraft(unitId: string, anchor: Anchor, question: string, parentThreadId?: string): Thread {
     const unit = this.openUnit(unitId);
-    this.assertNotIntegrating(unit);
     let forkFrom = unit.sessionId;
     if (parentThreadId) {
       const parent = unit.threads.find((t) => t.id === parentThreadId);
@@ -136,13 +119,9 @@ export class ThreadEngine {
       sessionId: null,
       status: 'draft',
       messages: [this.userMessage(question)],
-      conclusion: null,
-      noConclusion: false,
     };
     unit.threads.push(thread);
     this.threadUnit.set(thread.id, unitId);
-    // The parent gains a child: it and every resolved ancestor must be concluded again.
-    this.reopenChain(unit, parentThreadId ?? null);
     this.persist(unit);
     return thread;
   }
@@ -150,7 +129,6 @@ export class ThreadEngine {
   deleteDraft(threadId: string): void {
     const { unit, thread } = this.locate(threadId);
     this.assertOpen(unit);
-    this.assertNotIntegrating(unit);
     if (thread.status !== 'draft') throw new ConflictError('only draft threads can be deleted');
     unit.threads = unit.threads.filter((t) => t.id !== threadId);
     this.threadUnit.delete(threadId);
@@ -169,11 +147,8 @@ export class ThreadEngine {
   sendThread(threadId: string): void {
     const { unit, thread } = this.locate(threadId);
     this.assertOpen(unit);
-    this.assertNotIntegrating(unit);
     if (thread.status !== 'draft') throw new ConflictError('only unsent threads can be sent');
     if (thread.parentThreadId) this.assertParentIdle(unit, thread.parentThreadId);
-    // The parent gains an answered child: it and every concluded ancestor must be concluded again.
-    this.reopenChain(unit, thread.parentThreadId);
     thread.status = 'answering';
     this.persist(unit);
     const prompt = questionPrompt(thread.anchor, this.sourceLabel(unit, thread.anchor), thread.messages[0].content);
@@ -183,15 +158,11 @@ export class ThreadEngine {
   followUp(threadId: string, text: string): void {
     const { unit, thread } = this.locate(threadId);
     this.assertOpen(unit);
-    this.assertNotIntegrating(unit);
     if (!thread.sessionId) throw new ConflictError('thread has no session yet');
     if (thread.status === 'draft' || thread.status === 'answering') throw new ConflictError('thread is busy');
     thread.messages.push(this.userMessage(text));
     thread.status = 'answering';
-    thread.conclusion = null;
-    thread.noConclusion = false;
     delete thread.error;
-    this.reopenChain(unit, thread.parentThreadId);
     this.persist(unit);
     this.enqueue(threadId, () => this.runAnswer(threadId, text, false));
   }
@@ -199,9 +170,7 @@ export class ThreadEngine {
   retry(threadId: string): void {
     const { unit, thread } = this.locate(threadId);
     this.assertOpen(unit);
-    this.assertNotIntegrating(unit);
     if (thread.status !== 'error') throw new ConflictError('only threads in error can be retried');
-    this.reopenChain(unit, thread.parentThreadId);
     const users = thread.messages.filter((m) => m.role === 'user');
     const last = users[users.length - 1];
     if (!last) throw new ConflictError('thread has no user message');
@@ -214,156 +183,11 @@ export class ThreadEngine {
     this.enqueue(threadId, () => this.runAnswer(threadId, prompt, fork));
   }
 
-  /**
-   * Starts integrating the unit's conclusions: every answered thread gets a one-line conclusion
-   * (children before their parents), then the unit is submitted. Failed and unsent threads are left out.
-   */
-  integrate(unitId: string): void {
-    const unit = this.openUnit(unitId);
-    this.assertNotIntegrating(unit);
-    const state = integrationState(unit);
-    if (!state.canIntegrate) {
-      throw new ConflictError(state.answering > 0 ? 'threads are still being answered' : 'no answered thread to integrate');
-    }
-    unit.integrating = true;
-    delete unit.integrationError;
-    this.persist(unit);
-    this.advance(unitId);
-  }
-
   // ---- internals -----------------------------------------------------------
-
-  /** Children still to be concluded; failed and unsent children are left out and do not block. */
-  private hasOpenChildren(unit: ReviewUnit, threadId: string): boolean {
-    return concludableChildren(unit.threads, threadId).some((t) => t.status === 'awaiting' || t.status === 'answering');
-  }
 
   /** Forking a parent's session while it is still writing would branch from a half-written turn. */
   private assertParentIdle(unit: ReviewUnit, parentThreadId: string): void {
     if (unit.threads.find((t) => t.id === parentThreadId)?.status === 'answering') throw new ConflictError('parent thread is busy');
-  }
-
-  private assertNotIntegrating(unit: ReviewUnit): void {
-    if (unit.integrating) throw new ConflictError('conclusions are being integrated');
-  }
-
-  /** Next step of an integration: start the conclusions that are ready, or submit when all are done. */
-  private advance(unitId: string): void {
-    const unit = this.store.get(unitId);
-    if (!unit || unit.status !== 'open' || !unit.integrating) return;
-    const running = this.concluding.get(unitId) ?? 0;
-    if (unit.integrationError !== undefined) {
-      // A conclusion failed: start nothing new, and end once the runs still going have finished.
-      if (running === 0) {
-        unit.integrating = false;
-        this.persist(unit);
-      }
-      return;
-    }
-    const pending = unit.threads.filter((t) => !isExcluded(t) && t.status !== 'resolved');
-    if (pending.length === 0) {
-      if (running > 0) return;
-      unit.integrating = false;
-      this.persist(unit);
-      this.submit(unitId);
-      return;
-    }
-    const ready = pending.filter((t) => t.status === 'awaiting' && !this.hasOpenChildren(unit, t.id));
-    if (ready.length === 0 && running === 0) {
-      unit.integrating = false;
-      unit.integrationError = 'Nothing left that can be concluded';
-      this.persist(unit);
-      return;
-    }
-    for (const t of ready) this.startConclusion(unit, t);
-  }
-
-  private startConclusion(unit: ReviewUnit, thread: Thread): void {
-    const childConclusions = concludableChildren(unit.threads, thread.id)
-      .filter((t) => t.status === 'resolved' && t.conclusion)
-      .map((t) => t.conclusion as string);
-    thread.status = 'answering';
-    delete thread.error;
-    this.persist(unit);
-    this.concluding.set(unit.id, (this.concluding.get(unit.id) ?? 0) + 1);
-    const unitId = unit.id;
-    const threadId = thread.id;
-    // Never throws: a failed conclusion returns its thread to answered instead of to error.
-    this.enqueue(threadId, async () => {
-      let error: string | undefined;
-      try {
-        error = await this.runConclusion(threadId, conclusionPrompt(childConclusions));
-      } catch (e) {
-        error = (e as Error).message;
-      }
-      this.afterConclusion(unitId, threadId, error);
-    });
-  }
-
-  private afterConclusion(unitId: string, threadId: string, error: string | undefined): void {
-    const left = (this.concluding.get(unitId) ?? 1) - 1;
-    if (left > 0) this.concluding.set(unitId, left);
-    else this.concluding.delete(unitId);
-    const unit = this.store.get(unitId);
-    if (!unit || unit.status !== 'open') return;
-    const thread = unit.threads.find((t) => t.id === threadId);
-    if (error !== undefined || thread?.status !== 'resolved') {
-      if (thread && thread.status === 'answering') thread.status = 'awaiting';
-      if (unit.integrating && unit.integrationError === undefined) unit.integrationError = error ?? 'Conclusion failed';
-      this.persist(unit);
-    }
-    this.advance(unitId);
-  }
-
-  /** Hands the integrated unit to the submitter; tracked so whenIdle waits for it. */
-  private submit(unitId: string): void {
-    const fail = (message: string) =>
-      this.mutateUnit(unitId, (u) => {
-        if (u.status === 'open') u.integrationError = message;
-      });
-    if (!this.submitter) {
-      fail('No way to submit the conclusions');
-      return;
-    }
-    let p: Promise<void>;
-    try {
-      p = this.submitter(unitId).then(
-        () => {},
-        (e: unknown) => fail((e as Error).message),
-      );
-    } catch (e) {
-      fail((e as Error).message);
-      return;
-    }
-    const tracked: Promise<void> = p.finally(() => this.inflight.delete(tracked));
-    this.inflight.add(tracked);
-  }
-
-  private mutateUnit(unitId: string, fn: (u: ReviewUnit) => void): void {
-    const unit = this.store.get(unitId);
-    if (!unit) return;
-    fn(unit);
-    this.persist(unit);
-  }
-
-  /**
-   * Walks from `threadId` up to the root and sends every resolved thread back to `awaiting`,
-   * so a conclusion is never kept while a descendant is still being discussed.
-   */
-  private reopenChain(unit: ReviewUnit, threadId: string | null): void {
-    const seen = new Set<string>();
-    let id = threadId;
-    while (id && !seen.has(id)) {
-      seen.add(id);
-      const t = unit.threads.find((x) => x.id === id);
-      if (!t) return;
-      if (t.status === 'resolved') {
-        t.status = 'awaiting';
-        t.conclusion = null;
-        t.noConclusion = false;
-      }
-      id = t.parentThreadId;
-    }
   }
 
   private userMessage(content: string): Message {
@@ -552,37 +376,5 @@ export class ThreadEngine {
     if (!finished && this.getThread(threadId).status === 'answering') {
       this.fail(threadId, 'Agent ended without a final answer');
     }
-  }
-
-  /** Runs one conclusion; returns the error message when it did not produce one. */
-  private async runConclusion(threadId: string, prompt: string): Promise<string | undefined> {
-    let finished = false;
-    let error: string | undefined;
-    await this.runAgent(threadId, prompt, false, (ev) => {
-      if (finished) return;
-      if (ev.type === 'session') {
-        this.forkSessions.add(ev.sessionId);
-      } else if (ev.type === 'done') {
-        finished = true;
-        const first = ev.finalText.trim().split(/\r?\n/)[0] ?? '';
-        this.mutateStatus(threadId, (t, u) => {
-          // A child was added while the conclusion ran: the conclusion is already outdated.
-          if (this.hasOpenChildren(u, threadId)) {
-            t.status = 'awaiting';
-            t.conclusion = null;
-            t.noConclusion = false;
-            return;
-          }
-          t.conclusion = first;
-          t.noConclusion = false;
-          t.status = 'resolved';
-        });
-      } else if (ev.type === 'error') {
-        finished = true;
-        error = ev.message;
-      }
-    });
-    if (!finished) return 'Agent ended without a conclusion';
-    return error;
   }
 }

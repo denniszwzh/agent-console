@@ -7,8 +7,8 @@
 //     error cards. Run it while the demo panel runs in another process. --finish must use the same --home as the
 //     running panel, and accepts no --port or --slow.
 // Run "npm run build" first; the server is started from dist/.
-// Review-surface states seeded on purpose: an expired thread (unit-a1), a nested thread plus a plain-text file whose
-// change was only detected by mtime (unit-a3), and a conclusion-run error banner (unit-b1).
+// Review-surface states seeded on purpose: an expired thread (unit-a1), and a nested thread plus a plain-text file whose
+// change was only detected by mtime (unit-a3).
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -139,8 +139,6 @@ function thread(unit, source, blockIndex, status, messages, extra = {}) {
     sessionId: `fork-${id}`,
     status,
     messages: messages.map((m, i) => msg(`${id}-m${i}`, m[0], m[1], 30 - i)),
-    conclusion: extra.conclusion ?? null,
-    noConclusion: false,
     ...(extra.error ? { error: extra.error } : {}),
   };
 }
@@ -230,15 +228,15 @@ const cwdA = repo;
 {
   const r = reply('reply', `I looked at the three failing tests. All of them build a path with a hard-coded \`/\` separator, which is why they only fail on Windows.\n\nI have not changed anything yet. Should I switch them to \`path.join\`?`);
   const expired = thread('unit-a1', r, 1, 'expired', [['user', 'Which of the three tests fails first?'], ['assistant', 'The one in `link-scope.test.ts`, line 12.']], { id: 'th-expired' });
-  units.push({ id: 'unit-a1', agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(190), reply: r, files: [], threads: [expired], status: 'stale', delivered: false, warnings: [], prompts: [{ text: 'Why do the link-scope tests fail on Windows only?', at: ago(195) }] });
+  units.push({ id: 'unit-a1', agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(190), reply: r, files: [], threads: [expired], status: 'stale', warnings: [], prompts: [{ text: 'Why do the link-scope tests fail on Windows only?', at: ago(195) }] });
 }
-// Session A, turn 2: submitted with conclusions.
+// Session A, turn 2: expired, with answered threads.
 {
   const r = reply('reply', `## Plan\n\nSwitch the three tests to \`path.join\` and add a Windows drive-letter case.\n\n- Keep the POSIX cases as they are.\n- Add one UNC path case.\n\nThis touches tests only; no behaviour changes.`);
   const u = 'unit-a2';
-  const t1 = thread(u, r, 1, 'resolved', [['user', 'Does path.join normalise mixed separators on Windows?'], ['assistant', 'Yes. On Windows `path.join` turns `/` into `\\\\` and collapses repeated separators.']], { conclusion: 'path.join normalises mixed separators; no extra handling needed.' });
-  const t2 = thread(u, r, 3, 'resolved', [['user', 'Is a UNC case worth it?'], ['assistant', 'It is cheap and it is the case that broke last time.']], { conclusion: 'Keep the UNC path case.' });
-  units.push({ id: u, agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(120), reply: r, files: [], threads: [t1, t2], status: 'submitted', delivered: true, conclusionsPath: path.join(home, 'conclusions', 'unit-a2.md'), warnings: [], prompts: [{ text: 'Yes, switch them. Also add a Windows drive-letter case.', at: ago(125) }] });
+  const t1 = thread(u, r, 1, 'awaiting', [['user', 'Does path.join normalise mixed separators on Windows?'], ['assistant', 'Yes. On Windows `path.join` turns `/` into `\\\\` and collapses repeated separators.']]);
+  const t2 = thread(u, r, 3, 'awaiting', [['user', 'Is a UNC case worth it?'], ['assistant', 'It is cheap and it is the case that broke last time.']]);
+  units.push({ id: u, agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(120), reply: r, files: [], threads: [t1, t2], status: 'stale', warnings: [], prompts: [{ text: 'Yes, switch them. Also add a Windows drive-letter case.', at: ago(125) }] });
 }
 // Session A, turn 3: open, rich reply, threads in every state, two files.
 {
@@ -263,7 +261,7 @@ const cwdA = repo;
   // A thread on a block of the first thread's first answer; appended last so threads[1] keeps its place.
   const answer = threads[0].messages[1];
   threads.push(thread(u, { id: `msg:${answer.id}`, blocks: answer.blocks }, 1, 'awaiting', [['user', 'Which of the two steps should I fix first?'], ['assistant', 'The early return: it is the one that hides the file.']], { id: 'th-nested', parentThreadId: threads[0].id }));
-  units.push({ id: u, agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(12), reply: r, files: [f1, f2, f3], threads, status: 'open', delivered: false, warnings: [{ at: ago(5), threadId: 'th-3', paths: ['src/server/link-scope.ts'] }], scanNotice: { omitted: 4, incomplete: false }, prompts: [{ text: 'The preview tab is empty when I click a file link from a worktree session. Find out why and fix it.\nKeep the sensitive file block.', at: ago(40) }, { text: 'Also tell me what you did not verify.', at: ago(38) }] });
+  units.push({ id: u, agent: 'claude', sessionId: A, cwd: cwdA, createdAt: ago(12), reply: r, files: [f1, f2, f3], threads, status: 'open', warnings: [{ at: ago(5), threadId: 'th-3', paths: ['src/server/link-scope.ts'] }], scanNotice: { omitted: 4, incomplete: false }, prompts: [{ text: 'The preview tab is empty when I click a file link from a worktree session. Find out why and fix it.\nKeep the sensitive file block.', at: ago(40) }, { text: 'Also tell me what you did not verify.', at: ago(38) }] });
 }
 
 // Session B (codex), same project, main checkout.
@@ -273,13 +271,13 @@ const cwdA = repo;
   const r = reply('reply', `Added the sidebar toolbar with **Collapse all** and **Expand all**.\n\nThe buttons live in \`SidebarToolbar.tsx\`. State is saved to \`ui-settings.json\` so every tab stays in sync.\n\n- 362 web tests pass.\n- Light and dark themes checked.`);
   const u = 'unit-b1';
   const t = thread(u, r, 1, 'awaiting', [['user', 'Why server-side storage rather than localStorage?'], ['assistant', 'So the remote entry and the local entry show the same order.']]);
-  units.push({ id: u, agent: 'codex', sessionId: B, cwd: cwdB, createdAt: ago(55), reply: r, files: [], threads: [t], status: 'open', delivered: false, integrationError: 'the conclusion run for 1 thread timed out', warnings: [], prompts: [{ text: 'Add collapse/expand all buttons to the sidebar.', at: ago(70) }] });
+  units.push({ id: u, agent: 'codex', sessionId: B, cwd: cwdB, createdAt: ago(55), reply: r, files: [], threads: [t], status: 'open', warnings: [], prompts: [{ text: 'Add collapse/expand all buttons to the sidebar.', at: ago(70) }] });
 }
 
 // Other projects, to fill the sidebar.
 const others = [
   ['sess-c', 'claude', 'storefront-checkout', 300, 'stale', 'Refactor the cart totals so tax is computed once.'],
-  ['sess-d', 'codex', 'storefront-checkout', 900, 'submitted', 'Why is the coupon applied twice on retry?'],
+  ['sess-d', 'codex', 'storefront-checkout', 900, 'open', 'Why is the coupon applied twice on retry?'],
   ['sess-e', 'claude', 'data-pipeline', 1500, 'stale', 'Summarise what the nightly ETL job does and where it can fail.'],
   ['sess-f', 'claude', 'data-pipeline', 2900, 'stale', 'Add retries with backoff to the S3 upload step.'],
   ['sess-g', 'codex', 'infra-terraform-modules-for-the-shared-platform-team', 4400, 'stale', 'Explain the difference between the two VPC modules.'],
@@ -289,7 +287,7 @@ for (const [sid, agent, proj, min, status, prompt] of others) {
   const cwd = path.join(home, 'projects', proj);
   fs.mkdirSync(cwd, { recursive: true });
   const r = reply('reply', `Done. ${prompt}\n\nThe change is small and covered by the existing tests.`);
-  units.push({ id: `unit-${sid}`, agent, sessionId: sid, cwd, createdAt: ago(min), reply: r, files: [], threads: [], status, delivered: status === 'submitted', warnings: [], prompts: [{ text: prompt, at: ago(min + 5) }] });
+  units.push({ id: `unit-${sid}`, agent, sessionId: sid, cwd, createdAt: ago(min), reply: r, files: [], threads: [], status, warnings: [], prompts: [{ text: prompt, at: ago(min + 5) }] });
 }
 
 for (const u of units) fs.writeFileSync(path.join(unitsDir, `${u.id}.json`), JSON.stringify(u));

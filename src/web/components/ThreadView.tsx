@@ -21,8 +21,8 @@ export function StatusPill({ status }: { status: Thread['status'] }) {
 export function ThreadView({ thread, blockText }: Props) {
   const { unit, readOnly, actions, imageUrl } = useUnit();
   const openFileLink = useContext(OpenFileLinkContext);
-  // History (earlier turns, submitted conclusions) starts folded; the turn under review starts open.
-  const [open, setOpen] = useState(!readOnly && thread.status !== 'resolved' && thread.status !== 'expired');
+  // History (earlier turns) starts folded; the active turn starts open.
+  const [open, setOpen] = useState(!readOnly && thread.status !== 'expired');
   // Only an expand the reader just made animates; first render and notification jumps appear instantly.
   const [revealed, setRevealed] = useState(false);
   const [composing, setComposing] = useState(false);
@@ -93,12 +93,6 @@ export function ThreadView({ thread, blockText }: Props) {
           )}
           {status === 'answering' && <div className="thread-busy">Answering…</div>}
           {status === 'error' && <div className="thread-error">Failed: {thread.error ?? 'unknown error'}</div>}
-          {status === 'resolved' && (
-            <div className="thread-conclusion">
-              <span className="label">Conclusion</span>
-              {thread.noConclusion || thread.conclusion === null ? '(no conclusion)' : thread.conclusion}
-            </div>
-          )}
           {!readOnly && (
             <div className="thread-actions">
               {status === 'draft' && (
@@ -116,7 +110,7 @@ export function ThreadView({ thread, blockText }: Props) {
                   Retry
                 </button>
               )}
-              {(status === 'awaiting' || status === 'resolved') && !composing && (
+              {status === 'awaiting' && !composing && (
                 <button
                   type="button"
                   className="btn"

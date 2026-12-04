@@ -381,7 +381,6 @@ export function App() {
           return optimistic(op, () => api.followUp(id, text));
         },
         retry: (id) => optimistic({ kind: 'answering', key: pendingKey(), sessionId, threadId: id }, () => api.retry(id)),
-        integrate: () => run(() => api.integrate(unitId)),
         addFile: (path) => run(() => api.addFile(unitId, path)),
         openInReview: async (path) => {
           let id = '';

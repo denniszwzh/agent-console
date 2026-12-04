@@ -8,7 +8,7 @@ import { isPreviewId, previewLabel, usePreviewTabs, type LoadPreview, type Previ
 import { narrower, readingWidthStyle, rootRemPx, wider, widthShortcut, type ReadingWidth } from '../reading-width.js';
 import { anchorTop, nearBottom, topAnchor, type StreamAnchor } from '../scroll.js';
 import { RevealContext, UnitProvider, rootSourceId, type Reveal, type UnitActions } from '../unit-context.js';
-import { ConclusionBar } from './ConclusionBar.js';
+import { ThreadBar } from './ThreadBar.js';
 import { FilePreviewView } from './FilePreview.js';
 import { Icon } from './Icon.js';
 import { ReadingWidthHandles } from './ReadingWidthHandles.js';
@@ -37,7 +37,7 @@ interface TempTab {
   turnNumber: number;
 }
 
-/** A place to go to: a clicked notification (the focus prop) or a conclusion-bar chip. */
+/** A place to go to: a clicked notification (the focus prop) or a thread-bar chip. */
 interface Jump {
   unitId: string;
   threadId?: string;
@@ -385,7 +385,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     [select],
   );
 
-  // A notification was clicked: it is a jump like the conclusion bar's chips.
+  // A notification was clicked: it is a jump like the thread bar's chips.
   const focusSeq = focus?.seq;
   useEffect(() => {
     if (focus) setJump({ unitId: focus.unitId, threadId: focus.threadId, seq: ++jumpSeq.current });
@@ -507,7 +507,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     if (unit) file = { unit, sourceId: active.slice(sep + 1) };
   }
   const showingStream = file === null && !activePreview;
-  // The notification stack sits just above the conclusion bar, which is where the New reply button is: while the
+  // The notification stack sits just above the thread bar, which is where the New reply button is: while the
   // button is shown, the stack is lifted over it (styles.css reads --stack-lift next to --bar-h).
   useLayoutEffect(() => {
     const button = newTurnRef.current;
@@ -537,7 +537,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     else select(pendingId);
   }, [pendingTab, pendingId, pendingListed, units, latest?.id, onOpenFile, select]);
 
-  const canReview = latest?.status === 'open' && !latest.integrating;
+  const canReview = latest?.status === 'open';
   const addToReview = (p: PreviewTab, unit: ReviewUnit, path: string) => {
     updatePreview(p.id, { adding: true });
     actionsFor(unit)
@@ -567,7 +567,6 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const worktree = session?.project?.worktree;
   const folder = basename(session?.project?.root ?? cwd);
   const title = session ? sessionTitle(session) : basename(cwd) || cwd;
-  const latestReviewable = latest && (latest.status === 'open' || latest.status === 'submitted');
   const shown = units.slice(firstIndex);
 
   return (
@@ -639,7 +638,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
                     </div>
                   </div>
                 )}
-                {responding && <RespondingBanner activity={responding} unitOpen={latest?.status === 'open'} />}
+                {responding && <RespondingBanner activity={responding} />}
               </div>
               {newTurn && (
                 <button ref={newTurnRef} type="button" className="btn primary new-turn" onClick={toBottom}>
@@ -662,9 +661,9 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
               <FilePreviewView key={activePreview.id} preview={activePreview.data} error={activePreview.error} target={activePreview.target} review={review} />
             </div>
           )}
-          {latest && latestReviewable && (
+          {latest?.status === 'open' && (
             <UnitProvider unit={latest} actions={actionsFor(latest)}>
-              <ConclusionBar key={latest.id} onShowThread={(threadId) => setJump({ unitId: latest.id, threadId, threadTop: true, seq: ++jumpSeq.current })} />
+              <ThreadBar key={latest.id} onShowThread={(threadId) => setJump({ unitId: latest.id, threadId, threadTop: true, seq: ++jumpSeq.current })} />
             </UnitProvider>
           )}
         </div>

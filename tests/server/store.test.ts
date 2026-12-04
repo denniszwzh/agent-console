@@ -31,7 +31,6 @@ function makeUnit(id: string, sessionId: string, createdAt: string): ReviewUnit 
     files: [],
     threads: [],
     status: 'open',
-    delivered: false,
     warnings: [],
   };
 }
@@ -67,8 +66,8 @@ describe('UnitStore edge cases', () => {
   it('saving the same id twice overwrites', () => {
     const store = new UnitStore();
     store.save(makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'));
-    store.save({ ...makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'), status: 'submitted' });
-    expect(store.get('u1')?.status).toBe('submitted');
+    store.save({ ...makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'), status: 'stale' });
+    expect(store.get('u1')?.status).toBe('stale');
     expect(fs.readdirSync(path.join(home, 'units'))).toEqual(['u1.json']);
   });
 
