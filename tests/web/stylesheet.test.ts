@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, darkBlocks, decls, readCss, stripDeferred, themeTokens, type Decl } from './css.js';
+import { contrast, darkBlocks, decls, readCss, themeTokens, type Decl } from './css.js';
 
 const sheet = decls(readCss('styles.css'));
 /** One declaration's value in styles.css: the first rule whose selector is exactly `selector` and that sets `prop`. */
@@ -51,23 +51,6 @@ describe('css helpers', () => {
   it('decls normalises multi-line selectors and ignores comments in values', () => {
     const css = '*,\n*::before {\n  box-sizing: border-box; /* note */\n}';
     expect(decls(css)).toEqual([{ selector: '*, *::before', prop: 'box-sizing', value: 'border-box' }]);
-  });
-  it('stripDeferred removes the Sidebar section up to the next header', () => {
-    const css = '.x { a: 1 }\n/* ---- Sidebar ---- */\n.s { b: 2 }\n/* ---- Next ---- */\n.n { c: 3 }\n';
-    const out = stripDeferred(css);
-    expect(out).toContain('.x');
-    expect(out).toContain('.n');
-    expect(out).not.toContain('.s {');
-  });
-  it('stripDeferred removes a trailing Settings dialog section to the end', () => {
-    const out = stripDeferred('.x { a: 1 }\n/* ---- Settings dialog ---- */\n.d { b: 2 }\n');
-    expect(out).toContain('.x');
-    expect(out).not.toContain('.d');
-  });
-  it('stripDeferred removes the .sidebar-foot rule, keeps other rules, and tolerates missing sections', () => {
-    const out = stripDeferred('.sidebar-foot {\n  a: 1;\n}\n.keep { b: 2 }\n');
-    expect(out).not.toContain('sidebar-foot');
-    expect(out).toContain('.keep');
   });
 });
 
@@ -142,27 +125,26 @@ describe('styles.css uses the tokens', () => {
   });
 });
 
-describe('scale tokens (outside the parts left for batch 4)', () => {
-  const rest = decls(stripDeferred(readCss('styles.css')));
+describe('scale tokens', () => {
+  const rest = decls(readCss('styles.css'));
+  const offScaleOf = (prop: string) => offScale(rest).filter((d) => d.prop === prop);
   it('sets every font size from the type scale or in em', () => {
     // em sizes are accepted as written, so the 12px floor for them depends on the parent's size and is checked by the
     // browser audit (docs/superpowers/plans/2026-12-04-demo-assets/audit.js), not by this test.
     // That is why .callout code is pinned separately in 'small inline text'.
-    const bad = rest.filter((d) => d.prop === 'font-size' && !/^var\(--fs-(xs|sm|md|base|lg|xl|2xl|3xl)\)$/.test(d.value) && !/^[\d.]+em$/.test(d.value));
-    expect(bad).toEqual([]);
+    expect(offScaleOf('font-size')).toEqual([]);
   });
   it('sets every radius from the radius scale', () => {
-    const ok = /^(var\(--radius-(sm|md|lg|pill)\)|0|50%)$/;
-    const bad = rest.filter((d) => d.prop === 'border-radius' && !d.value.split(/\s+/).every((part) => ok.test(part)));
-    expect(bad).toEqual([]);
+    expect(offScaleOf('border-radius')).toEqual([]);
   });
   it('sets every z-index from the layer scale, or 1-5 inside a component', () => {
-    const bad = rest.filter((d) => d.prop === 'z-index' && !/^(var\(--z-(sticky|toast|backdrop|drawer|modal|fullscreen)\)|[1-5])$/.test(d.value));
-    expect(bad).toEqual([]);
+    expect(offScaleOf('z-index')).toEqual([]);
   });
-  it('keeps --radius as an alias for rules that still use it', () => {
-    expect(readCss('tokens.css')).toMatch(/--radius:\s*var\(--radius-lg\)/);
-    expect(themeTokens('light')['--radius']).toBe('10px');
+  it('has dropped the old --radius alias: every radius names its step on the scale', () => {
+    expect(readCss('tokens.css')).not.toMatch(/--radius\s*:/);
+    expect(readCss('styles.css')).not.toMatch(/var\(--radius\)/);
+    expect(themeTokens('light')['--radius']).toBeUndefined();
+    expect(themeTokens('light')['--radius-lg']).toBe('10px');
   });
   it('declares .main and .turn-prompt-text once each', () => {
     for (const sel of ['.main', '.turn-prompt-text']) {
@@ -233,7 +215,7 @@ describe('callouts', () => {
 
 describe('motion', () => {
   const raw = readCss('styles.css');
-  const rest = decls(stripDeferred(raw));
+  const rest = decls(raw);
   it('times every transition with a duration token', () => {
     const bad = rest.filter((d) => d.prop === 'transition' && (/\d(ms|s)\b/.test(d.value) || !/var\(--dur-(fast|base|slow)\)/.test(d.value)) && d.value !== 'none');
     expect(bad).toEqual([]);

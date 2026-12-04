@@ -12,22 +12,6 @@ export function readCss(file: 'tokens.css' | 'styles.css'): string {
   return readFileSync(fileURLToPath(new URL(`../../src/web/${file}`, import.meta.url)), 'utf8');
 }
 
-/**
- * Drops the parts of styles.css that are migrated in batch 4, so the scale rules below skip them:
- * the "Sidebar" and "Settings dialog" sections (header to the next "/* ---- " header or the end of the file;
- * a missing section is not an error) and the .sidebar-foot rule.
- */
-export function stripDeferred(raw: string): string {
-  let out = raw;
-  for (const name of ['Sidebar', 'Settings dialog']) {
-    const start = out.indexOf(`/* ---- ${name}`);
-    if (start < 0) continue;
-    const next = out.indexOf('/* ---- ', start + 1);
-    out = out.slice(0, start) + (next < 0 ? '' : out.slice(next));
-  }
-  return out.replace(/^\.sidebar-foot\s*\{[^}]*\}\s*/gm, '');
-}
-
 interface Found extends Decl {
   /** The at-rule preludes (e.g. "@media (prefers-color-scheme: dark)") the declaration sits in. */
   at: string[];

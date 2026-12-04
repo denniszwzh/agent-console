@@ -43,7 +43,6 @@
   --radius-md: 6px;
   --radius-lg: 10px;
   --radius-pill: 999px;
-  --radius: var(--radius-lg); /* Legacy alias; remove after the sidebar is migrated. */
   --z-sticky: 10;
   --z-toast: 20;
   --z-backdrop: 30;
