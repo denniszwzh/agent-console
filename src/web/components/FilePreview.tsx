@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { FileHref } from '../../shared/file-links.js';
 import type { FilePreview } from '../../shared/types.js';
+import { Callout } from './Callout.js';
 import { CodeBlock } from './CodeBlock.js';
 import { Markdown } from './Markdown.js';
 
@@ -55,7 +56,7 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
     (el as HTMLElement | undefined)?.scrollIntoView?.({ block: 'center' });
   }, [preview, target.path, target.line, target.endLine]);
 
-  if (error) return <div className="note error">{error}</div>;
+  if (error) return <Callout tone="danger">{error}</Callout>;
   if (!preview) return <div className="muted">Loading…</div>;
 
   return (

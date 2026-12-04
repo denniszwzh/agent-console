@@ -113,7 +113,7 @@ describe('FilePreviewView', () => {
     const { container } = render(
       <FilePreviewView preview={preview()} error="File not found or not readable" target={{ path: 'src/a.txt' }} />,
     );
-    expect(screen.getByText('File not found or not readable').className).toBe('note error');
+    expect(screen.getByText('File not found or not readable').closest('.callout')!.classList.contains('callout-danger')).toBe(true);
     expect(container.querySelector('.code-block')).toBeNull();
   });
 

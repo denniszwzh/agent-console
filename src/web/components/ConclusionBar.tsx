@@ -3,6 +3,7 @@ import { carriedByAncestor, integrationState } from '../../shared/gate.js';
 import type { ReviewUnit, Thread } from '../../shared/types.js';
 import { firstLine } from '../labels.js';
 import { fire, useUnit } from '../unit-context.js';
+import { Callout } from './Callout.js';
 import { Icon } from './Icon.js';
 
 /** One concluded thread in the read-only list shown after the conclusions were handed back. */
@@ -133,9 +134,9 @@ export function ConclusionBar() {
         )}
       </div>
       {!submitted && !integrating && unit.integrationError && (
-        <div className="delivery error" role="alert">
+        <Callout tone="danger" role="alert">
           Integration did not finish: {unit.integrationError}. Press Integrate conclusions again; conclusions already written are kept.
-        </div>
+        </Callout>
       )}
       {submitted && <DeliveryNotice unit={unit} />}
     </footer>

@@ -74,12 +74,17 @@ describe('TurnView', () => {
     view(makeUnit({ warnings: [{ at: '2026-11-15T10:01:00.000Z', threadId: 't1', paths: ['src/a.ts'] }] }));
     expect(screen.getByText(/Files changed while a thread was running/)).toBeTruthy();
     expect(screen.getByText('src/a.ts')).toBeTruthy();
+    const box = screen.getByText('Files changed while a thread was running').closest('.callout')!;
+    expect(box.classList.contains('callout-warn')).toBe(true);
+    expect(box.getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows the add-file hint only on the latest open turn', () => {
     const scanNotice = { omitted: 3, incomplete: false };
     view(makeUnit({ scanNotice }));
     expect(screen.queryByText(/with Add file \(the \+ button above the conversation\)\./)).toBeTruthy();
+    expect(screen.getByText(/3 more changed files/).closest('.callout')!.classList.contains('callout-info')).toBe(true);
     cleanup();
     view(makeUnit({ scanNotice, status: 'stale' }), { latest: false });
     expect(screen.queryByText(/3 more changed files/)).toBeTruthy();

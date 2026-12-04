@@ -2,6 +2,7 @@ import { memo, useState } from 'react';
 import type { ReviewUnit, TurnPrompt } from '../../shared/types.js';
 import { UNIT_STATUS_LABELS, basename, formatTime } from '../labels.js';
 import { UnitProvider, type UnitActions } from '../unit-context.js';
+import { Callout } from './Callout.js';
 import { SourceView } from './SourceView.js';
 
 /** Prompts longer than this many lines are folded until expanded. */
@@ -58,8 +59,7 @@ function Notices({ unit, latestOpen }: { unit: ReviewUnit; latestOpen: boolean }
   return (
     <>
       {paths.length > 0 && (
-        <div className="banner banner-danger" role="alert">
-          <strong>Files changed while a thread was running</strong>
+        <Callout tone="warn" role="status" title="Files changed while a thread was running">
           <ul>
             {paths.map((p) => (
               <li key={p}>
@@ -68,16 +68,16 @@ function Notices({ unit, latestOpen }: { unit: ReviewUnit; latestOpen: boolean }
             ))}
           </ul>
           <p className="hint">You may also have edited them in your editor yourself.</p>
-        </div>
+        </Callout>
       )}
       {unit.scanNotice && (
-        <div className="banner banner-scan">
+        <Callout tone="info">
           {unit.scanNotice.omitted > 0 && (
             <p>{unit.scanNotice.omitted} more changed files from this turn were not added (at most 30 are added per turn, newest first).</p>
           )}
           {unit.scanNotice.incomplete && <p>The folder is too large; the file scan did not finish and may have missed some files.</p>}
           {latestOpen && <p className="hint">Add the files you need with Add file (the + button above the conversation).</p>}
-        </div>
+        </Callout>
       )}
     </>
   );

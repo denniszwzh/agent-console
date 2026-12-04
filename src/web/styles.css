@@ -680,40 +680,68 @@ html {
   white-space: nowrap;
 }
 
-.banner {
-  margin: 0.25rem 1.25rem 0.5rem;
-  padding: 0.6rem 1rem;
-  border-radius: var(--radius-lg);
+.callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   font-size: var(--fs-md);
+  color: var(--text);
 }
-.banner-stale {
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-weight: 600;
-}
-.banner-scan {
+.callout-info {
   background: var(--accent-faint);
+  border-color: var(--border);
 }
-.banner-scan p {
+.callout-warn {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+}
+.callout-danger {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+.callout-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  /* One line box tall, so the icon centres on the first line of text. */
+  min-height: 1.5em;
+}
+.callout-info .callout-icon {
+  color: var(--accent-strong);
+}
+.callout-warn .callout-icon {
+  color: var(--warn);
+}
+.callout-danger .callout-icon {
+  color: var(--danger);
+}
+.callout-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.callout-body p {
   margin: 0 0 0.25rem;
 }
-.banner-danger {
-  background: var(--danger-soft);
-  color: var(--danger);
-  border: 1px solid var(--danger);
-}
-.banner-danger ul {
+.callout-body ul {
   margin: 0.4rem 0;
   padding-left: 1.2rem;
 }
-.banner-danger code {
-  font-family: var(--font-mono);
-  font-size: 0.875em;
+.callout-title {
+  display: block;
+  font-weight: 600;
 }
-.banner .hint {
+.callout .hint {
   margin: 0;
   font-size: var(--fs-sm);
-  opacity: 0.85;
+  color: var(--text-soft);
+}
+.callout code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
 }
 
 .tabs {
@@ -843,18 +871,6 @@ html {
   font-size: var(--fs-sm);
   color: var(--muted);
   word-break: break-all;
-}
-.note {
-  margin: 0.5rem 0;
-  padding: 0.5rem 0.8rem;
-  border-radius: var(--radius-md);
-  background: var(--accent-faint);
-  color: var(--muted);
-  font-size: var(--fs-md);
-}
-.note.error {
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 .image-source img {
   max-width: 100%;
@@ -1609,6 +1625,9 @@ html {
 
 /* ---- Conclusion bar ----------------------------------------------------- */
 
+.conclusion-bar .callout {
+  margin: 0.4rem 0 0;
+}
 .conclusion-bar {
   position: sticky;
   bottom: 0;
@@ -1690,8 +1709,9 @@ html {
 .layout-compact .tabs {
   padding: 0 0.5rem;
 }
-.layout-compact .banner {
-  margin: 0.25rem 0.5rem 0.5rem;
+.layout-compact .turn .callout {
+  margin-left: 0.5rem;
+  margin-right: 0.5rem;
 }
 .layout-compact .reading {
   padding: 0.5rem 0.5rem 2rem;
@@ -1712,14 +1732,6 @@ html {
 }
 
 /* Main session working on a turn (prompt hook → Stop hook). */
-.banner-responding {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  background: var(--accent-faint);
-  color: var(--accent);
-  border: 1px solid var(--accent);
-}
 .banner-responding .responding-dot {
   margin-top: 0.4rem;
 }
@@ -1976,7 +1988,7 @@ html {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.turn .banner {
+.turn .callout {
   margin-left: 1.25rem;
   margin-right: 1.25rem;
 }
@@ -2126,6 +2138,12 @@ body.reading-resizing {
 .main > .banner-responding {
   margin: 0.5rem 1.25rem;
 }
+.stream-content > .banner-responding {
+  margin: 0.25rem 1.25rem 0.5rem;
+}
+.layout-compact .stream-content > .banner-responding {
+  margin: 0.25rem 0.5rem 0.5rem;
+}
 .layout-compact .conversation-head,
 .layout-compact .turn-reply,
 .layout-compact .file-pane {
@@ -2149,13 +2167,6 @@ body.reading-resizing {
 .bar-reason {
   font-size: var(--fs-sm);
   margin-right: 0.6rem;
-}
-.conclusion-bar .delivery.error {
-  margin-top: 0.4rem;
-  padding: 0.35rem 0.6rem;
-  border-radius: var(--radius-md);
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 
 /* ---- Notifications ------------------------------------------------------ */

@@ -36,6 +36,10 @@ describe('RespondingBanner', () => {
     vi.useFakeTimers({ now: T0 + 61_000 });
     render(<RespondingBanner activity={activity()} />);
     const banner = screen.getByRole('status');
+    expect(banner.classList.contains('callout-info')).toBe(true);
+    expect(banner.classList.contains('banner-responding')).toBe(true);
+    expect(banner.querySelector('.callout-icon .responding-dot')).not.toBeNull();
+    expect(banner.querySelector('svg')).toBeNull();
     expect(banner.textContent).toContain('Main session is responding');
     expect(banner.textContent).toContain('for 1:01');
     expect(banner.textContent).toContain('“explain the cache”');

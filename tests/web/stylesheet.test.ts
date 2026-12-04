@@ -11,6 +11,7 @@ const PAIRS: [fg: string, bg: string][] = [
   ['--on-accent', '--accent'], ['--on-accent', '--accent-strong'],
   ['--text', '--bg'], ['--text-soft', '--panel'],
   ['--accent-strong', '--accent-soft'], ['--accent-strong', '--surface'], ['--accent', '--surface'],
+  ['--text', '--accent-faint'], ['--text', '--warn-soft'], ['--text', '--danger-soft'], ['--text-soft', '--accent-faint'], ['--text-soft', '--warn-soft'], ['--text-soft', '--danger-soft'], ['--accent-strong', '--accent-faint'],
   ['--danger', '--danger-soft'], ['--warn', '--warn-soft'], ['--ok', '--ok-soft'],
   ['--surface', '--you'], ['--you', '--you-soft'],
 ];
@@ -90,7 +91,7 @@ describe('scale tokens (outside the parts left for batch 4)', () => {
   it('sets every font size from the type scale or in em', () => {
     // em sizes are accepted as written, so the 12px floor for them depends on the parent's size and is checked by the
     // browser audit (docs/superpowers/plans/2026-12-04-demo-assets/audit.js), not by this test.
-    // That is why .banner-danger code is pinned separately in 'small inline text'.
+    // That is why .callout code is pinned separately in 'small inline text'.
     const bad = rest.filter((d) => d.prop === 'font-size' && !/^var\(--fs-(xs|sm|md|base|lg|xl|2xl|3xl)\)$/.test(d.value) && !/^[\d.]+em$/.test(d.value));
     expect(bad).toEqual([]);
   });
@@ -139,9 +140,30 @@ describe('target sizes', () => {
 });
 
 describe('small inline text', () => {
-  it('keeps .banner-danger code at 12px or more inside its 14px parent', () => {
-    // 0.85em of the 14px banner text was 11.9px, under the 12px floor; 0.875em gives 12.25px.
-    expect(decls(readCss('styles.css')).find((d) => d.selector === '.banner-danger code' && d.prop === 'font-size')?.value).toBe('0.875em');
+  it('keeps inline code in a callout at 12px or more inside its 14px parent', () => {
+    // 0.85em of the 14px callout text was 11.9px, under the 12px floor; 0.875em gives 12.25px.
+    expect(css('.callout code', 'font-size')).toBe('0.875em');
+  });
+});
+
+describe('callouts', () => {
+  it.each([['info', 'accent-faint'], ['warn', 'warn-soft'], ['danger', 'danger-soft']])('%s sits on its soft colour', (tone, bg) => {
+    expect(css(`.callout-${tone}`, 'background')).toBe(`var(--${bg})`);
+  });
+  it('writes the body in the text colour and the hint in the soft text colour, without opacity', () => {
+    expect(css('.callout', 'color')).toBe('var(--text)');
+    expect(css('.callout .hint', 'color')).toBe('var(--text-soft)');
+    expect(css('.callout .hint', 'opacity')).toBeUndefined();
+  });
+  it('has no banner or note rules left', () => {
+    expect(readCss('styles.css')).not.toMatch(/\.banner-(danger|scan|stale)|\.banner \.hint|\.banner \{|^\.note/m);
+  });
+  it('keeps the responding banner in line with the turns inside the stream', () => {
+    expect(css('.stream-content > .banner-responding', 'margin')).toBe('0.25rem 1.25rem 0.5rem');
+    expect(css('.layout-compact .stream-content > .banner-responding', 'margin')).toBe('0.25rem 0.5rem 0.5rem');
+  });
+  it('keeps the failure message tight inside the conclusion bar', () => {
+    expect(css('.conclusion-bar .callout', 'margin')).toBe('0.4rem 0 0');
   });
 });
 

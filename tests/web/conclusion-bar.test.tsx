@@ -51,6 +51,7 @@ describe('ConclusionBar', () => {
     unit.threads = [makeThread('t1', anchorOn(unit))];
     renderInUnit(<ConclusionBar />, unit);
     expect(screen.getByRole('alert').textContent).toContain('conclusion failed');
+    expect(screen.getByRole('alert').classList.contains('callout-danger')).toBe(true);
     expect(integrate()).toHaveProperty('disabled', false);
   });
 
