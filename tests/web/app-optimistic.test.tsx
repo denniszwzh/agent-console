@@ -72,7 +72,7 @@ describe('App shows questions before the server answers', () => {
 
     // The server has not answered yet.
     expect(within(block).queryByPlaceholderText('Ask about this passage…')).toBeNull();
-    expect(within(block).getByText('Why first?')).toBeTruthy();
+    expect(within(block).getByText('Why first?', { selector: '.msg-user-text' })).toBeTruthy();
     expect(within(block).getByText('Answering…')).toBeTruthy();
 
     const real = makeThread('t-real', anchorOn(unit), {
@@ -85,7 +85,8 @@ describe('App shows questions before the server answers', () => {
       slow.resolve(real);
     });
     await waitFor(() => expect(document.querySelector('[data-thread-id="t-real"]')).not.toBeNull());
-    expect(within(block).getAllByText('Why first?')).toHaveLength(1);
+    expect(block.querySelectorAll('[data-thread-id]')).toHaveLength(1);
+    expect(within(block).getAllByText('Why first?', { selector: '.msg-user-text' })).toHaveLength(1);
   });
 
   it('a question the server refuses is withdrawn and put back in the composer', async () => {

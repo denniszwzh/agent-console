@@ -769,8 +769,8 @@ html {
   margin-left: 0.15rem;
   padding: 0 0.4rem;
   border-radius: var(--radius-pill);
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
   font-size: var(--fs-xs);
   font-weight: 600;
 }
@@ -1388,31 +1388,53 @@ html {
 }
 .thread {
   margin: 0.5rem 0;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-lg);
-  background: var(--accent-faint);
   font-size: var(--fs-base);
 }
-.thread.status-resolved,
-.thread.status-expired {
-  border-left-color: var(--border-strong);
+.thread.status-resolved {
+  border-left-color: var(--ok);
 }
 .thread.status-error {
   border-left-color: var(--danger);
 }
-.thread-head {
+.thread.status-draft,
+.thread.status-expired {
+  border-left-color: var(--border-strong);
+}
+.thread-toggle {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0.75rem;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-lg);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.thread-toggle:hover {
+  background: var(--accent-faint);
 }
 .thread-summary {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-soft);
   min-width: 0;
+}
+.thread-count {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--muted);
 }
 .thread-body {
   padding: 0 1rem 0.75rem 1rem;
@@ -1443,17 +1465,12 @@ html {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
-  background: var(--you-soft);
-  border: 1px solid var(--you-border);
-  border-left: 4px solid var(--you);
 }
 .msg-user-text {
   min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-weight: 500;
+  font-weight: 600;
 }
 /* The "You" tag on the user's own messages. */
 .you-label {
@@ -1526,8 +1543,8 @@ html {
   color: var(--accent-strong);
 }
 .status-pill.status-awaiting {
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 .status-pill.status-resolved {
   background: var(--ok-soft);
@@ -1539,6 +1556,13 @@ html {
 }
 .status-pill.status-expired {
   text-decoration: line-through;
+}
+.layout-compact .thread-body {
+  padding: 0 0.6rem 0.6rem;
+}
+.layout-compact .thread-toggle {
+  padding-left: 0.6rem;
+  padding-right: 0.6rem;
 }
 
 /* ---- Composer ----------------------------------------------------------- */
@@ -1921,9 +1945,9 @@ html {
   gap: 0.6rem;
   padding: 0.6rem 0.85rem;
   border-radius: var(--radius-lg);
-  background: var(--you-soft);
-  border: 1px solid var(--you-border);
-  border-left: 4px solid var(--you);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--you);
 }
 .turn-prompt-text {
   font-weight: 500;

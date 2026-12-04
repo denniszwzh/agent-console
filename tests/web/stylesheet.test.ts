@@ -274,3 +274,38 @@ describe('ask entry', () => {
     expect(sheet.some((d) => d.selector === '.block.has-threads > .block-body')).toBe(false);
   });
 });
+
+describe('threads and colour use', () => {
+  it('draws a thread as a neutral card with a state-coloured edge', () => {
+    expect(css('.thread', 'background')).toBe('var(--surface)');
+    expect(css('.thread', 'border')).toBe('1px solid var(--border)');
+    expect(css('.thread', 'border-left')).toBe('3px solid var(--accent)');
+    expect(css('.thread.status-resolved', 'border-left-color')).toBe('var(--ok)');
+    expect(css('.thread.status-error', 'border-left-color')).toBe('var(--danger)');
+    expect(css('.thread.status-draft, .thread.status-expired', 'border-left-color')).toBe('var(--border-strong)');
+  });
+  it('makes the whole thread head a comfortable target', () => {
+    expect(css('.thread-toggle', 'min-height')).toBe('2rem');
+  });
+  it('shows the question without a frame, in bold', () => {
+    expect(css('.msg-user', 'background')).toBeUndefined();
+    expect(css('.msg-user', 'border')).toBeUndefined();
+    expect(css('.msg-user', 'border-left')).toBeUndefined();
+    expect(css('.msg-user-text', 'font-weight')).toBe('600');
+  });
+  it('tightens the thread in the compact layout', () => {
+    expect(css('.layout-compact .thread-body', 'padding')).toBe('0 0.6rem 0.6rem');
+  });
+  it('shows the prompt as a neutral card with the purple edge and keeps the You tag purple', () => {
+    expect(css('.turn-prompt', 'background')).toBe('var(--surface)');
+    expect(css('.turn-prompt', 'border')).toBe('1px solid var(--border)');
+    expect(css('.turn-prompt', 'border-left')).toBe('3px solid var(--you)');
+    expect(css('.you-label', 'background')).toBe('var(--you)');
+  });
+  it('keeps amber for real warnings: answered threads and answering counts use the accent', () => {
+    for (const sel of ['.status-pill.status-awaiting', '.tab-count']) {
+      expect(css(sel, 'background')).toBe('var(--accent-soft)');
+      expect(css(sel, 'color')).toBe('var(--accent-strong)');
+    }
+  });
+});
