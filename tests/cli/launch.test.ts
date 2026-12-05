@@ -3,7 +3,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { launch } from '../../src/cli/main.js';
+import { launch, OPEN_BROWSER_TIMEOUT_MS, openBrowser } from '../../src/cli/main.js';
 import { buildApp } from '../../src/server/app.js';
 import { ensureToken, writeServerInfo } from '../../src/server/paths.js';
 import { UnitStore } from '../../src/server/store.js';
@@ -58,6 +58,24 @@ describe('launch (final review item 12)', () => {
     expect(d.log).toHaveBeenCalledWith(expect.stringContaining('already running'));
   });
 
+  it('port in use by a live Agent Console: waits for the browser opener before returning', async () => {
+    // The CLI exits right after launch() returns, and on Windows that kills the opener's child process.
+    writeServerInfo(4400);
+    let finish!: () => void;
+    const opened = new Promise<void>((resolve) => (finish = resolve));
+    const d = deps({ start: vi.fn(inUse), probe: vi.fn(async () => true), openBrowser: vi.fn(() => opened) });
+    let returned = false;
+    const done = launch(d).then((code) => {
+      returned = true;
+      return code;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(d.openBrowser).toHaveBeenCalled();
+    expect(returned).toBe(false);
+    finish();
+    expect(await done).toBe(0);
+  });
+
   it('open: false does not open the browser and starts without the token', async () => {
     const d = deps();
     expect(await launch({ ...d, open: false })).toBeNull();
@@ -101,6 +119,56 @@ describe('launch (final review item 12)', () => {
       expect(d.openBrowser).toHaveBeenCalledWith(`http://127.0.0.1:${port}/auth?token=${token}`);
     } finally {
       await app.close();
+    }
+  });
+});
+
+describe('openBrowser', () => {
+  type Exec = NonNullable<Parameters<typeof openBrowser>[1]>;
+
+  it('resolves only once the opener command has finished', async () => {
+    let callback!: () => void;
+    const exec = vi.fn(((_cmd: string, _args: string[], cb: () => void) => {
+      callback = cb;
+    }) as Exec);
+    let resolved = false;
+    const p = openBrowser('http://127.0.0.1:4317/', exec).then(() => (resolved = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(exec).toHaveBeenCalledTimes(1);
+    expect(resolved).toBe(false);
+    callback();
+    await p;
+    expect(resolved).toBe(true);
+  });
+
+  it('passes the URL to the platform opener', async () => {
+    const exec = vi.fn(((_cmd: string, _args: string[], cb: () => void) => cb()) as Exec);
+    await openBrowser('http://127.0.0.1:4317/x', exec);
+    const [cmd, args] = exec.mock.calls[0];
+    expect(args[args.length - 1]).toBe('http://127.0.0.1:4317/x');
+    if (process.platform === 'win32') expect([cmd, ...args]).toEqual(['cmd', '/c', 'start', '', 'http://127.0.0.1:4317/x']);
+  });
+
+  it('resolves (best effort) when the opener fails or throws', async () => {
+    await expect(openBrowser('http://x/', vi.fn(((_c: string, _a: string[], cb: (e: Error) => void) => cb(new Error('nope'))) as Exec))).resolves.toBeUndefined();
+    await expect(
+      openBrowser(
+        'http://x/',
+        vi.fn((() => {
+          throw new Error('spawn failed');
+        }) as Exec),
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it('does not wait forever for an opener that never returns', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = openBrowser('http://x/', vi.fn((() => {}) as Exec));
+      await vi.advanceTimersByTimeAsync(OPEN_BROWSER_TIMEOUT_MS);
+      await expect(p).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
