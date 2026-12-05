@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
@@ -30,6 +31,26 @@ describe('callServer', () => {
     expect(await callServer('POST', '/x', { a: 1 })).toBeNull();
     expect(Date.now() - t0).toBeLessThan(2500);
   });
+});
+
+describe('callServer timeout', () => {
+  it('waits longer than the default when the caller asks for it', async () => {
+    const srv = http.createServer((_req, res) => {
+      setTimeout(() => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end('[1]');
+      }, 2_500);
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    fs.writeFileSync(path.join(dir, 'token'), 'tok');
+    fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify({ port: (srv.address() as net.AddressInfo).port }));
+    try {
+      expect(await callServer('GET', '/x', undefined, 5_000)).toEqual([1]);
+    } finally {
+      srv.closeAllConnections();
+      await new Promise((r) => srv.close(r));
+    }
+  }, 10_000);
 });
 
 describe('hang paths', () => {

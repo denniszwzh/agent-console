@@ -4,29 +4,55 @@ import { callServer } from '../hooks/client.js';
 import { start } from '../server/main.js';
 import { dataDir, ensureToken, readConfig, readServerInfo } from '../server/paths.js';
 
-export function openBrowser(url: string): void {
+/** Longest wait for the opener command; some xdg-open setups only return when the browser exits. */
+export const OPEN_BROWSER_TIMEOUT_MS = 5_000;
+
+type Exec = (cmd: string, args: string[], cb: (err: Error | null) => void) => unknown;
+
+/**
+ * Opens the URL in the default browser. Resolves once the opener command has finished (or after
+ * OPEN_BROWSER_TIMEOUT_MS): a caller that exits the process right away would otherwise kill the opener
+ * before it runs, as Node on Windows ends its child processes when it exits. Never rejects.
+ */
+export function openBrowser(url: string, exec: Exec = execFile): Promise<void> {
   const [cmd, args]: [string, string[]] =
     process.platform === 'win32'
       ? ['cmd', ['/c', 'start', '', url]]
       : process.platform === 'darwin'
         ? ['open', [url]]
         : ['xdg-open', [url]];
-  try {
-    execFile(cmd, args, () => {});
-  } catch {
-    // Opening the browser is best effort.
-  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, OPEN_BROWSER_TIMEOUT_MS);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    try {
+      exec(cmd, args, done);
+    } catch {
+      // Opening the browser is best effort.
+      done();
+    }
+  });
 }
+
+/**
+ * How long the probe waits for an answer. A server that has just started can take seconds to answer while
+ * it reads the session transcripts (that work blocks it), and a probe that gave up then would report the
+ * port as taken by another program.
+ */
+export const PROBE_TIMEOUT_MS = 15_000;
 
 /** True when server.json points at a live Agent Console that accepts our token. */
 export async function probeRunningConsole(): Promise<boolean> {
-  return Array.isArray(await callServer('GET', '/api/sessions'));
+  // /api/activity is answered from memory, so the probe adds no transcript reading of its own.
+  return Array.isArray(await callServer('GET', '/api/activity', undefined, PROBE_TIMEOUT_MS));
 }
 
 export interface LaunchDeps {
   start: (opts: { showToken: boolean }) => Promise<void>;
   probe: () => Promise<boolean>;
-  openBrowser: (url: string) => void;
+  openBrowser: (url: string) => Promise<void> | void;
   log: (s: string) => void;
   /** Open the browser (default true). When false, nothing signed in is opened or printed. */
   open: boolean;
@@ -48,7 +74,8 @@ export async function launch(deps: Partial<LaunchDeps> = {}): Promise<number | n
     if (info && (await d.probe())) {
       if (d.open) {
         d.log(`Agent Console is already running on port ${info.port}; opening it.`);
-        d.openBrowser(`http://127.0.0.1:${info.port}/auth?token=${ensureToken()}`);
+        // Wait: the caller exits with the returned code, which would kill the opener on Windows.
+        await d.openBrowser(`http://127.0.0.1:${info.port}/auth?token=${ensureToken()}`);
       } else {
         d.log(`Agent Console is already running on port ${info.port}.`);
       }
@@ -60,6 +87,7 @@ export async function launch(deps: Partial<LaunchDeps> = {}): Promise<number | n
     );
     return 1;
   }
-  if (d.open) d.openBrowser(`http://127.0.0.1:${port}/auth?token=${ensureToken()}`);
+  // The server keeps the process alive here, so the opener needs no wait.
+  if (d.open) void d.openBrowser(`http://127.0.0.1:${port}/auth?token=${ensureToken()}`);
   return null;
 }
