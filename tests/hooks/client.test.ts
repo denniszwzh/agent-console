@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { callServer } from '../../src/hooks/client.js';
 import { promptOutput, runPromptHook } from '../../src/hooks/claude-prompt.js';
+import { panelDrawingContext } from '../../src/shared/drawing.js';
 
 let dir: string;
 beforeEach(() => {
@@ -97,6 +98,49 @@ describe('runPromptHook', () => {
       written.push(s);
     });
     expect(calls).toEqual([['GET', '/api/hooks/claude/prompt?session=sess+1', undefined]]);
+    expect(written.map((s) => JSON.parse(s))).toEqual([{ decision: 'block', reason: 'wait' }]);
+  });
+
+  it('adds the panel drawing rules as context when the prompt asks for a picture', async () => {
+    for (const res of [{ action: 'none' }, null]) {
+      const written: string[] = [];
+      await runPromptHook(
+        JSON.stringify({ session_id: 's', prompt: '請把波段畫給我看' }),
+        async () => res,
+        async (s) => {
+          written.push(s);
+        },
+      );
+      expect(written.map((s) => JSON.parse(s))).toEqual([
+        { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: panelDrawingContext() } },
+      ]);
+    }
+  });
+
+  it('a slow server does not cost a drawing prompt its context', async () => {
+    const written: string[] = [];
+    const started = Date.now();
+    await runPromptHook(
+      JSON.stringify({ session_id: 's', prompt: 'draw it' }),
+      () => new Promise(() => {}), // never answers
+      async (s) => {
+        written.push(s);
+      },
+      50,
+    );
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(JSON.parse(written[0]).hookSpecificOutput.additionalContext).toBe(panelDrawingContext());
+  });
+
+  it('a block answer wins over the drawing context', async () => {
+    const written: string[] = [];
+    await runPromptHook(
+      JSON.stringify({ session_id: 's', prompt: 'draw it' }),
+      async () => ({ action: 'block', reason: 'wait' }),
+      async (s) => {
+        written.push(s);
+      },
+    );
     expect(written.map((s) => JSON.parse(s))).toEqual([{ decision: 'block', reason: 'wait' }]);
   });
 

@@ -78,6 +78,49 @@ describe('Markdown', () => {
     expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml;base64,/);
   });
 
+  it('svg block with a script runs in a sandboxed frame instead of an image', () => {
+    const code =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600"><g id="p"/><script><![CDATA[draw()]]></script></svg>';
+    const { container } = render(<Markdown content={'```svg\n' + code + '\n```'} />);
+    expect(container.querySelector('img')).toBeNull();
+    const frame = container.querySelector('iframe')!;
+    expect(frame.getAttribute('src')).toBe('/svg-frame');
+    // allow-scripts without allow-same-origin: an opaque origin with no access to the panel.
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(frame.style.aspectRatio).toBe('1200 / 600');
+    const post = vi.fn();
+    Object.defineProperty(frame, 'contentWindow', { value: { postMessage: post } });
+    fireEvent.load(frame);
+    // The frame's origin is opaque ("null"), so the target origin can only be '*'.
+    expect(post.mock.calls).toEqual([[code, '*']]);
+    expect(container.textContent).toMatch(/isolated frame/i);
+    // A second load means the svg's script navigated the frame: it is removed, never fed again.
+    fireEvent.load(frame);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.textContent).toMatch(/navigate away/i);
+  });
+
+  it('a changed svg gets a fresh frame', () => {
+    const svg = (n: number) => '```svg\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>' + n + '</script></svg>\n```';
+    const { container, rerender } = render(<Markdown content={svg(1)} />);
+    const first = container.querySelector('iframe')!;
+    rerender(<Markdown content={svg(2)} />);
+    expect(container.querySelector('iframe')).not.toBe(first);
+  });
+
+  it('svg with an event handler attribute also goes to the frame; plain svg stays an image', () => {
+    const { container } = render(
+      <Markdown content={'```svg\n<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" onload="x()"><circle r="4"/></svg>\n```'} />,
+    );
+    const frame = container.querySelector('iframe')!;
+    expect(frame.style.aspectRatio).toBe('40 / 20');
+    cleanup();
+    const plain = render(<Markdown content={'```svg\n<svg xmlns="http://www.w3.org/2000/svg"><text>onboarding = 1</text></svg>\n```'} />);
+    expect(plain.container.querySelector('iframe')).toBeNull();
+    expect(plain.container.querySelector('img')).not.toBeNull();
+  });
+
   it('rewrites local images and refuses remote ones', () => {
     const { container } = render(
       <Markdown

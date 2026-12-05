@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { forwardCodexActivity } from '../../src/hooks/codex-activity.js';
+import { panelDrawingContext } from '../../src/shared/drawing.js';
 
 type Call = [string, string, unknown];
 const record = () => {
@@ -42,6 +43,37 @@ describe('forwardCodexActivity', () => {
         },
       ],
     ]);
+  });
+
+  it('prints the panel drawing rules as context, before posting, when the prompt asks for a picture', async () => {
+    const order: string[] = [];
+    const written: string[] = [];
+    await forwardCodexActivity(
+      JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'thr_1', prompt: '請直接把svg代碼輸出在對話中' }),
+      async (_m, u) => {
+        order.push(`post ${u}`);
+        return null;
+      },
+      async (s) => {
+        order.push('write');
+        written.push(s);
+      },
+    );
+    expect(order).toEqual(['write', 'post /api/hooks/codex/prompt']);
+    expect(written.map((s) => JSON.parse(s))).toEqual([
+      { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: panelDrawingContext() } },
+    ]);
+  });
+
+  it('prints nothing for other prompts and for Interrupt', async () => {
+    const written: string[] = [];
+    const write = async (s: string) => {
+      written.push(s);
+    };
+    const post = async () => null;
+    await forwardCodexActivity(JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's', prompt: 'fix the test' }), post, write);
+    await forwardCodexActivity(JSON.stringify({ hook_event_name: 'Interrupt', session_id: 's', prompt: 'draw' }), post, write);
+    expect(written).toEqual([]);
   });
 
   it('posts an Interrupt as a turn end', async () => {
@@ -87,6 +119,12 @@ describe.skipIf(!fs.existsSync(script))('built codex-activity.js (needs npm run 
       expect(r.stdout).toBe('');
       expect(Date.now() - started).toBeLessThan(3000);
     }
+  });
+
+  it('prints the drawing context as JSON for a drawing prompt, with no server running', () => {
+    const r = run(JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's', cwd: '.', prompt: 'draw the waves' }));
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).hookSpecificOutput.additionalContext).toBe(panelDrawingContext());
   });
 
   it('prints nothing inside a fork and for garbage stdin', () => {

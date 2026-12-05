@@ -20,6 +20,7 @@ import { allowedHosts, allowedOrigins, type RemoteConfig } from './remote/config
 import { MAX_PASSWORD_LENGTH } from './remote/password.js';
 import type { AuthCheck, RemoteAuth } from './remote/auth.js';
 import type { Config, SessionSummary } from '../shared/types.js';
+import { registerSvgFrameRoute } from './svg-frame.js';
 
 /** Implemented by the thread engine so ingestion can skip sessions it forked itself. */
 export interface ForkRegistry {
@@ -74,6 +75,9 @@ const WEB_CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
+  // Frames, and every later navigation inside them, stay on this server: the scripted-svg frame
+  // (/svg-frame) must not be pointed at another host to carry data out.
+  "frame-src 'self'",
   "font-src 'self' data:",
   "connect-src 'self'",
   "object-src 'none'",
@@ -343,6 +347,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     }
     if (deps.engine) registerUnitRoutes(api, { engine: deps.engine, store, bus });
   });
+
+  // Public like the built UI: it holds no data (see svg-frame.ts).
+  registerSvgFrameRoute(app);
 
   // The built UI is public (it holds no data); every /api call still needs the token.
   const webRoot = deps.webRoot ?? DEFAULT_WEB_ROOT;

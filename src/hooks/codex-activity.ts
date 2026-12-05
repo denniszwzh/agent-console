@@ -1,15 +1,26 @@
 import path from 'node:path';
+import { drawingHookOutput } from '../shared/drawing.js';
 import { callServer, readStdin } from './client.js';
 
 /** Characters of the prompt sent to the panel (it only shows the first line, shortened). */
 const PROMPT_CHARS = 200;
 
+function writeStdout(s: string): Promise<void> {
+  return new Promise((resolve, reject) => process.stdout.write(s, (e) => (e ? reject(e) : resolve())));
+}
+
 /**
  * Tells the panel that a Codex turn started (UserPromptSubmit) or was interrupted (Interrupt).
- * Prints nothing: for UserPromptSubmit plain stdout would be added to the model's context, and for
- * Interrupt plain text is invalid. Never throws.
+ * Stdout of a UserPromptSubmit hook is added to the model's context, so the only thing ever printed
+ * is the drawing rules, as JSON, for a prompt that asks for a picture; it is written before the
+ * server call so the hook's time budget cannot cut it off. Interrupt prints nothing (plain text is
+ * invalid there). Never throws.
  */
-export async function forwardCodexActivity(raw: string, post: typeof callServer = callServer): Promise<void> {
+export async function forwardCodexActivity(
+  raw: string,
+  post: typeof callServer = callServer,
+  write: (s: string) => Promise<void> = writeStdout,
+): Promise<void> {
   try {
     const input = JSON.parse(raw) as {
       hook_event_name?: unknown;
@@ -22,6 +33,8 @@ export async function forwardCodexActivity(raw: string, post: typeof callServer 
     const sessionId = input?.session_id;
     if (typeof sessionId !== 'string' || !sessionId) return;
     if (input?.hook_event_name === 'UserPromptSubmit') {
+      const context = drawingHookOutput(input.prompt);
+      if (context) await write(context);
       await post('POST', '/api/hooks/codex/prompt', {
         session_id: sessionId,
         cwd: typeof input.cwd === 'string' ? input.cwd : undefined,
@@ -48,7 +61,7 @@ async function main(): Promise<void> {
 // Run only when executed as the hook script, not when imported (tests).
 if (/^codex-activity\.(js|ts)$/.test(path.basename(process.argv[1] ?? ''))) {
   // Hard budget well below Codex's 3 s cap for Interrupt hooks (node startup comes on top);
-  // exit 0 with no output either way.
+  // exit 0 either way.
   setTimeout(() => process.exit(0), 2000).unref();
   main().finally(() => process.exit(0));
 }

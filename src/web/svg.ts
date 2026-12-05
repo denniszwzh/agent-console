@@ -30,3 +30,25 @@ export function svgDataUrl(svg: string): string {
   }
   return `data:image/svg+xml;base64,${btoa(binary)}`;
 }
+
+/**
+ * True when SVG markup carries script: a <script> element or an on* event attribute. An <img> never
+ * runs it, so such markup is shown in the sandboxed /svg-frame instead.
+ */
+export function svgHasScript(svg: string): boolean {
+  return /<(?:[\w-]+:)?script[\s>/]/i.test(svg) || /<[^>]*\son[a-z]+\s*=/i.test(svg);
+}
+
+/** CSS aspect-ratio of the root <svg> from its viewBox, else its numeric width/height; undefined if unknown. */
+export function svgAspectRatio(svg: string): string | undefined {
+  const root = /<svg\b[^>]*>/i.exec(svg)?.[0];
+  if (!root) return undefined;
+  const attr = (name: string) => new RegExp(String.raw`\s${name}\s*=\s*["']([^"']*)["']`, 'i').exec(root)?.[1];
+  const box = attr('viewBox')?.trim().split(/[\s,]+/).map(Number);
+  if (box && box.length === 4 && box[2] > 0 && box[3] > 0) return `${box[2]} / ${box[3]}`;
+  // Only unitless or px sizes: 10cm by 50mm (or a percentage) gives no ratio from the numbers alone.
+  const size = (v: string | undefined) => (v && /^\s*[\d.]+\s*(px)?\s*$/i.test(v) ? parseFloat(v) : NaN);
+  const w = size(attr('width'));
+  const h = size(attr('height'));
+  return w > 0 && h > 0 ? `${w} / ${h}` : undefined;
+}
