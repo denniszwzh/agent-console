@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { wellFormedSvg } from '../../src/web/svg.js';
+import { wellFormedSvg, svgAspectRatio, svgHasScript } from '../../src/web/svg.js';
 
 const parsesAsXml = (s: string) => new DOMParser().parseFromString(s, 'image/svg+xml').getElementsByTagName('parsererror').length === 0;
 
@@ -37,5 +37,32 @@ describe('wellFormedSvg', () => {
     expect(doc.getElementsByTagName('parsererror')).toHaveLength(0);
     expect(doc.getElementsByTagName('style')[0].textContent).toBe('#m .label > p { color: red; }');
     expect(doc.getElementsByTagName('use')[0].getAttributeNS('http://www.w3.org/1999/xlink', 'href')).toBe('#a');
+  });
+});
+
+describe('svgHasScript', () => {
+  it('finds script elements and event attributes, not words in text', () => {
+    expect(svgHasScript('<svg><script>x()</script></svg>')).toBe(true);
+    expect(svgHasScript('<svg><SCRIPT type="text/javascript">x()</SCRIPT></svg>')).toBe(true);
+    expect(svgHasScript('<svg onload="x()"></svg>')).toBe(true);
+    expect(svgHasScript('<svg><rect onclick = "x()"/></svg>')).toBe(true);
+    expect(svgHasScript('<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:script>x()</svg:script></svg:svg>')).toBe(true);
+    expect(svgHasScript('<svg><text>onboarding = 1, a scripted look</text></svg>')).toBe(false);
+    expect(svgHasScript('<svg><circle r="4"/></svg>')).toBe(false);
+  });
+});
+
+describe('svgAspectRatio', () => {
+  it('prefers the viewBox, then numeric width and height', () => {
+    expect(svgAspectRatio('<svg viewBox="0 0 1200 830" width="10" height="10"></svg>')).toBe('1200 / 830');
+    expect(svgAspectRatio("<svg viewBox='0,0,40,20'></svg>")).toBe('40 / 20');
+    expect(svgAspectRatio('<svg width="300px" height="150px"></svg>')).toBe('300 / 150');
+  });
+
+  it('is undefined without usable sizes', () => {
+    expect(svgAspectRatio('<svg width="100%" height="200"></svg>')).toBeUndefined();
+    expect(svgAspectRatio('<svg width="10cm" height="50mm"></svg>')).toBeUndefined();
+    expect(svgAspectRatio('<svg viewBox="0 0 0 10"></svg>')).toBeUndefined();
+    expect(svgAspectRatio('<g/>')).toBeUndefined();
   });
 });

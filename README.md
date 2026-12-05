@@ -3,7 +3,7 @@
 A local review panel that sits next to the Claude Code / Codex CLI terminal.
 
 Every time the agent finishes a turn, a hook sends the reply (and the files it wrote that turn) to a small
-server on `127.0.0.1`. The browser panel renders it properly (Markdown, Mermaid, code highlighting, local
+server on `127.0.0.1`. The browser panel renders it properly (Markdown, Mermaid, SVG, code highlighting, local
 images) and lets you anchor questions on any paragraph. Each question runs in its own read-only fork of the
 session, so the main conversation is never touched: nothing from a thread is sent back to it.
 
@@ -88,8 +88,9 @@ agent-console install
 
 - Claude: adds a `Stop` and a `UserPromptSubmit` hook to `~/.claude/settings.json`.
 - Codex: adds `Stop`, `UserPromptSubmit` and `Interrupt` hooks to `~/.codex/hooks.json` (`$CODEX_HOME` is honoured;
-  skipped if the directory does not exist, so run Codex once first). The last two only drive the "responding"
-  status.
+  skipped if the directory does not exist, so run Codex once first). The last two drive the "responding" status.
+- Both `UserPromptSubmit` hooks also add the panel's drawing rules to a prompt that mentions drawing (see "Charts and
+  diagrams").
 
 Each file is shown as a before/after dump of its `hooks` section and only written after you confirm; a backup
 (`<file>.agent-console-backup-<timestamp>`) is made first. Existing hooks of other tools are kept. Every command
@@ -334,12 +335,19 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
   A path that leads into a blocked place through a junction or symbolic link is answered as if the file did not
   exist ("File not found or not readable" in a preview, "file not found" for **Add file**). Older versions limited
   both to the session's folder, its project root and its git work tree root.
+- `/svg-frame` is served without signing in, like the panel's own page: it holds no data. It runs the script of an SVG
+  in a reply inside a sandboxed frame with an opaque origin (no cookies, no panel API, no network requests, no
+  navigation to another host); see "Charts and diagrams". Only open replies from agents whose input you are willing to
+  run in that frame.
 
 ## Hook time budget
 
 The hooks never break the CLI. If the server is not running they exit silently. Each hook has a hard budget of
 about 3 seconds (stdin read up to 1.5 s, each server call times out after 2 s, the process exits at 3 s no matter
-what). Forked sessions (`AGENT_CONSOLE_FORK=1`) are ignored by the hooks.
+what). Forked sessions (`AGENT_CONSOLE_FORK=1`) are ignored by the hooks. The `UserPromptSubmit` hooks print nothing
+except the drawing rules for a prompt that mentions drawing (see "Charts and diagrams"). The Codex hook prints them
+before it calls the server; the Claude hook waits at most 1 second for the server's answer (which can block the
+prompt) and then prints them anyway, so a slow or stopped server cannot cut them off.
 
 ## "Responding" status
 
@@ -500,6 +508,25 @@ the source. Ordinary web links still open in a new browser tab.
 - A refused file shows the reason. A file that is missing or cannot be read shows "File not found or not readable".
 
 Which files can be opened is described under "Security notes" below.
+
+### Charts and diagrams
+
+The panel draws three kinds of pictures in a reply or a message:
+
+- A ` ```mermaid ` code block, as a diagram.
+- A ` ```svg ` code block, as an image. SVG that carries script (a `<script>` element or an `on*` attribute) cannot
+  run as an image, so it runs in an isolated frame instead (`/svg-frame`): the frame has an opaque origin, so it
+  sees no cookies and cannot reach the panel or its API, its Content-Security-Policy blocks fetches and forms, and
+  the panel's own policy keeps the frame from being navigated to another host. A frame whose script navigates it
+  anyway is removed. The script can only use what is written in the SVG.
+- A saved image file written with Markdown image syntax, `![title](C:/path/chart.svg)`. A plain link to the file is
+  only a link.
+
+Tool output, terminal output and widgets that only another app understands (such as a Codex App `visualize`
+directive) are not shown. So that agents draw in a form the panel can show, the drawing rules (one complete, static
+SVG with precomputed coordinates, no script, kept small) are given to every read-only fork, and the
+`UserPromptSubmit` hooks add them to a main session's context whenever a prompt mentions drawing (for example
+"畫", "圖", "svg", "chart", "plot", "diagram", "draw"). Other prompts get nothing extra.
 
 ## Files changed outside the edit tools
 

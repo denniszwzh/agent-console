@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { drawingHookOutput } from '../shared/drawing.js';
 import { callServer, readStdin } from './client.js';
 
 /** Maps the prompt endpoint's answer to the hook's stdout text ('' means no output). */
@@ -32,14 +33,33 @@ function writeStdout(s: string): Promise<void> {
   return new Promise((resolve, reject) => process.stdout.write(s, (e) => (e ? reject(e) : resolve())));
 }
 
-/** Reports the prompt to the server (for "responding"), and blocks it when the server says so. */
-export async function runPromptHook(stdin: string, call: Call = callServer, write = writeStdout): Promise<void> {
+/**
+ * Reports the prompt to the server (for "responding"), and blocks it when the server says so.
+ * Otherwise, when the prompt asks for a picture, adds the panel's drawing rules to the context.
+ * Stdout takes one answer, so the rules wait for the server's block decision, but only `drawingWaitMs`:
+ * a slower server is treated as "no block", so the hook's 3 s budget cannot cut the rules off.
+ */
+export async function runPromptHook(
+  stdin: string,
+  call: Call = callServer,
+  write = writeStdout,
+  drawingWaitMs = DRAWING_WAIT_MS,
+): Promise<void> {
   const input = JSON.parse(stdin) as { session_id?: unknown; cwd?: unknown; transcript_path?: unknown; prompt?: unknown };
   if (typeof input?.session_id !== 'string' || !input.session_id) return;
-  const res = await call('GET', `/api/hooks/claude/prompt?${promptQuery(input.session_id, input)}`);
-  const out = promptOutput(res);
+  const request = call('GET', `/api/hooks/claude/prompt?${promptQuery(input.session_id, input)}`);
+  const drawing = drawingHookOutput(input.prompt);
+  let timer: NodeJS.Timeout | undefined;
+  const res = drawing
+    ? await Promise.race([request, new Promise<null>((r) => (timer = setTimeout(() => r(null), drawingWaitMs)))])
+    : await request;
+  clearTimeout(timer);
+  const out = promptOutput(res) || drawing;
   if (out) await write(out);
 }
+
+/** How long a drawing prompt waits for the server before its context is written anyway. */
+const DRAWING_WAIT_MS = 1000;
 
 async function main(): Promise<void> {
   if (process.env.AGENT_CONSOLE_FORK === '1') return;

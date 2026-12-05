@@ -1,9 +1,9 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { parseFileHref, type FileHref } from '../../shared/file-links.js';
 import { isLocalImagePath } from '../../shared/images.js';
-import { svgDataUrl } from '../svg.js';
+import { svgAspectRatio, svgDataUrl, svgHasScript } from '../svg.js';
 import { CodeBlock } from './CodeBlock.js';
 import { Mermaid } from './Mermaid.js';
 
@@ -137,6 +137,52 @@ function LocalImage({ node, alt }: { node?: any; alt?: string }) {
 }
 
 /**
+ * SVG that draws itself with script. An <img> never runs script, so it is shown in /svg-frame instead:
+ * sandbox="allow-scripts" without allow-same-origin gives the frame an opaque origin (no cookies, no
+ * panel API), and the frame's own CSP blocks fetches and forms. The markup is posted to it once it
+ * loads; the panel never listens to the frame. A second load means the script navigated the frame
+ * (the panel's frame-src keeps that on this server): the frame is then removed for good.
+ */
+function ScriptedSvg({ code }: { code: string }) {
+  // A different svg is a different frame (the loader takes one message only).
+  return <ScriptedSvgFrame key={code} code={code} />;
+}
+
+function ScriptedSvgFrame({ code }: { code: string }) {
+  const loads = useRef(0);
+  const [navigated, setNavigated] = useState(false);
+  const onLoad = (e: React.SyntheticEvent<HTMLIFrameElement>) => {
+    loads.current += 1;
+    if (loads.current > 1) {
+      setNavigated(true);
+      return;
+    }
+    // The frame's origin is opaque ("null"), so '*' is the only target origin that reaches it.
+    e.currentTarget.contentWindow?.postMessage(code, '*');
+  };
+  if (navigated) {
+    return (
+      <figure className="svg-figure svg-figure-scripted">
+        <figcaption>This scripted SVG tried to navigate away and was stopped.</figcaption>
+      </figure>
+    );
+  }
+  return (
+    <figure className="svg-figure svg-figure-scripted">
+      <iframe
+        src="/svg-frame"
+        sandbox="allow-scripts"
+        title="SVG image (scripted)"
+        referrerPolicy="no-referrer"
+        style={{ aspectRatio: svgAspectRatio(code) ?? '4 / 3' }}
+        onLoad={onLoad}
+      />
+      <figcaption>Scripted SVG, run in an isolated frame</figcaption>
+    </figure>
+  );
+}
+
+/**
  * Module-level on purpose: react-markdown uses these functions as component types, so a new object
  * per render would remount every code block, diagram and link on each parent re-render (which
  * replaces their DOM and drops the user's text selection). imageUrl reaches the img renderer via context.
@@ -149,6 +195,7 @@ const components: Components = {
     const lang = codeLanguage(code);
     if (lang === 'mermaid') return <Mermaid code={text} />;
     if (lang === 'svg') {
+      if (svgHasScript(text)) return <ScriptedSvg code={text} />;
       return (
         <figure className="svg-figure">
           <img src={svgDataUrl(text)} alt="SVG image" />

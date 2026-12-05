@@ -8,6 +8,7 @@ import { buildApp } from '../../src/server/app.js';
 import { EventBus } from '../../src/server/events.js';
 import { UnitStore } from '../../src/server/store.js';
 import { questionPrompt } from '../../src/server/prompts.js';
+import { DRAWING_RULES } from '../../src/shared/drawing.js';
 import { ConflictError, ThreadEngine } from '../../src/server/threads.js';
 import type { Anchor, ReviewUnit } from '../../src/shared/types.js';
 
@@ -459,6 +460,8 @@ describe('ThreadEngine fix round 1', () => {
     expect(p).toContain('xmlns="http://www.w3.org/2000/svg"');
     // The hint must not weaken the read-only rule that precedes it.
     expect(p.indexOf('Do NOT modify, create or delete any files')).toBeLessThan(p.indexOf('```svg'));
+    // The same static-svg rules the prompt hooks give main sessions.
+    expect(p).toContain(DRAWING_RULES);
   });
 
   it('retry after a failed follow-up resends the follow-up text', async () => {

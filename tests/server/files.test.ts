@@ -111,6 +111,17 @@ describe('GET /api/units/:id/image', () => {
     expect(gif.headers['content-type']).toBe('image/gif');
   });
 
+  // Codex writes absolute Windows paths with a leading slash, as in a file URL: /C:/dir/a.png.
+  it.skipIf(process.platform !== 'win32')('serves an absolute Windows path written with a leading slash', async () => {
+    writeFileSync(join(work, 'img', 'ok.png'), PNG);
+    const abs = join(work, 'img', 'ok.png').replace(/\\/g, '/');
+    const { app } = setup({
+      reply: { id: 'reply-1', kind: 'reply', content: `![a](${abs}) ![b](/${abs})`, blocks: [] },
+    });
+    expect((await app.inject({ method: 'GET', url: imageUrl(abs), headers })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: imageUrl(`/${abs}`), headers })).statusCode).toBe(200);
+  });
+
   it('resolves images of a Markdown file against the file directory', async () => {
     mkdirSync(join(work, 'docs', 'img'), { recursive: true });
     writeFileSync(join(work, 'docs', 'img', 'flow.png'), PNG);
@@ -326,6 +337,8 @@ describe('static web UI', () => {
     expect(res.body).toContain('Agent Console');
     expect(res.headers['content-security-policy']).toContain("default-src 'self'");
     expect(res.headers['content-security-policy']).toMatch(/(^|; )script-src 'self'(;|$)/);
+    // The scripted-svg frame may not be navigated to another host (that would let svg script send data out).
+    expect(res.headers['content-security-policy']).toMatch(/(^|; )frame-src 'self'(;|$)/);
     expect((await app.inject({ method: 'GET', url: '/', headers: { host: 'evil.com' } })).statusCode).toBe(403);
     expect((await app.inject({ method: 'GET', url: '/api/sessions', headers: { host: HOST } })).statusCode).toBe(401);
   });
