@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -121,6 +122,30 @@ describe('launch (final review item 12)', () => {
       await app.close();
     }
   });
+
+  it('the default probe waits for a busy Agent Console instead of calling the port taken by something else', async () => {
+    // A server that has just started can take seconds to answer while it reads the transcripts.
+    const token = ensureToken();
+    const srv = http.createServer((req, res) => {
+      if (req.url !== '/api/activity' || req.headers.authorization !== `Bearer ${token}`) return; // never answers
+      setTimeout(() => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end('[]');
+      }, 2_500);
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    try {
+      writeServerInfo((srv.address() as net.AddressInfo).port);
+      const d = deps({ start: vi.fn(inUse) });
+      delete (d as Partial<typeof d>).probe;
+      expect(await launch(d)).toBe(0);
+      expect(d.error).not.toHaveBeenCalled();
+      expect(d.openBrowser).toHaveBeenCalledOnce();
+    } finally {
+      srv.closeAllConnections();
+      await new Promise((r) => srv.close(r));
+    }
+  }, 10_000);
 });
 
 describe('openBrowser', () => {

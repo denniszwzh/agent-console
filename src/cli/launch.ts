@@ -36,9 +36,17 @@ export function openBrowser(url: string, exec: Exec = execFile): Promise<void> {
   });
 }
 
+/**
+ * How long the probe waits for an answer. A server that has just started can take seconds to answer while
+ * it reads the session transcripts (that work blocks it), and a probe that gave up then would report the
+ * port as taken by another program.
+ */
+export const PROBE_TIMEOUT_MS = 15_000;
+
 /** True when server.json points at a live Agent Console that accepts our token. */
 export async function probeRunningConsole(): Promise<boolean> {
-  return Array.isArray(await callServer('GET', '/api/sessions'));
+  // /api/activity is answered from memory, so the probe adds no transcript reading of its own.
+  return Array.isArray(await callServer('GET', '/api/activity', undefined, PROBE_TIMEOUT_MS));
 }
 
 export interface LaunchDeps {

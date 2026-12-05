@@ -4,10 +4,13 @@ import { dataDir, readServerInfo } from '../server/paths.js';
 
 const TIMEOUT_MS = 2000;
 
-/** Calls the local Agent Console server. Returns parsed JSON, or null on any failure. Never throws. */
-export async function callServer(method: 'GET' | 'POST', urlPath: string, body?: unknown): Promise<unknown | null> {
+/**
+ * Calls the local Agent Console server. Returns parsed JSON, or null on any failure (including no answer
+ * within `timeoutMs`, 2 s by default so a hook never holds up the agent). Never throws.
+ */
+export async function callServer(method: 'GET' | 'POST', urlPath: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<unknown | null> {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const info = readServerInfo();
     if (!info) return null;
