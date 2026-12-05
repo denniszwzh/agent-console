@@ -96,6 +96,10 @@ export function resolveUnitImage(unit: ReviewUnit, sourceId: string, requested: 
   } catch {
     /* keep the literal path only */
   }
+  // Codex writes absolute Windows paths with a leading slash, as in a file URL (/C:/dir/a.png).
+  if (process.platform === 'win32') {
+    for (const c of [...candidates]) if (/^\/[A-Za-z]:[\\/]/.test(c)) candidates.push(c.slice(1));
+  }
   // Agents write paths relative to the work tree root, while cwd follows the session's last `cd`.
   const bases = [scope.baseDir];
   const workTree = scope.agentText ? workTreeOf(unit.cwd) : undefined;
