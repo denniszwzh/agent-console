@@ -200,6 +200,26 @@ describe('useSidebarLayout', () => {
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('0');
   });
 
+  it('peek shows and hides the docked sidebar without changing the remembered choice', () => {
+    installMatchMedia(false);
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, '1');
+    const { result } = renderHook(() => useSidebarLayout());
+    act(() => result.current.peek(true));
+    expect(result.current.open).toBe(true);
+    act(() => result.current.peek(false));
+    expect(result.current.open).toBe(false);
+    expect(localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('1');
+  });
+
+  it('peek opens and closes the drawer in the compact layout', () => {
+    installMatchMedia(true);
+    const { result } = renderHook(() => useSidebarLayout());
+    act(() => result.current.peek(true));
+    expect(result.current.open).toBe(true);
+    act(() => result.current.peek(false));
+    expect(result.current.open).toBe(false);
+  });
+
   it('portrait or narrow screens start with the drawer closed', () => {
     installMatchMedia(true);
     const { result } = renderHook(() => useSidebarLayout());

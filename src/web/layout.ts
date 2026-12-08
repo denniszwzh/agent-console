@@ -67,6 +67,8 @@ export interface SidebarLayout {
   canPin: boolean;
   show(): void;
   hide(): void;
+  /** Show or hide the sidebar for a moment (the tour) without changing the remembered choice. */
+  peek(open: boolean): void;
   setPinned(pinned: boolean): void;
 }
 
@@ -121,6 +123,14 @@ export function useSidebarLayout(): SidebarLayout {
     }
   }, [compact]);
 
+  const peek = useCallback(
+    (next: boolean) => {
+      if (compact) setCompactOpen(next);
+      else setDockedOpen(next);
+    },
+    [compact],
+  );
+
   const setPinned = useCallback((next: boolean) => {
     writeFlag(SIDEBAR_PINNED_KEY, next);
     pinChosenRef.current = next;
@@ -128,5 +138,5 @@ export function useSidebarLayout(): SidebarLayout {
   }, []);
 
   const open = compact ? compactOpen : dockedOpen;
-  return { compact, open, overlay, docked: open && !overlay, pinned, canPin, show, hide, setPinned };
+  return { compact, open, overlay, docked: open && !overlay, pinned, canPin, show, hide, peek, setPinned };
 }
