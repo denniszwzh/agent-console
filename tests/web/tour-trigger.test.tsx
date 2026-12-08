@@ -64,13 +64,29 @@ describe('useIdleStart', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
-  it('checks again later when it was not the moment', () => {
+  it('checks again later when it was not the moment, and waits the idle time once it is', () => {
     let ok = false;
     const { start } = setup(true, () => ok);
     wait(TOUR_IDLE_MS * 2);
     expect(start).not.toHaveBeenCalled();
+    // The conditions just became right (a reply arrived, an answer came in): not at once, the user may be reading it.
     ok = true;
     wait(TOUR_POLL_MS);
+    expect(start).not.toHaveBeenCalled();
+    wait(TOUR_IDLE_MS - TOUR_POLL_MS);
+    expect(start).not.toHaveBeenCalled();
+    wait(TOUR_POLL_MS * 2);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits the idle time again when the tab comes back into view', () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    const { start } = setup();
+    wait(TOUR_IDLE_MS * 2);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    wait(TOUR_POLL_MS);
+    expect(start).not.toHaveBeenCalled();
+    wait(TOUR_IDLE_MS + TOUR_POLL_MS);
     expect(start).toHaveBeenCalledTimes(1);
   });
 

@@ -183,8 +183,13 @@ describe('App tour', () => {
     expect(tourCard()).toBeNull();
     box.blur();
     box.remove();
+    // Once the user stops typing, the full idle time runs again before the tour starts.
     await act(async () => {
       vi.advanceTimersByTime(TOUR_POLL_MS * 2);
+    });
+    expect(tourCard()).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(TOUR_IDLE_MS);
     });
     expect(await screen.findByText('Welcome to Agent Console')).toBeTruthy();
   });

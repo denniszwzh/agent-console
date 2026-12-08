@@ -141,4 +141,16 @@ describe('Tour', () => {
     render(<Tour steps={steps} onClose={() => {}} />);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
   });
+
+  it('spotlights a target that appears after its step showed (a sidebar opened for it)', async () => {
+    target.remove();
+    render(<Tour steps={steps} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(document.querySelector('.tour-spotlight')).toBeNull();
+    await act(async () => {
+      addTarget();
+    });
+    expect(document.querySelector('.tour-spotlight')).not.toBeNull();
+    expect(card().classList.contains('is-centered')).toBe(false);
+  });
 });

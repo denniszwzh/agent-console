@@ -61,6 +61,8 @@ function placeCard(spot: Box, card: { width: number; height: number }): { top: n
  */
 export function Tour({ steps, onStep, onClose }: Props) {
   const [index, setIndex] = useState(0);
+  // Bumped when the step's missing target appears, so it is measured and watched from then on.
+  const [found, setFound] = useState(0);
   const [spot, setSpot] = useState<Box | null>(null);
   const [cardPos, setCardPos] = useState<{ top: number; left: number } | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -92,6 +94,15 @@ export function Tour({ steps, onStep, onClose }: Props) {
   useLayoutEffect(() => {
     const el = step?.target ? findTarget(step.target) : null;
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+    // A target that is not there yet (the sidebar opened for this step renders next): wait for it to appear.
+    const target = step?.target;
+    const appear =
+      !el && target && typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            if (findTarget(target)) setFound((n) => n + 1);
+          })
+        : null;
+    appear?.observe(document.body, { childList: true, subtree: true });
     const update = () => setSpot(measure(step));
     update();
     const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(update) : 0;
@@ -108,8 +119,9 @@ export function Tour({ steps, onStep, onClose }: Props) {
       window.removeEventListener('animationend', update, true);
       window.removeEventListener('transitionend', update, true);
       ro?.disconnect();
+      appear?.disconnect();
     };
-  }, [step]);
+  }, [step, found]);
 
   useLayoutEffect(() => {
     const card = cardRef.current;
