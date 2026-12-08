@@ -24,6 +24,7 @@ const CHIPS = [
   { key: 'answering', statuses: ['answering'] },
   { key: 'draft', statuses: ['draft'] },
   { key: 'error', statuses: ['error'] },
+  { key: 'stopped', statuses: ['stopped'] },
 ] as const;
 
 /**

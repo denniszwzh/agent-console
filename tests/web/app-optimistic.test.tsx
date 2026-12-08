@@ -10,6 +10,7 @@ const sessions: SessionSummary[] = [{ sessionId: 's1', agent: 'claude', cwd: 'C:
 let unit: ReviewUnit;
 let addThread: (unitId: string, anchor: Anchor, question: string, parentThreadId?: string) => Promise<Thread>;
 let followUp: (threadId: string, text: string) => Promise<Thread>;
+let stopThread: (threadId: string) => Promise<Thread>;
 
 vi.mock('../../src/web/api.js', async (orig) => ({
   ...(await orig<typeof import('../../src/web/api.js')>()),
@@ -22,6 +23,7 @@ vi.mock('../../src/web/api.js', async (orig) => ({
     units: async () => [unit],
     addThread: (...args: Parameters<typeof addThread>) => addThread(...args),
     followUp: (...args: Parameters<typeof followUp>) => followUp(...args),
+    stopThread: (...args: Parameters<typeof stopThread>) => stopThread(...args),
   },
   subscribeEvents: () => () => {},
 }));
@@ -62,6 +64,58 @@ async function askAbout(paragraph: string, question: string) {
   });
   return block;
 }
+
+describe('App stops a thread', () => {
+  it('Stop asks the server to stop the thread and shows it stopped', async () => {
+    const running = makeThread('t1', anchorOn(unit), {
+      unitId: 'u1',
+      status: 'answering',
+      messages: [{ id: 'q', role: 'user', content: 'Wrong question', createdAt: '' }],
+    });
+    unit = { ...unit, threads: [running] };
+    const stopped = { ...running, status: 'stopped' as const };
+    stopThread = vi.fn(async () => {
+      unit = { ...unit, threads: [stopped] };
+      return stopped;
+    });
+    render(<App />);
+    // The App loads slowly when the whole suite runs at once.
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }, { timeout: 4000 }));
+    expect(stopThread).toHaveBeenCalledWith('t1');
+    expect(await screen.findByText('You stopped this answer.', {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+});
+
+describe('App stops a thread whose follow-up is still being sent', () => {
+  it('waits for the follow-up to reach the server before asking it to stop', async () => {
+    const answered = makeThread('t1', anchorOn(unit), { unitId: 'u1', messages: [{ id: 'q', role: 'user', content: 'Q', createdAt: '' }, assistant('a1', 'A')] });
+    unit = { ...unit, threads: [answered] };
+    const slow = deferred<Thread>();
+    const order: string[] = [];
+    followUp = vi.fn(() => slow.promise);
+    stopThread = vi.fn(async () => {
+      order.push('stop');
+      return { ...answered, status: 'stopped' as const };
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Follow up' }, { timeout: 4000 }));
+    fireEvent.change(screen.getByPlaceholderText('Follow up in this thread…'), { target: { value: 'oops' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    });
+    expect(stopThread).not.toHaveBeenCalled();
+    await act(async () => {
+      order.push('followUp');
+      slow.resolve({ ...answered, status: 'answering' });
+    });
+    await waitFor(() => expect(stopThread).toHaveBeenCalledWith('t1'));
+    expect(order).toEqual(['followUp', 'stop']);
+  });
+});
 
 describe('App shows questions before the server answers', () => {
   it('an asked question is shown answering at once, then replaced by the server thread', async () => {

@@ -25,6 +25,7 @@ describe('ThreadBar', () => {
       makeThread('ans', anchorOn(unit, 1)),
       makeThread('busy', { ...a, sourceId: 'msg:m1' }, { parentThreadId: 'ans', status: 'answering' }),
       makeThread('draft', a, { status: 'draft', sessionId: null }),
+      makeThread('halted', a, { status: 'stopped' }),
       makeThread('old', a, { status: 'expired' }),
     ];
     return unit;
@@ -40,7 +41,7 @@ describe('ThreadBar', () => {
 
   it('lists one chip per state that has threads, in a fixed order; expired threads have none', () => {
     renderInUnit(<ThreadBar />, mixed());
-    expect(chips()).toEqual(['2 answered', '1 answering', '1 draft', '1 error']);
+    expect(chips()).toEqual(['2 answered', '1 answering', '1 draft', '1 error', '1 stopped']);
     expect(document.querySelector('.bar-chip-answering .responding-dot')).not.toBeNull();
   });
 

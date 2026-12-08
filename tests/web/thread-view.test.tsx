@@ -118,6 +118,66 @@ describe('ThreadView', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
+  it('an answering thread can be stopped at once', () => {
+    const unit = makeUnit();
+    const t = makeThread('t1', anchorOn(unit), { status: 'answering' });
+    unit.threads = [t];
+    const actions = fakeActions();
+    renderInUnit(<ThreadView thread={t} />, unit, actions);
+    const stop = screen.getByRole('button', { name: 'Stop' });
+    // In the head, so it does not move while the answer streams in, and is there when the thread is folded.
+    expect(stop.closest('.thread-head')).not.toBeNull();
+    fireEvent.click(document.querySelector('.thread-toggle')!);
+    expect(document.querySelector('.thread-toggle')!.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(actions.stop).toHaveBeenCalledWith('t1');
+  });
+
+  it('a question still on its way to the server cannot be stopped yet', () => {
+    const unit = makeUnit();
+    const t = makeThread('pending-abc-1', anchorOn(unit), { status: 'answering', sessionId: null });
+    unit.threads = [t];
+    renderInUnit(<ThreadView thread={t} />, unit);
+    expect(screen.getByRole('button', { name: 'Stop' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a read-only turn offers no Stop', () => {
+    const unit = { ...makeUnit(), status: 'stale' as const };
+    const t = makeThread('t1', anchorOn(unit), { status: 'answering' });
+    unit.threads = [t];
+    renderInUnit(<ThreadView thread={t} />, unit);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+
+  it('a stopped thread says so and offers a follow-up, a retry and deleting it', () => {
+    const unit = makeUnit();
+    const t = makeThread('t1', anchorOn(unit), { status: 'stopped' });
+    unit.threads = [t];
+    const actions = fakeActions();
+    renderInUnit(<ThreadView thread={t} />, unit, actions);
+    expect(screen.getByText('Stopped', { selector: '.status-pill' })).toBeTruthy();
+    expect(screen.getByText(/You stopped this answer/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Follow up' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(actions.retry).toHaveBeenCalledWith('t1');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(actions.deleteThread).toHaveBeenCalledWith('t1');
+  });
+
+  it('a thread stopped before its fork started offers no follow-up, and one with threads under it no delete', () => {
+    const unit = makeUnit();
+    const t = makeThread('t1', anchorOn(unit), { status: 'stopped', sessionId: null });
+    const parent = makeThread('t2', anchorOn(unit), { status: 'stopped' });
+    const child = makeThread('t3', { ...anchorOn(unit), sourceId: 'msg:m1' }, { parentThreadId: 't2' });
+    unit.threads = [t, parent, child];
+    renderInUnit(<ThreadView thread={t} />, unit);
+    expect(screen.queryByRole('button', { name: 'Follow up' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    cleanup();
+    renderInUnit(<ThreadView thread={parent} />, unit);
+    expect(screen.queryAllByRole('button', { name: 'Delete' })).toHaveLength(0);
+  });
+
   describe('thread head', () => {
     const toggle = () => document.querySelector<HTMLButtonElement>('.thread-toggle')!;
     const parts = () => [...toggle().children].map((c) => (c.tagName.toLowerCase() === 'svg' ? 'icon' : c.className));

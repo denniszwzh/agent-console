@@ -403,11 +403,21 @@ export function App() {
       };
       // Shows `op` at once; once the server confirms, its copy of the thread takes over and the units reload in
       // the background. On failure the change is withdrawn, reported, and the promise rejects.
+      // threadId -> the send, retry or follow-up request of that thread still on its way to the server.
+      const sending = new Map<string, Promise<unknown>>();
       const optimistic = async (op: PendingOp, call: () => Promise<Thread>) => {
         setPending((prev) => [...prev, op]);
         let thread: Thread;
         try {
-          thread = await call();
+          const request = call();
+          if (op.kind !== 'ask') {
+            const tracked = request.catch(() => {});
+            sending.set(op.threadId, tracked);
+            void tracked.finally(() => {
+              if (sending.get(op.threadId) === tracked) sending.delete(op.threadId);
+            });
+          }
+          thread = await request;
         } catch (e) {
           setPending((prev) => prev.filter((p) => p.key !== op.key));
           reportError(e);
@@ -439,6 +449,18 @@ export function App() {
           return optimistic(op, () => api.followUp(id, text));
         },
         retry: (id) => optimistic({ kind: 'answering', key: pendingKey(), sessionId, threadId: id }, () => api.retry(id)),
+        stop: (id) =>
+          run(async () => {
+            // Stop shows while a send is still on its way; the server can stop the run only once it has it.
+            const inFlight = sending.get(id);
+            if (inFlight) await inFlight;
+            // Show the stop at once; the reload that follows brings the rest.
+            const thread = await api.stopThread(id);
+            setUnits((prev) => {
+              const list = prev[sessionId];
+              return list ? { ...prev, [sessionId]: upsertThread(list, thread) } : prev;
+            });
+          }),
         addFile: (path) => run(() => api.addFile(unitId, path)),
         openInReview: async (path) => {
           let id = '';
