@@ -357,6 +357,19 @@ body.sidebar-resizing {
   align-items: center;
   gap: 0.1rem;
 }
+/* The Tour button: an icon with a short label, the label giving way first in a narrow sidebar. */
+.sidebar-tour {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  margin-right: var(--space-1);
+}
+.sidebar-tour-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* The Pin button while the sidebar is pinned. */
 .sidebar-pin.is-on {
   background: var(--accent-faint);
@@ -2649,6 +2662,11 @@ body.reading-resizing {
   margin: 0;
   font-size: var(--fs-md);
   color: var(--text-soft);
+}
+.shortcuts-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-3);
 }
 .shortcuts-dialog kbd {
   padding: 0 var(--space-2);

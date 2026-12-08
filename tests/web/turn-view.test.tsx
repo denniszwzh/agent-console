@@ -126,3 +126,22 @@ describe('TurnView', () => {
     }
   });
 });
+
+describe('TurnView tour target', () => {
+  it('marks the reply of the latest open turn, pointing at its first block', async () => {
+    const { findTarget } = await import('../../src/web/tour.js');
+    const { container } = view(makeUnit(), { latest: true });
+    expect(container.querySelectorAll('[data-tour="reply"]')).toHaveLength(1);
+    expect(findTarget('reply')?.classList.contains('block')).toBe(true);
+  });
+
+  it('does not mark an older turn', () => {
+    const { container } = view(makeUnit(), { latest: false });
+    expect(container.querySelector('[data-tour="reply"]')).toBeNull();
+  });
+
+  it('does not mark a turn that can no longer be asked about', () => {
+    const { container } = view(makeUnit({ status: 'stale' }), { latest: true });
+    expect(container.querySelector('[data-tour="reply"]')).toBeNull();
+  });
+});

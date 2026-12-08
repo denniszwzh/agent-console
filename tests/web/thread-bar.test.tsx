@@ -170,3 +170,10 @@ describe('ThreadBar height for the notification stack', () => {
     expect(barH()).toBe('');
   });
 });
+
+describe('ThreadBar tour target', () => {
+  it('is marked for the tour', () => {
+    const { container } = renderInUnit(<ThreadBar />, withThread());
+    expect(container.querySelector('[data-tour="thread-bar"]')?.classList.contains('thread-bar')).toBe(true);
+  });
+});

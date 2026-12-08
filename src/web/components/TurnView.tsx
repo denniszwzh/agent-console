@@ -88,7 +88,8 @@ export const TurnView = memo(function TurnView({ unit, actions, latest, turnNumb
         <span className={`status-pill turn-status turn-status-${unit.status}`}>{UNIT_STATUS_LABELS[unit.status]}</span>
       </div>
       {unit.prompts && unit.prompts.length > 0 && <Prompts prompts={unit.prompts} omitted={unit.promptsOmitted ?? 0} />}
-      <div className="turn-reply">
+      {/* The tour explains asking on the newest turn, the only one that can still be asked about. */}
+      <div className="turn-reply" data-tour={latest && unit.status === 'open' ? 'reply' : undefined}>
         <UnitProvider unit={unit} actions={actions}>
           <SourceView source={unit.reply} />
         </UnitProvider>

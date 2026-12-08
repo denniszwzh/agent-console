@@ -562,3 +562,35 @@ describe('Sidebar while the list loads', () => {
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 });
+
+describe('tour', () => {
+  it('shows the Tour button only with onStartTour, and starts the tour on click', () => {
+    const onStartTour = vi.fn();
+    renderSidebar({ onStartTour });
+    fireEvent.click(screen.getByRole('button', { name: 'Tour' }));
+    expect(onStartTour).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderSidebar();
+    expect(screen.queryByRole('button', { name: 'Tour' })).toBeNull();
+  });
+
+  it('marks the list, the toolbar, the title actions and the Tour button for the tour', () => {
+    const { container } = renderSidebar({ onStartTour: () => {}, onOpenSettings: () => {} });
+    for (const id of ['sessions', 'toolbar', 'sidebar-actions', 'tour-button']) expect(container.querySelectorAll(`[data-tour="${id}"]`)).toHaveLength(1);
+    expect(container.querySelector('[data-tour="sessions"]')!.classList.contains('project-list')).toBe(true);
+  });
+
+  it('marks the empty-list message when there are no conversations yet', () => {
+    const { container } = renderSidebar({ sessions: [], unitsBySession: {} });
+    const marked = container.querySelectorAll('[data-tour="sessions"]');
+    expect(marked).toHaveLength(1);
+    expect(marked[0].textContent).toContain('No replies yet');
+  });
+
+  it('marks the "nothing recent" message when the filter hides every conversation', () => {
+    const { container } = renderSidebar({ shownSessions: [], recentDays: 3 });
+    const marked = container.querySelectorAll('[data-tour="sessions"]');
+    expect(marked).toHaveLength(1);
+    expect(marked[0].textContent).toContain('No conversations in the last 3 days');
+  });
+});

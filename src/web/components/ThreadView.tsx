@@ -44,7 +44,7 @@ export function ThreadView({ thread, blockText }: Props) {
   }, [revealSeq]);
 
   return (
-    <section className={`thread status-${status}`} aria-label="Thread" data-thread-id={thread.id}>
+    <section className={`thread status-${status}`} aria-label="Thread" data-thread-id={thread.id} data-tour={readOnly ? undefined : 'thread'}>
       <header className="thread-head">
         <button
           type="button"

@@ -27,3 +27,12 @@ describe('ConversationView rendering', () => {
     expect(rendered).toEqual(['r1']);
   });
 });
+
+describe('ConversationView tour targets', () => {
+  it('marks the header and the tab strip', () => {
+    const actions = fakeActions();
+    const { container } = render(<ConversationView session={undefined} units={[makeUnit()]} actionsFor={() => actions} />);
+    expect(container.querySelector('[data-tour="conversation-head"]')?.classList.contains('conversation-head')).toBe(true);
+    expect(container.querySelector('[data-tour="tabs"]')?.classList.contains('tabs')).toBe(true);
+  });
+});

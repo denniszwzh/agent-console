@@ -6,7 +6,7 @@ import { DialogErrors } from './DialogErrors.js';
 import { Icon } from './Icon.js';
 
 /** The list of keyboard shortcuts. Closes with Escape, the close button or a click outside. */
-export function ShortcutsDialog({ onClose }: { onClose(): void }) {
+export function ShortcutsDialog({ onClose, onStartTour }: { onClose(): void; /** Shows a Take the tour button. */ onStartTour?(): void }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const backdrop = useModal(dialogRef, onClose);
@@ -32,6 +32,21 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
             </div>
           ))}
         </dl>
+        {onStartTour && (
+          <div className="shortcuts-foot">
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => {
+                onClose();
+                onStartTour();
+              }}
+            >
+              <Icon name="compass" size={14} />
+              Take the tour
+            </button>
+          </div>
+        )}
       </div>
     </div>,
     document.body,

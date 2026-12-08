@@ -18,7 +18,7 @@ export function SidebarToolbar({ recentDays, options: offered, onRecentDaysChang
   if (recentDays !== null && !options.includes(recentDays)) options.push(recentDays);
   options.sort((a, b) => a - b);
   return (
-    <div className="sidebar-toolbar">
+    <div className="sidebar-toolbar" data-tour="toolbar">
       {onRecentDaysChange && (
         <label className={`sidebar-days${recentDays === null ? '' : ' is-filtered'}`}>
           <span className="sidebar-days-icon">

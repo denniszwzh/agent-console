@@ -128,9 +128,13 @@ export function replaySteps(available: (part: TourPartId) => boolean): TourStep[
   return [...parts.flatMap((p) => TOUR_STEPS[p]), closing];
 }
 
-/** The element marked as `target`, if any. */
+/**
+ * The element marked as `target`, if any. A reply can be taller than the window, so `reply` points at its first
+ * block: one paragraph and its Ask button.
+ */
 export function findTarget(target: string, root: ParentNode = document): Element | null {
-  return root.querySelector(`[data-tour="${target}"]`);
+  const el = root.querySelector(`[data-tour="${target}"]`);
+  return target === 'reply' ? (el?.querySelector('.block') ?? el) : el;
 }
 
 /** Whether the target is on the page and rendered (a hidden ancestor leaves it without client rects). */
