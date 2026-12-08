@@ -47,7 +47,7 @@ describe('ui settings routes', () => {
   it('returns defaults', async () => {
     const res = await mk().app.inject({ method: 'GET', url: '/api/ui-settings', headers: AUTH });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system' });
+    expect(res.json()).toEqual({ revision: 0, projectOrder: [], recentDays: null, recentDaysOptions: [1, 3, 7, 14, 30], theme: 'system', tourSeen: [], tourSkipped: false });
   });
 
   it('saves a patch and emits the new settings', async () => {

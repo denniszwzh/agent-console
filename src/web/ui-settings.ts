@@ -20,7 +20,10 @@ export type UiIntent =
   | { kind: 'dayOptions'; op: 'add' | 'remove'; days: number }
   | { kind: 'dayOptions'; op: 'reset' }
   // The colour theme; shown at once like every other change.
-  | { kind: 'theme'; theme: Theme };
+  | { kind: 'theme'; theme: Theme }
+  // Tour progress: parts to add to the seen list, and whether the user skipped. Kept as additions so a replay keeps
+  // what another tab saved; a skip is never taken back.
+  | { kind: 'tour'; seen: string[]; skipped: boolean };
 
 /** The answers are validated with `isUiSettings` before use. */
 export interface UiSettingsClient {
@@ -39,6 +42,14 @@ export function applyIntent(settings: UiSettings, intent: UiIntent): UiSettings 
       return { ...settings, recentDaysOptions: applyDayOption(settings.recentDaysOptions, intent) };
     case 'theme':
       return { ...settings, theme: intent.theme };
+    case 'tour': {
+      const seen = settings.tourSeen ?? [];
+      return {
+        ...settings,
+        tourSeen: [...seen, ...intent.seen.filter((id, i) => !seen.includes(id) && intent.seen.indexOf(id) === i)],
+        tourSkipped: (settings.tourSkipped ?? false) || intent.skipped,
+      };
+    }
   }
 }
 
@@ -62,6 +73,8 @@ function patchFor(base: UiSettings, intent: UiIntent): UiSettingsPatch {
       return { revision: base.revision, recentDaysOptions: next.recentDaysOptions };
     case 'theme':
       return { revision: base.revision, theme: next.theme };
+    case 'tour':
+      return { revision: base.revision, tourSeen: next.tourSeen, tourSkipped: next.tourSkipped };
   }
 }
 
@@ -74,7 +87,9 @@ function changes(base: UiSettings, intent: UiIntent): boolean {
         ? s.projectOrder
         : intent.kind === 'theme'
           ? s.theme
-          : s.recentDaysOptions;
+          : intent.kind === 'tour'
+            ? [s.tourSeen ?? null, s.tourSkipped ?? null]
+            : s.recentDaysOptions;
   return JSON.stringify(field(applyIntent(base, intent))) !== JSON.stringify(field(base));
 }
 
@@ -130,8 +145,10 @@ export function useUiSettings(
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
+  // No tour fields until the server answers: until then nothing is known about tour progress.
   const confirmedRef = useRef<UiSettings>({
-    ...DEFAULT_UI_SETTINGS,
+    revision: DEFAULT_UI_SETTINGS.revision,
+    recentDays: DEFAULT_UI_SETTINGS.recentDays,
     theme: initialTheme,
     projectOrder: [],
     recentDaysOptions: [...DEFAULT_UI_SETTINGS.recentDaysOptions],

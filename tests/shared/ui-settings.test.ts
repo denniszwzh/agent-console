@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_UI_SETTINGS, isUiSettings, isValidRecentDaysOptions, isValidTheme, parseUiSettingsPatch, sortDayOptions } from '../../src/shared/ui-settings.js';
+import { DEFAULT_UI_SETTINGS, isUiSettings, isValidRecentDaysOptions, isValidTheme, isValidTourSeen, parseUiSettingsPatch, sortDayOptions } from '../../src/shared/ui-settings.js';
 
 describe('parseUiSettingsPatch', () => {
   it('accepts a revision with either field and drops unknown fields', () => {
@@ -80,5 +80,50 @@ describe('theme', () => {
   it('pin: treats an undefined theme in a patch as absent', () => {
     expect(parseUiSettingsPatch({ revision: 1, recentDays: 3, theme: undefined })).toEqual({ ok: true, patch: { revision: 1, recentDays: 3 } });
     expect(parseUiSettingsPatch({ revision: 1, theme: undefined }).ok).toBe(false);
+  });
+});
+
+describe('tour progress', () => {
+  const ok = { revision: 1, projectOrder: [], recentDays: null, recentDaysOptions: [1, 7], theme: 'system' };
+
+  it('accepts settings without tour fields (a server that does not store them)', () => {
+    expect(isUiSettings(ok)).toBe(true);
+  });
+
+  it('accepts valid tour fields', () => {
+    expect(isUiSettings({ ...ok, tourSeen: ['basics', 'reading'], tourSkipped: true })).toBe(true);
+  });
+
+  it('rejects invalid tour fields', () => {
+    const bad = [
+      { ...ok, tourSeen: ['a', 'a'] },
+      { ...ok, tourSeen: Array.from({ length: 21 }, (_, i) => `p${i}`) },
+      { ...ok, tourSeen: [''] },
+      { ...ok, tourSeen: ['x'.repeat(33)] },
+      { ...ok, tourSeen: 'basics' },
+      { ...ok, tourSkipped: 'yes' },
+    ];
+    for (const v of bad) expect(isUiSettings(v)).toBe(false);
+  });
+
+  it('isValidTourSeen accepts up to 20 ids of 1 to 32 characters', () => {
+    expect(isValidTourSeen([])).toBe(true);
+    expect(isValidTourSeen(Array.from({ length: 20 }, (_, i) => `p${i}`))).toBe(true);
+    expect(isValidTourSeen(['x'.repeat(32)])).toBe(true);
+    expect(isValidTourSeen([1])).toBe(false);
+  });
+
+  it('parses a patch carrying only tour fields', () => {
+    expect(parseUiSettingsPatch({ revision: 1, tourSeen: ['basics'] })).toEqual({ ok: true, patch: { revision: 1, tourSeen: ['basics'] } });
+    expect(parseUiSettingsPatch({ revision: 1, tourSkipped: true })).toEqual({ ok: true, patch: { revision: 1, tourSkipped: true } });
+  });
+
+  it('rejects a patch with invalid tour fields', () => {
+    expect(parseUiSettingsPatch({ revision: 1, tourSeen: ['a', 'a'] }).ok).toBe(false);
+    expect(parseUiSettingsPatch({ revision: 1, tourSkipped: 1 }).ok).toBe(false);
+  });
+
+  it('defaults to nothing seen and not skipped', () => {
+    expect(DEFAULT_UI_SETTINGS).toMatchObject({ tourSeen: [], tourSkipped: false });
   });
 });
