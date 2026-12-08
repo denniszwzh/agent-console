@@ -30,3 +30,16 @@ export function questionPrompt(anchor: Anchor, sourceLabel: string, question: st
     'Answer in the same language the question above is written in.',
   ].join('\n');
 }
+
+/**
+ * A follow-up sent after the user stopped the thread's previous run. The stopped request may be in the fork's
+ * history without an answer (or with half of one), so the agent is told not to carry on with it.
+ */
+export function afterStopPrompt(text: string): string {
+  return [
+    '(The user stopped your previous reply before it finished, possibly because the request was a mistake.',
+    'Do not continue or finish that reply. Answer the message below; refer back only if it asks you to.)',
+    '',
+    text,
+  ].join('\n');
+}
