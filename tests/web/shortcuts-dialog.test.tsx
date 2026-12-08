@@ -107,3 +107,17 @@ describe('ShortcutsDialog', () => {
     expect(document.activeElement).toBe(closeButton());
   });
 });
+
+describe('ShortcutsDialog tour', () => {
+  it('closes the list, then starts the tour', () => {
+    const calls: string[] = [];
+    render(<ShortcutsDialog onClose={() => calls.push('close')} onStartTour={() => calls.push('tour')} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Take the tour' }));
+    expect(calls).toEqual(['close', 'tour']);
+  });
+
+  it('offers no tour without onStartTour', () => {
+    render(<ShortcutsDialog onClose={() => {}} />);
+    expect(screen.queryByRole('button', { name: 'Take the tour' })).toBeNull();
+  });
+});

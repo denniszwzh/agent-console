@@ -32,7 +32,7 @@ export function SourceTabs({ tabs, activeId, onSelect, onClose, leading, trailin
   const overflow = useOverflowEdges(listRef);
   useWheelScrollX(listRef);
   return (
-    <nav className="tabs">
+    <nav className="tabs" data-tour="tabs">
       {leading}
       <div role="tablist" aria-label="Review content" className="tab-list" ref={listRef} data-overflow={overflow ?? undefined}>
         {tabs.map((t) => (

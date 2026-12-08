@@ -43,7 +43,7 @@ export function ThreadBar({ onShowThread }: { onShowThread?(threadId: string): v
   if (!shown) return null;
 
   return (
-    <footer ref={barRef} className="thread-bar" aria-label="Threads of this turn">
+    <footer ref={barRef} className="thread-bar" data-tour="thread-bar" aria-label="Threads of this turn">
       <div className="bar-chips">
         {chips.map((chip) => (
           <button key={chip.key} type="button" className={`bar-chip bar-chip-${chip.key}`} onClick={() => onShowThread?.(chip.first.id)}>

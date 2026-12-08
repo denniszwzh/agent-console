@@ -18,7 +18,14 @@ export interface UiSettings {
   recentDaysOptions: number[];
   /** Light, dark, or whatever the system uses. */
   theme: Theme;
+  /** Tour parts already shown. Absent when the server does not store tour progress (an older server). */
+  tourSeen?: string[];
+  /** The user skipped the tour: no part starts on its own any more. Absent like `tourSeen`. */
+  tourSkipped?: boolean;
 }
+
+/** The settings as the server stores them: tour progress is always there. */
+export type StoredUiSettings = Required<UiSettings>;
 
 export interface UiSettingsPatch {
   revision: number;
@@ -26,22 +33,28 @@ export interface UiSettingsPatch {
   recentDays?: number | null;
   recentDaysOptions?: number[];
   theme?: Theme;
+  tourSeen?: string[];
+  tourSkipped?: boolean;
 }
 
 export const DEFAULT_RECENT_DAYS_OPTIONS: readonly number[] = Object.freeze([1, 3, 7, 14, 30]);
 export const MAX_RECENT_DAYS_OPTIONS = 10;
 
-export const DEFAULT_UI_SETTINGS: UiSettings = {
+export const DEFAULT_UI_SETTINGS: StoredUiSettings = {
   revision: 0,
   projectOrder: [],
   recentDays: null,
   recentDaysOptions: [...DEFAULT_RECENT_DAYS_OPTIONS],
   theme: 'system',
+  tourSeen: [],
+  tourSkipped: false,
 };
 
 export const MAX_RECENT_DAYS = 365;
 export const MAX_PROJECT_ORDER = 1000;
 export const MAX_PROJECT_KEY_LENGTH = 1024;
+export const MAX_TOUR_SEEN = 20;
+export const MAX_TOUR_ID_LENGTH = 32;
 
 export function isValidRevision(v: unknown): v is number {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
@@ -72,6 +85,16 @@ export function isValidProjectOrder(v: unknown): v is string[] {
   return true;
 }
 
+/** Up to MAX_TOUR_SEEN distinct part ids of 1 to MAX_TOUR_ID_LENGTH characters (ids of later versions are kept). */
+export function isValidTourSeen(v: unknown): v is string[] {
+  if (!Array.isArray(v) || v.length > MAX_TOUR_SEEN) return false;
+  return v.every((id) => typeof id === 'string' && id.length >= 1 && id.length <= MAX_TOUR_ID_LENGTH) && new Set(v).size === v.length;
+}
+
+export function isValidTourSkipped(v: unknown): v is boolean {
+  return typeof v === 'boolean';
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -83,7 +106,9 @@ export function isUiSettings(v: unknown): v is UiSettings {
     isValidProjectOrder(v.projectOrder) &&
     isValidRecentDays(v.recentDays) &&
     isValidRecentDaysOptions(v.recentDaysOptions) &&
-    isValidTheme(v.theme)
+    isValidTheme(v.theme) &&
+    (v.tourSeen === undefined || isValidTourSeen(v.tourSeen)) &&
+    (v.tourSkipped === undefined || isValidTourSkipped(v.tourSkipped))
   );
 }
 
@@ -108,11 +133,21 @@ export function parseUiSettingsPatch(body: unknown): { ok: true; patch: UiSettin
     if (!isValidTheme(body.theme)) return { ok: false, error: 'theme is invalid' };
     patch.theme = body.theme;
   }
+  if ('tourSeen' in body && body.tourSeen !== undefined) {
+    if (!isValidTourSeen(body.tourSeen)) return { ok: false, error: 'tourSeen is invalid' };
+    patch.tourSeen = body.tourSeen;
+  }
+  if ('tourSkipped' in body && body.tourSkipped !== undefined) {
+    if (!isValidTourSkipped(body.tourSkipped)) return { ok: false, error: 'tourSkipped is invalid' };
+    patch.tourSkipped = body.tourSkipped;
+  }
   if (
     patch.projectOrder === undefined &&
     patch.recentDays === undefined &&
     patch.recentDaysOptions === undefined &&
-    patch.theme === undefined
+    patch.theme === undefined &&
+    patch.tourSeen === undefined &&
+    patch.tourSkipped === undefined
   ) {
     return { ok: false, error: 'Nothing to change' };
   }

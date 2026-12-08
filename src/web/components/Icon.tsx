@@ -26,6 +26,7 @@ export const ICON_PATHS = {
   pin: 'M8.5 4.5h7 M10 4.5v5l-2.5 4.5h9L14 9.5v-5 M12 14v6',
   fold: 'M7 4l5 5 5-5 M7 20l5-5 5 5',
   unfold: 'M7 9l5-5 5 5 M7 15l5 5 5-5',
+  compass: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M15.5 8.5l-2 5-5 2 2-5z',
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

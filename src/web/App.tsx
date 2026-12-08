@@ -12,6 +12,7 @@ import { Skeleton } from './components/Skeleton.js';
 import { SettingsDialog } from './components/SettingsDialog.js';
 import { ShortcutsDialog } from './components/ShortcutsDialog.js';
 import { Sidebar } from './components/Sidebar.js';
+import { Tour } from './components/Tour.js';
 import { SidebarResizer } from './components/SidebarResizer.js';
 import { sessionTitle } from './labels.js';
 import { filterRecent } from './session-filter.js';
@@ -27,6 +28,9 @@ import { ErrorsContext } from './components/DialogErrors.js';
 import { detectCompletions, mergeSeen, stackCompletions, stackErrors, unshown, type Completion, type ErrorNote, type FocusTarget } from './notifications.js';
 import type { UnitActions } from './unit-context.js';
 import { loadViewState, saveViewState } from './view-state.js';
+import { isTextField } from './reading-width.js';
+import { TOUR_STEPS, autoParts, replaySteps, targetVisible, type TourPartId, type TourStep } from './tour.js';
+import { useIdleStart } from './tour-trigger.js';
 
 // Read `api` at call time so a module mock that replaces the whole object still applies.
 const UI_SETTINGS_CLIENT = { get: () => api.uiSettings(), put: (p: Parameters<typeof api.saveUiSettings>[0]) => api.saveUiSettings(p) };
@@ -82,13 +86,16 @@ export function App() {
   const sidebarRem = sidebarWidthOr(sidebarWidth.width, layout.overlay);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  // Alt+S must not open the switcher over the settings or the shortcut list.
-  const switcher = useHoldSwitcher(settingsOpen || shortcutsOpen);
+  // The tour on screen: its steps, and whether it started on its own (only then does Skip turn it off for good).
+  const [tour, setTour] = useState<{ steps: TourStep[]; auto: boolean } | null>(null);
+  // Alt+S must not open the switcher over the settings, the shortcut list or the tour.
+  const switcher = useHoldSwitcher(settingsOpen || shortcutsOpen || tour !== null);
   // Signed out (or the token was revoked): the settings must not reopen after signing back in.
   useEffect(() => {
     if (!unauthorized) return;
     setSettingsOpen(false);
     setShortcutsOpen(false);
+    setTour(null);
   }, [unauthorized]);
   // "?" lists the shortcuts. Not on the sign-in screens, and not while another dialog (the settings, the switcher,
   // a full-screen diagram, the list itself) is open: that dialog owns the keyboard.
@@ -325,6 +332,57 @@ export function App() {
   const selectedUnits = selected ? shownUnits[selected] : undefined;
   const selectedSummary = selected ? sidebarSessions.find((s) => s.sessionId === selected) : undefined;
 
+  // ---- Tour ----
+  // Parts started on their own during this page load: never again until a reload, even when saving them failed.
+  const autoShown = useRef(new Set<TourPartId>());
+  // Whether the sidebar was showing when the tour began; it is put back that way at the end.
+  const sidebarBefore = useRef(false);
+  const latestUnit = selectedUnits?.[selectedUnits.length - 1];
+  const tourAvailable = (part: TourPartId): boolean => {
+    if (part === 'basics') return loaded;
+    if (part === 'reading') return targetVisible('reply');
+    // Not while a first question is still being answered: only once one answer is there to read.
+    return targetVisible('thread-bar') && (latestUnit?.threads.some((t) => t.status === 'awaiting') ?? false);
+  };
+  const tourStored = ui.settings.tourSeen !== undefined;
+  const pendingParts = () =>
+    autoParts([...(ui.settings.tourSeen ?? []), ...autoShown.current], ui.settings.tourSkipped, tourAvailable);
+  const beginTour = (steps: TourStep[], auto: boolean) => {
+    sidebarBefore.current = layout.open;
+    setTour({ steps, auto });
+  };
+  useIdleStart(
+    tourStored && !ui.settings.tourSkipped && loaded && !unauthorized && tour === null && !settingsOpen && !shortcutsOpen && !switcher.open,
+    () =>
+      pendingParts().length > 0 &&
+      // Not over another dialog (a full-screen diagram), while typing, or while the user waits for an answer.
+      document.querySelector('[role="dialog"]') === null &&
+      !isTextField(document.activeElement) &&
+      selectedActivity === undefined &&
+      !(selectedUnits ?? []).some((u) => u.threads.some((t) => t.status === 'answering')),
+    () => {
+      const parts = pendingParts();
+      if (parts.length === 0) return;
+      for (const part of parts) autoShown.current.add(part);
+      beginTour(parts.flatMap((part) => [...TOUR_STEPS[part]]), true);
+    },
+  );
+  const onTourStep = (step: TourStep) => {
+    // A part counts as seen once its first step showed, however the tour ends.
+    if (step.part && tourStored && !ui.settings.tourSeen?.includes(step.part)) ui.change({ kind: 'tour', seen: [step.part], skipped: false });
+    // The sidebar is shown for the steps that point into it; a drawer is put away for the others.
+    if (step.needsSidebar) {
+      if (!layout.open) layout.peek(true);
+    } else if (layout.overlay && layout.open) layout.peek(false);
+  };
+  const onTourClose = (how: 'done' | 'skip' | 'close') => {
+    const ended = tour;
+    setTour(null);
+    if (layout.open !== sidebarBefore.current) layout.peek(sidebarBefore.current);
+    if (how === 'skip' && ended?.auto && tourStored) ui.change({ kind: 'tour', seen: [], skipped: true });
+  };
+  const startTour = () => beginTour(replaySteps(tourAvailable), false);
+
   // One actions object per unit for the page's lifetime, so unchanged turns are not re-rendered.
   const actionsCache = useRef(new Map<string, UnitActions>());
   const actionsFor = useCallback(
@@ -490,6 +548,7 @@ export function App() {
             onThemeChange={(theme) => ui.change({ kind: 'theme', theme })}
             onSignOut={authMode?.mode === 'password' ? () => void signOut() : undefined}
             onOpenSettings={() => setSettingsOpen(true)}
+            onStartTour={startTour}
             onSelect={(session) => {
               selectSession(session);
               // In the drawer, picking a session returns the full screen to the content.
@@ -528,7 +587,8 @@ export function App() {
             onClose={() => setSettingsOpen(false)}
           />
         )}
-        {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+        {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} onStartTour={startTour} />}
+        {tour && <Tour steps={tour.steps} onStep={onTourStep} onClose={onTourClose} />}
         <Notifications
           items={notes}
           titleOf={titleOf}

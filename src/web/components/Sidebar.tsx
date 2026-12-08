@@ -59,6 +59,8 @@ interface Props {
   onThemeChange?(theme: Theme): void;
   /** Present on the password-protected entry: shows a Sign out button at the bottom. */
   onSignOut?(): void;
+  /** Starts the tour; without it the Tour button is not shown. */
+  onStartTour?(): void;
 }
 
 /** What the list shows while a group is dragged; `spans` and `keys` are measured when the drag starts. */
@@ -118,6 +120,7 @@ export function Sidebar({
   theme = 'system',
   onThemeChange,
   onSignOut,
+  onStartTour,
 }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsedGroups);
   // The rows say how long ago each session last changed; half a minute is fine enough for "N min ago".
@@ -316,7 +319,13 @@ export function Sidebar({
     <aside ref={asideRef} id="sidebar" className={`sidebar${drawer ? ' sidebar-drawer' : ''}${drag ? ' is-dragging' : ''}`}>
       <div className="sidebar-title">
         <span>Agent Console</span>
-        <span className="sidebar-title-actions">
+        <span className="sidebar-title-actions" data-tour="sidebar-actions">
+          {onStartTour && (
+            <button type="button" className="btn ghost small sidebar-tour" data-tour="tour-button" aria-label="Tour" title="Take the tour" onClick={onStartTour}>
+              <Icon name="compass" size={14} />
+              <span className="sidebar-tour-label">Tour</span>
+            </button>
+          )}
           {onOpenSettings && (
             <button type="button" className="icon-btn sidebar-settings" aria-label="Settings" title="Settings" onClick={onOpenSettings}>
               <Icon name="settings" />
@@ -351,10 +360,12 @@ export function Sidebar({
       {sessions.length === 0 && listState === 'loading' && <Skeleton kind="sidebar" />}
       {sessions.length === 0 && listState === 'failed' && <p className="sidebar-empty">The conversations could not be loaded.</p>}
       {sessions.length === 0 && listState === 'ready' && (
-        <p className="sidebar-empty">No replies yet. Talk to Claude Code or Codex in the terminal and the replies show up here.</p>
+        <p className="sidebar-empty" data-tour="sessions">
+          No replies yet. Talk to Claude Code or Codex in the terminal and the replies show up here.
+        </p>
       )}
       {sessions.length > 0 && shownSessions.length === 0 && (
-        <div className="sidebar-empty">
+        <div className="sidebar-empty" data-tour="sessions">
           <p>
             No conversations in the last {recentDays} {recentDays === 1 ? 'day' : 'days'}.
           </p>
@@ -365,7 +376,8 @@ export function Sidebar({
           )}
         </div>
       )}
-      <ul className={`project-list${drag ? ' is-sorting' : ''}`}>
+      {/* The tour points at the list, or at the message shown in its place while it is empty. */}
+      <ul className={`project-list${drag ? ' is-sorting' : ''}`} data-tour={shownSessions.length > 0 ? 'sessions' : undefined}>
         {groups.map((g, i) => {
           const isOpen = !collapsed.has(g.key);
           const open = g.sessions.reduce((n, s) => n + answeringThreadCount(unitsBySession[s.sessionId]), 0);

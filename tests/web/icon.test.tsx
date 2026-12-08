@@ -22,10 +22,13 @@ describe('Icon', () => {
   });
   it('has a path for every name', () => {
     for (const d of Object.values(ICON_PATHS)) expect(d).toMatch(/^M/);
-    expect(Object.keys(ICON_PATHS)).toHaveLength(27);
+    expect(Object.keys(ICON_PATHS)).toHaveLength(28);
   });
   it('has the icons the sidebar needs: settings, pin, the clock of the day menu, fold and unfold', () => {
     for (const name of ['settings', 'pin', 'clock', 'fold', 'unfold']) expect(Object.keys(ICON_PATHS)).toContain(name);
+  });
+  it('has the compass of the Tour button', () => {
+    expect(Object.keys(ICON_PATHS)).toContain('compass');
   });
 });
 

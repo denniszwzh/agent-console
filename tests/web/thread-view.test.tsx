@@ -218,3 +218,21 @@ describe('ThreadView', () => {
     });
   });
 });
+
+describe('ThreadView tour target', () => {
+  it('marks a thread of the open turn', () => {
+    const unit = makeUnit();
+    const t = makeThread('t1', anchorOn(unit));
+    unit.threads = [t];
+    const { container } = renderInUnit(<ThreadView thread={t} />, unit);
+    expect(container.querySelector('[data-tour="thread"]')).not.toBeNull();
+  });
+
+  it('does not mark a thread of an older, read-only turn', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const t = makeThread('t1', anchorOn(unit));
+    unit.threads = [t];
+    const { container } = renderInUnit(<ThreadView thread={t} />, unit);
+    expect(container.querySelector('[data-tour="thread"]')).toBeNull();
+  });
+});

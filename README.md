@@ -297,8 +297,8 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
 - Signing in remotely gives the same powers as the local panel: asking threads (read-only forks that run under your
   account) and sending them. Treat the password like a key to this computer's sessions and use a
   unique one.
-- A remote sign-in can also change the sidebar settings (project order and the recent-days filter) stored in
-  `ui-settings.json`.
+- A remote sign-in can also change the sidebar settings (project order and the recent-days filter) and the tour
+  progress stored in `ui-settings.json`.
 - Five failed sign-ins from one IP address within 15 minutes lock that address out for 15 minutes, and every failed
   sign-in is answered after about a second.
 - The session cookie is `__Host-ac_session` (`Secure`, `HttpOnly`, `SameSite=Strict`). Only a hash of each session id
@@ -397,8 +397,8 @@ or has a thread answering stays listed regardless. **Collapse all** / **Expand a
 project by its handle (the dots left of its name; touch works too) to reorder projects: it lifts, the others make
 room, and it settles where you let go. The **Settings** button (next to the sidebar's title) edits the day menu's
 options: up to 10 whole numbers of days from 1 to 365, or back to the defaults; all time is always offered. The order,
-the day setting, the day options and the theme are stored in `~/.agent-console/ui-settings.json`, shared by the local
-and the remote entry, and synced live between open panels.
+the day setting, the day options, the theme and the tour progress are stored in `~/.agent-console/ui-settings.json`,
+shared by the local and the remote entry, and synced live between open panels.
 
 The switch at the bottom of the sidebar picks the theme: follow the system (the default), light or dark. The choice
 is saved with the other settings, so every open panel follows it; each browser also remembers it, so a reload does
@@ -443,6 +443,29 @@ returns it to the same place even when other tabs show other sessions. A new tab
 Several tabs can be open at once. They share one live connection to the server (one tab holds it and passes the
 events on; when that tab closes, another takes over), so they do not use up the browser's six connections per host.
 
+### Tour
+
+A short guided tour points at the parts of the panel one by one: the page is dimmed except for the part being
+explained, with a card beside it. It comes in three parts, each starting on its own the first time that part of the
+panel is on screen:
+
+- **Basics** (the conversation list, the day filter, settings and layout, the Tour button): the first time the panel
+  is opened.
+- **Reading a reply** (the conversation header, the reply and file tabs, asking about a passage): the first time a
+  conversation with a reply is open.
+- **Threads** (the thread bar and a thread): the first time a question has been answered.
+
+A part only starts after you have left the panel alone for about three seconds, while no other dialog is open, you are
+not typing, and the open conversation is not responding or answering a question. Parts that are ready at the same time
+play as one tour. **Next** / **Back** (or **Right** / **Left**) move through it. **Skip tour** stops it and keeps every
+part from starting on its own again; **Escape** only closes it this time.
+
+Press **Tour** in the sidebar's title, or **Take the tour** in the keyboard shortcut list, to see it again at any time.
+A part counts as seen as soon as it is shown. The progress (`tourSeen`, `tourSkipped`) is kept in `ui-settings.json`
+with the other settings, so the local and the remote entry share it. To get the tour to start on its own again, stop
+Agent Console, delete those two fields from the file, and start it again (the running server keeps the settings in
+memory and would write them back).
+
 ### Sidebar: pinning and width
 
 On a landscape screen wider than 900px the sidebar sits beside the conversation. On a portrait screen (a monitor turned
@@ -485,7 +508,8 @@ remote address keep their own. File tabs always use the full width.
 Press **?** (outside a text field) or the keyboard button at the right end of the conversation header to list the
 shortcuts: **Alt+S** (hold) for the quick switcher, **Alt+[**, **Alt+]** and **Alt+0** for the reading width,
 **Ctrl+Enter** to send the question or follow-up you are typing, and **Esc** to cancel it or close a dialog. Esc or a
-click outside closes the list. The buttons these keys stand for say so in their tooltips.
+click outside closes the list. The buttons these keys stand for say so in their tooltips. The list's **Take the tour**
+button starts the tour (see "Tour"); in the tour, **Right** / **Left** move between its steps and **Esc** closes it.
 
 ### File links
 

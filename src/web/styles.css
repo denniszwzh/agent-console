@@ -357,6 +357,19 @@ body.sidebar-resizing {
   align-items: center;
   gap: 0.1rem;
 }
+/* The Tour button: an icon with a short label, the label giving way first in a narrow sidebar. */
+.sidebar-tour {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  margin-right: var(--space-1);
+}
+.sidebar-tour-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* The Pin button while the sidebar is pinned. */
 .sidebar-pin.is-on {
   background: var(--accent-faint);
@@ -2650,6 +2663,11 @@ body.reading-resizing {
   font-size: var(--fs-md);
   color: var(--text-soft);
 }
+.shortcuts-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
 .shortcuts-dialog kbd {
   padding: 0 var(--space-2);
   border: 1px solid var(--border-strong);
@@ -2661,6 +2679,87 @@ body.reading-resizing {
   line-height: 1.6;
   white-space: nowrap;
 }
+
+/* ---- Tour ------------------------------------------------------------------- */
+
+/* Above every other layer (drawer, dialogs, toasts): the tour dims all of it. Clicks outside the card do nothing. */
+.tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-fullscreen);
+}
+/* No target on screen: dim the whole page, as the other dialogs do. */
+.tour-layer.is-dimmed {
+  background: rgb(0 0 0 / 0.45);
+}
+/* A clear window over the target; its huge shadow dims everything else. */
+.tour-spotlight {
+  position: fixed;
+  border-radius: var(--radius-md);
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 0 0 200vmax rgb(0 0 0 / 0.45);
+  pointer-events: none;
+  transition:
+    top var(--dur-slow) var(--ease-out),
+    left var(--dur-slow) var(--ease-out),
+    width var(--dur-slow) var(--ease-out),
+    height var(--dur-slow) var(--ease-out);
+}
+.tour-card {
+  position: fixed;
+  width: min(22rem, calc(100vw - 24px));
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.tour-card.is-centered {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+/* Focus lands on the main button; the card itself needs no ring. */
+.tour-card:focus {
+  outline: none;
+}
+.tour-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.tour-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+.tour-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.tour-body {
+  margin: var(--space-2) 0 var(--space-4);
+  color: var(--text-soft);
+  font-size: var(--fs-md);
+  line-height: 1.55;
+}
+.tour-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.tour-nav {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
 
 /* ---- Touch targets ------------------------------------------------------- */
 

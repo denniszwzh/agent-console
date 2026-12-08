@@ -5,7 +5,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { ApiError } from '../../src/web/api.js';
 import { applyMove } from '../../src/web/project-order.js';
 import { applyIntent, useUiSettings, type UiSettingsClient } from '../../src/web/ui-settings.js';
-import { DEFAULT_UI_SETTINGS, type Theme, type UiSettings, type UiSettingsPatch } from '../../src/shared/ui-settings.js';
+import { type Theme, type UiSettings, type UiSettingsPatch } from '../../src/shared/ui-settings.js';
 
 afterEach(() => {
   cleanup();
@@ -126,7 +126,7 @@ describe('useUiSettings', () => {
 
   it('reload loads settings', async () => {
     const s = setup();
-    expect(s.hook.result.current.settings).toEqual(DEFAULT_UI_SETTINGS);
+    expect(s.hook.result.current.settings).toEqual(settings(0));
     await seed(s, settings(2, ['a'], 7));
     expect(s.hook.result.current.settings).toEqual(settings(2, ['a'], 7));
   });
@@ -148,7 +148,7 @@ describe('useUiSettings', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const s = setup();
     await seed(s, [] as unknown as UiSettings);
-    expect(s.hook.result.current.settings).toEqual(DEFAULT_UI_SETTINGS);
+    expect(s.hook.result.current.settings).toEqual(settings(0));
     expect(s.onError).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalled();
   });
@@ -413,5 +413,52 @@ describe('theme', () => {
     await act(async () => s.puts[0].reject(new Error('offline')));
     expect(s.hook.result.current.settings.theme).toBe('system');
     expect(s.onError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('tour progress', () => {
+  const tour = (seen: string[], skipped = false): UiSettings => ({ ...settings(3), tourSeen: seen, tourSkipped: skipped });
+
+  it('applyIntent adds seen parts to settings without tour fields', () => {
+    expect(applyIntent(settings(3), { kind: 'tour', seen: ['basics'], skipped: false })).toEqual(tour(['basics']));
+  });
+
+  it('applyIntent keeps the parts already seen and appends new ones once', () => {
+    expect(applyIntent(tour(['basics']), { kind: 'tour', seen: ['basics', 'reading'], skipped: false }).tourSeen).toEqual(['basics', 'reading']);
+  });
+
+  it('applyIntent never takes a skip back', () => {
+    const skipped = applyIntent(tour([]), { kind: 'tour', seen: [], skipped: true });
+    expect(skipped.tourSkipped).toBe(true);
+    expect(applyIntent(skipped, { kind: 'tour', seen: ['reading'], skipped: false }).tourSkipped).toBe(true);
+  });
+
+  it('has no tour fields until the server answers', () => {
+    const s = setup();
+    expect(s.hook.result.current.settings.tourSeen).toBeUndefined();
+    expect(s.hook.result.current.settings.tourSkipped).toBeUndefined();
+  });
+
+  it('saves only the tour fields', async () => {
+    const s = setup();
+    await seed(s, tour([]));
+    act(() => s.hook.result.current.change({ kind: 'tour', seen: ['basics'], skipped: false }));
+    expect(s.hook.result.current.settings.tourSeen).toEqual(['basics']);
+    expect(s.puts[0].patch).toEqual({ revision: 3, tourSeen: ['basics'], tourSkipped: false });
+  });
+
+  it('does not save tour progress that is already stored', async () => {
+    const s = setup();
+    await seed(s, tour(['basics']));
+    act(() => s.hook.result.current.change({ kind: 'tour', seen: ['basics'], skipped: false }));
+    expect(s.puts).toHaveLength(0);
+  });
+
+  it('merges seen parts with what another tab saved on a conflict', async () => {
+    const s = setup();
+    await seed(s, tour([]));
+    act(() => s.hook.result.current.change({ kind: 'tour', seen: ['basics'], skipped: false }));
+    await act(async () => s.puts[0].reject(conflict({ ...tour(['reading']), revision: 4 })));
+    expect(s.puts[1].patch).toEqual({ revision: 4, tourSeen: ['reading', 'basics'], tourSkipped: false });
   });
 });

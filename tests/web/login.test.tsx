@@ -73,7 +73,7 @@ beforeEach(() => {
   sessionStorage.clear();
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
-  server = { signedIn: false, login: () => ({ status: 204 }), calls: [], settings: { ...DEFAULT_UI_SETTINGS } };
+  server = { signedIn: false, login: () => ({ status: 204 }), calls: [], settings: { ...DEFAULT_UI_SETTINGS, tourSkipped: true } };
   vi.stubGlobal('fetch', passwordEntry());
 });
 afterEach(() => {

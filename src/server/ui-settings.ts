@@ -7,15 +7,25 @@ import {
   isValidRecentDaysOptions,
   isValidRevision,
   isValidTheme,
+  isValidTourSeen,
+  isValidTourSkipped,
   sortDayOptions,
-  type UiSettings,
+  type StoredUiSettings,
   type UiSettingsPatch,
 } from '../shared/ui-settings.js';
 import { dataDir } from './paths.js';
 import { writeFileAtomic } from './remote/fs-atomic.js';
 
-function copy(s: UiSettings): UiSettings {
-  return { revision: s.revision, projectOrder: [...s.projectOrder], recentDays: s.recentDays, recentDaysOptions: [...s.recentDaysOptions], theme: s.theme };
+function copy(s: StoredUiSettings): StoredUiSettings {
+  return {
+    revision: s.revision,
+    projectOrder: [...s.projectOrder],
+    recentDays: s.recentDays,
+    recentDaysOptions: [...s.recentDaysOptions],
+    theme: s.theme,
+    tourSeen: [...s.tourSeen],
+    tourSkipped: s.tourSkipped,
+  };
 }
 
 function sleep(ms: number): void {
@@ -25,34 +35,36 @@ function sleep(ms: number): void {
 /** Sidebar settings kept in memory and persisted to <dataDir>/ui-settings.json. */
 export class UiSettingsStore {
   private readonly file: string;
-  private settings: UiSettings;
+  private settings: StoredUiSettings;
 
   constructor(file?: string) {
     this.file = file ?? path.join(dataDir(), 'ui-settings.json');
     this.settings = this.load();
   }
 
-  get(): UiSettings {
+  get(): StoredUiSettings {
     return copy(this.settings);
   }
 
   /** A stale revision changes nothing; a failed write throws and leaves memory as it was. */
-  update(patch: UiSettingsPatch): { ok: true; settings: UiSettings } | { ok: false; current: UiSettings } {
+  update(patch: UiSettingsPatch): { ok: true; settings: StoredUiSettings } | { ok: false; current: StoredUiSettings } {
     if (patch.revision !== this.settings.revision) return { ok: false, current: this.get() };
-    const next: UiSettings = {
+    const next: StoredUiSettings = {
       revision: this.settings.revision + 1,
       projectOrder: patch.projectOrder !== undefined ? [...patch.projectOrder] : [...this.settings.projectOrder],
       recentDays: patch.recentDays !== undefined ? patch.recentDays : this.settings.recentDays,
       recentDaysOptions:
         patch.recentDaysOptions !== undefined ? sortDayOptions(patch.recentDaysOptions) : [...this.settings.recentDaysOptions],
       theme: patch.theme !== undefined ? patch.theme : this.settings.theme,
+      tourSeen: patch.tourSeen !== undefined ? [...patch.tourSeen] : [...this.settings.tourSeen],
+      tourSkipped: patch.tourSkipped !== undefined ? patch.tourSkipped : this.settings.tourSkipped,
     };
     this.write(next);
     this.settings = next;
     return { ok: true, settings: copy(next) };
   }
 
-  private load(): UiSettings {
+  private load(): StoredUiSettings {
     let raw: string | null = null;
     try {
       for (let attempt = 0; ; attempt++) {
@@ -83,6 +95,9 @@ export class UiSettingsStore {
           : [...DEFAULT_UI_SETTINGS.recentDaysOptions],
         // Files written before themes existed, or holding a value this version does not know, follow the system.
         theme: isValidTheme(o.theme) ? o.theme : DEFAULT_UI_SETTINGS.theme,
+        // Files written before the tour existed start with nothing seen, so upgraded users get the tour too.
+        tourSeen: isValidTourSeen(o.tourSeen) ? [...o.tourSeen] : [],
+        tourSkipped: isValidTourSkipped(o.tourSkipped) ? o.tourSkipped : false,
       };
     } catch (e) {
       console.warn(`[ui-settings] using defaults, cannot load ${this.file}: ${(e as Error).message}`);
@@ -90,7 +105,7 @@ export class UiSettingsStore {
     }
   }
 
-  private write(s: UiSettings): void {
+  private write(s: StoredUiSettings): void {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     writeFileAtomic(
       this.file,
@@ -101,6 +116,8 @@ export class UiSettingsStore {
         recentDays: s.recentDays,
         recentDaysOptions: s.recentDaysOptions,
         theme: s.theme,
+        tourSeen: s.tourSeen,
+        tourSkipped: s.tourSkipped,
       }),
     );
   }
