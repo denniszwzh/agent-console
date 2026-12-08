@@ -111,6 +111,18 @@ describe('GET /api/units/:id/image', () => {
     expect(gif.headers['content-type']).toBe('image/gif');
   });
 
+  it('serves an image the reply links to, but nothing else it links to', async () => {
+    writeFileSync(join(work, 'img', 'ok.png'), PNG);
+    writeFileSync(join(work, 'notes.txt'), 'text');
+    const { app } = setup({
+      reply: { id: 'reply-1', kind: 'reply', content: 'Saved [the chart](img/ok.png); see [notes](notes.txt).', blocks: [] },
+    });
+    const ok = await app.inject({ method: 'GET', url: imageUrl('img/ok.png'), headers });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.headers['content-type']).toBe('image/png');
+    expect((await app.inject({ method: 'GET', url: imageUrl('notes.txt'), headers })).statusCode).toBe(404);
+  });
+
   // Codex writes absolute Windows paths with a leading slash, as in a file URL: /C:/dir/a.png.
   it.skipIf(process.platform !== 'win32')('serves an absolute Windows path written with a leading slash', async () => {
     writeFileSync(join(work, 'img', 'ok.png'), PNG);

@@ -12,6 +12,8 @@ const content = 'See [a](src/a.ts:2)';
 const file: Source = { id: 'file-9', kind: 'file', path: 'src/a.ts', content: 'one\ntwo', blocks: [] };
 let unit: ReviewUnit;
 let addFile: (unitId: string, path: string) => Promise<Source>;
+const textPreview: FilePreview = { path: 'src/a.ts', absolutePath: 'C:/work/src/a.ts', key: 'c:/work/src/a.ts', content: 'one\ntwo', lineCount: 2 };
+let previewResult: FilePreview = textPreview;
 
 vi.mock('../../src/web/api.js', async (orig) => ({
   ...(await orig<typeof import('../../src/web/api.js')>()),
@@ -21,7 +23,7 @@ vi.mock('../../src/web/api.js', async (orig) => ({
     sessions: async () => sessions,
     activity: async () => [],
     units: async () => [unit],
-    filePreview: async (): Promise<FilePreview> => ({ path: 'src/a.ts', absolutePath: 'C:/work/src/a.ts', key: 'c:/work/src/a.ts', content: 'one\ntwo', lineCount: 2 }),
+    filePreview: async (): Promise<FilePreview> => previewResult,
     addFile: (unitId: string, path: string) => addFile(unitId, path),
   },
   subscribeEvents: () => () => {},
@@ -37,6 +39,7 @@ beforeEach(() => {
   sessionStorage.clear();
   Element.prototype.scrollIntoView = vi.fn();
   unit = makeUnit({ id: 'u1', sessionId: 's1', reply: { id: 'reply-1', kind: 'reply', content, blocks: splitBlocks(content, 'markdown') }, files: [file] });
+  previewResult = textPreview;
 });
 afterEach(() => {
   cleanup();
@@ -76,5 +79,21 @@ describe('App "Add to review"', () => {
     expect(await screen.findByText(/may hold secrets and is not shown/)).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'a.ts:2' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: 'Add to review' })).toBeTruthy();
+  });
+});
+
+describe('App: a link to an image file', () => {
+  it('shows the image in the reply, and in the preview it opens', async () => {
+    const md = 'Saved [the wave chart](out/wave.png).';
+    unit = makeUnit({ id: 'u1', sessionId: 's1', reply: { id: 'reply-1', kind: 'reply', content: md, blocks: splitBlocks(md, 'markdown') } });
+    previewResult = { path: 'out/wave.png', absolutePath: 'C:/work/out/wave.png', key: 'c:/work/out/wave.png', content: '', lineCount: 0, binary: true };
+    const src = '/api/units/u1/image?source=reply-1&path=out%2Fwave.png';
+    render(<App />);
+    await waitFor(() => expect(document.querySelector('.stream .linked-image img')?.getAttribute('src')).toBe(src));
+    await act(async () => {
+      fireEvent.click(document.querySelector('.stream .linked-image button.file-link')!);
+    });
+    await waitFor(() => expect(document.querySelector('.file-pane .file-preview-image img')?.getAttribute('src')).toBe(src));
+    expect(screen.queryByText('Binary file; the content is not shown.')).toBeNull();
   });
 });

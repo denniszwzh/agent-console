@@ -2,7 +2,7 @@ import { createContext, useContext, useRef, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { parseFileHref, type FileHref } from '../../shared/file-links.js';
-import { isLocalImagePath } from '../../shared/images.js';
+import { isLocalImageFile, isLocalImagePath } from '../../shared/images.js';
 import { svgAspectRatio, svgDataUrl, svgHasScript } from '../svg.js';
 import { CodeBlock } from './CodeBlock.js';
 import { Mermaid } from './Mermaid.js';
@@ -75,6 +75,12 @@ function setRawHref(node: any, url: string) {
   node.data.hProperties = { ...(node.data.hProperties ?? {}), dataRawHref: url };
 }
 
+function hastHasImage(node: any): boolean {
+  if (!node) return false;
+  if (node.type === 'element' && node.tagName === 'img') return true;
+  return Array.isArray(node.children) && node.children.some(hastHasImage);
+}
+
 function hastText(node: any): string {
   if (!node) return '';
   if (node.type === 'text') return node.value;
@@ -100,26 +106,46 @@ const FileLinkHandlerContext = createContext<FileLinkHandler | undefined>(undefi
 
 function MarkdownLink({ node, href, children }: { node?: any; href?: string; children?: React.ReactNode }) {
   const onFileLink = useContext(FileLinkHandlerContext);
+  const imageUrl = useContext(ImageUrlContext);
   const raw = (node?.properties as Record<string, unknown> | undefined)?.dataRawHref;
   const ref = typeof raw === 'string' ? parseFileHref(raw) : null;
   if (typeof raw === 'string' && ref) {
-    if (!onFileLink) {
-      return (
-        <span className="file-link-disabled" title="Links inside a preview can't be opened">
-          {children}
-        </span>
-      );
-    }
-    return (
+    const link = onFileLink ? (
       <button type="button" className="file-link" title={raw} onClick={() => onFileLink(raw, ref)}>
         {children}
       </button>
+    ) : (
+      <span className="file-link-disabled" title="Links inside a preview can't be opened">
+        {children}
+      </span>
     );
+    // Agents often link the chart they saved instead of using image syntax: show it as the image.
+    // A link that wraps an image already shows one picture.
+    if (imageUrl && ref.line === undefined && isLocalImageFile(raw) && !hastHasImage(node)) {
+      return <LinkedImage key={raw} src={imageUrl(raw)} link={link} />;
+    }
+    return link;
   }
   return (
     <a href={href} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
+  );
+}
+
+/**
+ * A link to a local image file, shown as the image with the link below it. Spans, not a figure, since the link
+ * sits inside a paragraph. When the image does not load (missing file, not served), only the link remains.
+ */
+function LinkedImage({ src, link }: { src: string; link: React.ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <>{link}</>;
+  // The caption below names the image, so the alt text is empty instead of repeating it.
+  return (
+    <span className="linked-image">
+      <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+      <span className="linked-image-caption">{link}</span>
+    </span>
   );
 }
 

@@ -1254,6 +1254,20 @@ body.sidebar-resizing {
   max-width: 100%;
   height: auto;
 }
+/* A link to a local image file, shown as the image with the link below it. */
+.linked-image {
+  display: block;
+  margin: 0.75rem 0;
+}
+.linked-image img {
+  display: block;
+}
+.linked-image-caption {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
 .markdown input[type='checkbox'] {
   margin-right: 0.4rem;
 }
