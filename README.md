@@ -500,7 +500,8 @@ against that file's folder only. A `.md` link without a line shows the rendered 
 the source. Ordinary web links still open in a new browser tab.
 
 - The preview shows the file as it is on disk now, not as it was when the reply was written. Only the first 1 MB of a
-  larger file is shown, files over 5000 lines are shown without syntax colouring, and binary files are not shown.
+  larger file is shown, files over 5000 lines are shown without syntax colouring, and binary files are not shown,
+  except an image that a reply or message links to, which the preview shows as the picture.
 - Links to the same file written in different ways reuse one tab. Links inside a preview are not clickable.
 - **Add to review** adds the previewed file to the latest turn's review and switches to its tab. It appears only while
   the latest turn is open. If the file is already in the review, clicking it just switches to that tab; afterwards
@@ -519,8 +520,9 @@ The panel draws three kinds of pictures in a reply or a message:
   sees no cookies and cannot reach the panel or its API, its Content-Security-Policy blocks fetches and forms, and
   the panel's own policy keeps the frame from being navigated to another host. A frame whose script navigates it
   anyway is removed. The script can only use what is written in the SVG.
-- A saved image file written with Markdown image syntax, `![title](C:/path/chart.svg)`. A plain link to the file is
-  only a link.
+- A saved image file written with Markdown image syntax, `![title](C:/path/chart.png)`, or linked to,
+  `[title](C:/path/chart.png)`: a link to a local image file (png, jpg, gif, webp, svg, bmp, avif) shows the image
+  with the link below it, and only the link when the image cannot be loaded. A bare path in the text is not shown.
 
 Tool output, terminal output and widgets that only another app understands (such as a Codex App `visualize`
 directive) are not shown. So that agents draw in a form the panel can show, the drawing rules (one complete, static

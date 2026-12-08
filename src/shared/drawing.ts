@@ -19,9 +19,9 @@ export function panelDrawingContext(): string {
   return [
     'Agent Console: the user reads your replies in a web panel. To show a chart or diagram there, put it in your reply.',
     DRAWING_RULES,
-    'An image file you saved shows inline only with Markdown image syntax, ![title](C:/absolute/path/chart.svg);',
-    'a plain link is not shown as a picture. Tool output, terminal output and app-specific widgets',
-    '(such as a visualize directive) never appear in the panel.',
+    'An image file you saved shows inline with Markdown image syntax, ![title](C:/absolute/path/chart.png),',
+    'or as a Markdown link to it, [title](C:/absolute/path/chart.png); a bare path in the text is not shown.',
+    'Tool output, terminal output and app-specific widgets (such as a visualize directive) never appear in the panel.',
   ].join('\n');
 }
 

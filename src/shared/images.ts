@@ -31,3 +31,8 @@ export function imageExtension(ref: string): string {
   const m = /\.([A-Za-z0-9]+)$/.exec(ref);
   return m ? m[1].toLowerCase() : '';
 }
+
+/** True for a local path to a file with an image extension the panel displays. */
+export function isLocalImageFile(ref: string): boolean {
+  return isLocalImagePath(ref) && Object.hasOwn(IMAGE_CONTENT_TYPES, imageExtension(ref));
+}

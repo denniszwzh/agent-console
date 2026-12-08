@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ReviewUnit, SessionActivity, SessionSummary } from '../../shared/types.js';
-import { api } from '../api.js';
+import { isLocalImageFile } from '../../shared/images.js';
+import { api, imageUrl } from '../api.js';
 import { OpenFileLinkContext } from '../file-link-context.js';
 import { basename, sessionTitle } from '../labels.js';
 import { latestFollowUp, threadChain, type FocusTarget } from '../notifications.js';
@@ -658,7 +659,15 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
           )}
           {activePreview && (
             <div className="file-pane">
-              <FilePreviewView key={activePreview.id} preview={activePreview.data} error={activePreview.error} target={activePreview.target} review={review} />
+              <FilePreviewView
+                key={activePreview.id}
+                preview={activePreview.data}
+                error={activePreview.error}
+                target={activePreview.target}
+                review={review}
+                // A link the agent wrote to an image file: the image endpoint serves it for the same source.
+                imageSrc={isLocalImageFile(activePreview.href) ? imageUrl(activePreview.unitId, activePreview.sourceId, activePreview.href) : undefined}
+              />
             </div>
           )}
           {latest?.status === 'open' && (

@@ -207,4 +207,65 @@ describe('Markdown', () => {
     expect(span.getAttribute('title')).toBe("Links inside a preview can't be opened");
     expect(container.querySelector('a')).toBeNull();
   });
+
+  describe('a link to a local image file', () => {
+    const url = (p: string) => `/img?path=${encodeURIComponent(p)}`;
+
+    it('shows the image, with the link as its caption', () => {
+      const onFileLink = vi.fn();
+      const { container } = render(
+        <Markdown content={'Chart: [wave chart](<C:/out/My Charts/wave.png>) done.'} imageUrl={url} onFileLink={onFileLink} />,
+      );
+      const box = container.querySelector('p > span.linked-image')!;
+      const img = box.querySelector('img')!;
+      expect(img.getAttribute('src')).toBe(url('C:/out/My Charts/wave.png'));
+      // The caption names the image; the alt text does not repeat it.
+      expect(img.getAttribute('alt')).toBe('');
+      const link = box.querySelector('.linked-image-caption button.file-link') as HTMLButtonElement;
+      expect(link.textContent).toBe('wave chart');
+      fireEvent.click(link);
+      expect(onFileLink).toHaveBeenCalledWith('C:/out/My Charts/wave.png', { path: 'C:/out/My Charts/wave.png' });
+    });
+
+    it('also by reference', () => {
+      const { container } = render(<Markdown content={'See [it][c].\n\n[c]: reports/c.jpg'} imageUrl={url} onFileLink={vi.fn()} />);
+      expect(container.querySelector('.linked-image img')?.getAttribute('src')).toBe(url('reports/c.jpg'));
+    });
+
+    it('passes Windows paths through unchanged: leading slash, backslashes in angle brackets', () => {
+      const { container } = render(
+        <Markdown content={'[a](/C:/out/a.png) [b](<C:\\out\\My Charts\\b.webp>)'} imageUrl={url} onFileLink={vi.fn()} />,
+      );
+      const srcs = [...container.querySelectorAll('.linked-image img')].map((i) => i.getAttribute('src'));
+      expect(srcs).toEqual([url('/C:/out/a.png'), url('C:\\out\\My Charts\\b.webp')]);
+    });
+
+    it('shows one picture for a link that wraps an image', () => {
+      const { container } = render(<Markdown content="[![thumb](img/a.png)](img/b.png)" imageUrl={url} onFileLink={vi.fn()} />);
+      expect(container.querySelector('.linked-image')).toBeNull();
+      expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual([url('img/a.png')]);
+    });
+
+    it('falls back to the plain link when the image does not load', () => {
+      const { container } = render(<Markdown content="[chart](img/gone.png)" imageUrl={url} onFileLink={vi.fn()} />);
+      fireEvent.error(container.querySelector('.linked-image img')!);
+      expect(container.querySelector('.linked-image')).toBeNull();
+      expect(container.querySelector('button.file-link')?.textContent).toBe('chart');
+    });
+
+    it('stays a plain link for a line link, another file type, a web URL, or without imageUrl', () => {
+      const { container } = render(
+        <Markdown
+          content="[a](img/a.png:3) [b](src/b.ts) [c](https://x.dev/c.png)"
+          imageUrl={url}
+          onFileLink={vi.fn()}
+        />,
+      );
+      expect(container.querySelector('.linked-image')).toBeNull();
+      cleanup();
+      const plain = render(<Markdown content="[d](img/d.png)" onFileLink={vi.fn()} />);
+      expect(plain.container.querySelector('.linked-image')).toBeNull();
+      expect(plain.container.querySelector('button.file-link')?.textContent).toBe('d');
+    });
+  });
 });

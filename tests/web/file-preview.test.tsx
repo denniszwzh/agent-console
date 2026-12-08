@@ -137,6 +137,38 @@ describe('FilePreviewView', () => {
     expect(container.querySelector('.code-block')).toBeNull();
   });
 
+  it('an image file shows the picture, and the binary note if it does not load', () => {
+    const { container } = render(
+      <FilePreviewView
+        preview={preview({ binary: true, content: '', lineCount: 0, path: 'out/wave.png', absolutePath: 'C:/r/out/wave.png' })}
+        target={{ path: 'out/wave.png' }}
+        imageSrc="/api/units/u1/image?source=reply-1&path=out%2Fwave.png"
+      />,
+    );
+    const img = container.querySelector('.file-preview-image img')!;
+    expect(img.getAttribute('src')).toBe('/api/units/u1/image?source=reply-1&path=out%2Fwave.png');
+    expect(img.getAttribute('alt')).toBe('C:/r/out/wave.png');
+    expect(screen.queryByText('Binary file; the content is not shown.')).toBeNull();
+    fireEvent.error(img);
+    expect(container.querySelector('.file-preview-image')).toBeNull();
+    expect(screen.getByText('Binary file; the content is not shown.')).toBeTruthy();
+  });
+
+  it('tries again when a later link brings a different image src', () => {
+    const p = preview({ binary: true, content: '', lineCount: 0, path: 'out/wave.png', absolutePath: 'C:/r/out/wave.png' });
+    const { container, rerender } = render(<FilePreviewView preview={p} target={{ path: 'out/wave.png' }} imageSrc="/first" />);
+    fireEvent.error(container.querySelector('.file-preview-image img')!);
+    expect(container.querySelector('.file-preview-image')).toBeNull();
+    rerender(<FilePreviewView preview={p} target={{ path: 'out/wave.png' }} imageSrc="/second" />);
+    expect(container.querySelector('.file-preview-image img')?.getAttribute('src')).toBe('/second');
+  });
+
+  it('ignores imageSrc for a text preview', () => {
+    const { container } = render(<FilePreviewView preview={preview()} target={{ path: 'src/a.txt' }} imageSrc="/x.png" />);
+    expect(container.querySelector('.file-preview-image')).toBeNull();
+    expect(container.querySelector('.code-block')).not.toBeNull();
+  });
+
   it('a binary preview shows neither the past-end nor the 1 MB note', () => {
     render(
       <FilePreviewView preview={preview({ binary: true, truncated: true, content: '', lineCount: 0 })} target={{ path: 'src/a.bin', line: 9 }} />,

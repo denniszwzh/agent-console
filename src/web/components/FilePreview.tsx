@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FileHref } from '../../shared/file-links.js';
 import type { FilePreview } from '../../shared/types.js';
 import { Callout } from './Callout.js';
@@ -35,10 +35,14 @@ export interface FilePreviewProps {
   target: FileHref;
   /** Shown only when the latest turn can take files; absent hides the button. */
   review?: { label: 'Add to review' | 'Open in review'; onClick(): void; busy?: boolean };
+  /** URL of the file as an image; a binary preview shows it in place of the binary note. */
+  imageSrc?: string;
 }
 
-export function FilePreviewView({ preview, error, target, review }: FilePreviewProps) {
+export function FilePreviewView({ preview, error, target, review, imageSrc }: FilePreviewProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
+  // The src that failed, not a flag: a later link to the same file can bring a src that loads.
+  const [failedSrc, setFailedSrc] = useState<string>();
 
   // Same line rules as the server: CR/CRLF become LF and one trailing newline is ignored.
   const text = useMemo(() => (preview ? preview.content.replace(/\r\n?/g, '\n').replace(/\n$/, '') : ''), [preview]);
@@ -88,7 +92,11 @@ export function FilePreviewView({ preview, error, target, review }: FilePreviewP
             : `Line ${line} is past the end of the file (${preview.lineCount} lines)`}
         </p>
       )}
-      {preview.binary ? (
+      {preview.binary && imageSrc && imageSrc !== failedSrc ? (
+        <figure className="image-source file-preview-image">
+          <img src={imageSrc} alt={preview.absolutePath} onError={() => setFailedSrc(imageSrc)} />
+        </figure>
+      ) : preview.binary ? (
         <p className="file-preview-note">Binary file; the content is not shown.</p>
       ) : (
         <div ref={bodyRef}>
