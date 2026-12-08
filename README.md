@@ -581,8 +581,13 @@ Select text in a reply, a changed file or an answer (or use the Ask button besid
 forked from that answer's session. In an answered thread, **Follow up** continues in the same fork. Each thread is sent on
 its own, whenever you like; there are no drafts to collect first.
 
+Sent the wrong question? Press **Stop** while the thread is answering. Its fork is killed at once (or, if it was still
+waiting for a free slot, never starts), and whatever answer arrived so far stays. A stopped thread can be followed up
+(the fork is told its previous reply was stopped, so it does not carry on with it), retried, or deleted when no other
+thread hangs from it.
+
 While the active turn has threads, the bar at the bottom of the conversation lists them by state (answered, answering,
-draft, error); click one to go to the first thread in that state.
+draft, error, stopped); click one to go to the first thread in that state.
 
 Threads stay in the panel: nothing from them reaches the main session. When the main session moves on, the earlier
 reply becomes read-only history, and its questions and answers stay readable.
