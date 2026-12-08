@@ -37,6 +37,6 @@ describe('status labels', () => {
   });
 
   it('has no concluded thread state', () => {
-    expect(THREAD_STATUS_LABELS).toEqual({ draft: 'Draft', answering: 'Answering', awaiting: 'Answered', error: 'Error', expired: 'Expired' });
+    expect(THREAD_STATUS_LABELS).toEqual({ draft: 'Draft', answering: 'Answering', awaiting: 'Answered', error: 'Error', stopped: 'Stopped', expired: 'Expired' });
   });
 });

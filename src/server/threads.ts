@@ -4,7 +4,7 @@ import { splitBlocks } from '../shared/blocks.js';
 import type { AgentKind, Anchor, Message, ReviewUnit, Thread } from '../shared/types.js';
 import type { EventBus } from './events.js';
 import { changedPaths, defaultGitStatus, defaultStat, fingerprint, type Fingerprints, type GitStatusProbe, type StatFn } from './postcheck.js';
-import { questionPrompt } from './prompts.js';
+import { afterStopPrompt, questionPrompt } from './prompts.js';
 import type { UnitStore } from './store.js';
 
 export class ConflictError extends Error {}
@@ -27,12 +27,14 @@ export interface ThreadEngineOptions {
   runTimeoutMs?: number;
 }
 
-type Job = () => Promise<void>;
+/** One run of a thread; gets the run's number. */
+type Job = (run: number) => Promise<void>;
 
 const DEFAULT_RUN_TIMEOUT_MS = 600_000;
 /** Abort reasons for a fork run. */
 const TIMEOUT = Symbol('timeout');
 const EXPIRED = Symbol('expired');
+const STOPPED = Symbol('stopped');
 
 function formatMinutes(ms: number): string {
   return String(Number((ms / 60_000).toFixed(2)));
@@ -47,6 +49,11 @@ export class ThreadEngine {
   private inflight = new Set<Promise<void>>();
   /** threadId -> abort controller of its in-flight run. */
   private runs = new Map<string, AbortController>();
+  /**
+   * threadId -> number of its latest run. A queued or unwinding run whose number is no longer the latest (the
+   * thread was stopped, then maybe sent again) must not start, write to the thread, or judge how it ended.
+   */
+  private runSeq = new Map<string, number>();
   private runTimeoutMs: number;
 
   constructor(
@@ -126,10 +133,14 @@ export class ThreadEngine {
     return thread;
   }
 
-  deleteDraft(threadId: string): void {
+  /** Deletes an unsent thread, or a stopped one that no other thread hangs from. */
+  deleteThread(threadId: string): void {
     const { unit, thread } = this.locate(threadId);
     this.assertOpen(unit);
-    if (thread.status !== 'draft') throw new ConflictError('only draft threads can be deleted');
+    if (thread.status !== 'draft' && thread.status !== 'stopped') {
+      throw new ConflictError('only unsent or stopped threads can be deleted');
+    }
+    if (unit.threads.some((t) => t.parentThreadId === threadId)) throw new ConflictError('other threads hang from this thread');
     unit.threads = unit.threads.filter((t) => t.id !== threadId);
     this.threadUnit.delete(threadId);
     this.persist(unit);
@@ -152,7 +163,7 @@ export class ThreadEngine {
     thread.status = 'answering';
     this.persist(unit);
     const prompt = questionPrompt(thread.anchor, this.sourceLabel(unit, thread.anchor), thread.messages[0].content);
-    this.enqueue(threadId, () => this.runAnswer(threadId, prompt, true));
+    this.enqueue(threadId, (run) => this.runAnswer(threadId, run, prompt, true));
   }
 
   followUp(threadId: string, text: string): void {
@@ -160,17 +171,20 @@ export class ThreadEngine {
     this.assertOpen(unit);
     if (!thread.sessionId) throw new ConflictError('thread has no session yet');
     if (thread.status === 'draft' || thread.status === 'answering') throw new ConflictError('thread is busy');
+    const prompt = thread.status === 'stopped' ? afterStopPrompt(text) : text;
     thread.messages.push(this.userMessage(text));
     thread.status = 'answering';
     delete thread.error;
     this.persist(unit);
-    this.enqueue(threadId, () => this.runAnswer(threadId, text, false));
+    this.enqueue(threadId, (run) => this.runAnswer(threadId, run, prompt, false));
   }
 
   retry(threadId: string): void {
     const { unit, thread } = this.locate(threadId);
     this.assertOpen(unit);
-    if (thread.status !== 'error') throw new ConflictError('only threads in error can be retried');
+    if (thread.status !== 'error' && thread.status !== 'stopped') {
+      throw new ConflictError('only failed or stopped threads can be retried');
+    }
     const users = thread.messages.filter((m) => m.role === 'user');
     const last = users[users.length - 1];
     if (!last) throw new ConflictError('thread has no user message');
@@ -180,7 +194,24 @@ export class ThreadEngine {
     thread.status = 'answering';
     delete thread.error;
     this.persist(unit);
-    this.enqueue(threadId, () => this.runAnswer(threadId, prompt, fork));
+    this.enqueue(threadId, (run) => this.runAnswer(threadId, run, prompt, fork));
+  }
+
+  /**
+   * Stops an answering thread at once: its CLI is killed (or its queued run dropped) and whatever answer arrived
+   * so far is kept. The thread can then be followed up, retried or deleted.
+   */
+  stop(threadId: string): Thread {
+    const { unit, thread } = this.locate(threadId);
+    this.assertOpen(unit);
+    if (thread.status !== 'answering') throw new ConflictError('only an answering thread can be stopped');
+    thread.status = 'stopped';
+    delete thread.error;
+    this.persist(unit);
+    // Retires the current run, whether it is running (aborted below) or still waiting for a slot.
+    this.nextRun(threadId);
+    this.runs.get(threadId)?.abort(STOPPED);
+    return thread;
   }
 
   // ---- internals -----------------------------------------------------------
@@ -243,16 +274,29 @@ export class ThreadEngine {
     this.persist(unit);
   }
 
+  private nextRun(threadId: string): number {
+    const run = (this.runSeq.get(threadId) ?? 0) + 1;
+    this.runSeq.set(threadId, run);
+    return run;
+  }
+
+  private isCurrentRun(threadId: string, run: number): boolean {
+    return this.runSeq.get(threadId) === run;
+  }
+
   private enqueue(threadId: string, job: Job): Promise<void> {
-    const p: Promise<void> = this.withSlot(job)
-      .catch((e) => this.fail(threadId, (e as Error).message))
+    const run = this.nextRun(threadId);
+    const p: Promise<void> = this.withSlot(() => job(run))
+      .catch((e) => {
+        if (this.isCurrentRun(threadId, run)) this.fail(threadId, (e as Error).message);
+      })
       .catch((e) => console.error(`[threads] run bookkeeping failed for ${threadId}: ${(e as Error).message}`))
       .finally(() => this.inflight.delete(p));
     this.inflight.add(p);
     return p;
   }
 
-  private async withSlot(job: Job): Promise<void> {
+  private async withSlot(job: () => Promise<void>): Promise<void> {
     if (this.active >= this.concurrency) await new Promise<void>((r) => this.waiting.push(r));
     else this.active++;
     try {
@@ -264,10 +308,10 @@ export class ThreadEngine {
     }
   }
 
-  /** Status-changing mutation; skipped for expired threads and non-open units. */
+  /** Status-changing mutation of a running thread; skipped once it was stopped or expired, or its unit closed. */
   private mutateStatus(threadId: string, fn: (t: Thread, u: ReviewUnit) => void): void {
     this.mutate(threadId, (t, u) => {
-      if (t.status === 'expired' || u.status !== 'open') return;
+      if (t.status !== 'answering' || u.status !== 'open') return;
       fn(t, u);
     });
   }
@@ -280,10 +324,16 @@ export class ThreadEngine {
   }
 
   /** Runs the adapter bracketed by git-status checks, feeding events to the handler. */
-  private async runAgent(threadId: string, prompt: string, fork: boolean, onEvent: (e: AgentEvent) => void): Promise<void> {
+  private async runAgent(
+    threadId: string,
+    run: number,
+    prompt: string,
+    fork: boolean,
+    onEvent: (e: AgentEvent) => void,
+  ): Promise<void> {
     const { unit, thread } = this.locate(threadId);
-    // The unit may have been superseded while this job waited for a slot.
-    if (unit.status !== 'open' || thread.status === 'expired') return;
+    // The unit may have been superseded, or the thread stopped, while this job waited for a slot.
+    if (unit.status !== 'open' || thread.status !== 'answering' || !this.isCurrentRun(threadId, run)) return;
     const adapter = this.adapters[unit.agent];
     if (!adapter) throw new Error(`No adapter for agent '${unit.agent}' yet`);
     const parentSessionId = fork ? thread.forkFromSessionId : (thread.sessionId as string);
@@ -303,6 +353,8 @@ export class ThreadEngine {
           const next = it.next();
           next.catch(() => {});
           const r = await Promise.race([next, aborted]);
+          // An event that was already waiting when the run was aborted must not land after the abort.
+          if (ctl.signal.aborted) throw ctl.signal.reason;
           if (r.done) break;
           onEvent(r.value);
         }
@@ -336,7 +388,7 @@ export class ThreadEngine {
     }
   }
 
-  private async runAnswer(threadId: string, prompt: string, fork: boolean): Promise<void> {
+  private async runAnswer(threadId: string, run: number, prompt: string, fork: boolean): Promise<void> {
     const texts: string[] = [];
     let messageId: string | null = null;
     let finished = false;
@@ -352,8 +404,9 @@ export class ThreadEngine {
         m.blocks = splitBlocks(content, 'markdown');
       });
     };
-    await this.runAgent(threadId, prompt, fork, (ev) => {
-      if (finished) return;
+    await this.runAgent(threadId, run, prompt, fork, (ev) => {
+      // A stopped run that is still unwinding must not write into a newer run's thread.
+      if (finished || !this.isCurrentRun(threadId, run)) return;
       if (ev.type === 'session') {
         this.forkSessions.add(ev.sessionId);
         this.mutate(threadId, (t) => {
@@ -373,7 +426,7 @@ export class ThreadEngine {
         this.fail(threadId, ev.message);
       }
     });
-    if (!finished && this.getThread(threadId).status === 'answering') {
+    if (!finished && this.isCurrentRun(threadId, run) && this.getThread(threadId).status === 'answering') {
       this.fail(threadId, 'Agent ended without a final answer');
     }
   }

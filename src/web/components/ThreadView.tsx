@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import type { Thread } from '../../shared/types.js';
 import { OpenFileLinkContext } from '../file-link-context.js';
 import { THREAD_STATUS_LABELS, firstLine } from '../labels.js';
+import { isPendingId } from '../pending.js';
 import { fire, useReveal, useUnit } from '../unit-context.js';
 import { BlockView } from './BlockView.js';
 import { Composer } from './Composer.js';
@@ -63,6 +64,20 @@ export function ThreadView({ thread, blockText }: Props) {
             {thread.messages.length} {thread.messages.length === 1 ? 'message' : 'messages'}
           </span>
         </button>
+        {/* In the head, not under the answer: it stays put while the answer streams in, and works when folded. */}
+        {!readOnly && status === 'answering' && (
+          <button
+            type="button"
+            className="btn small stop-btn"
+            title="Stop this answer now"
+            // The question has no server id until it reaches the server; that takes a moment.
+            disabled={isPendingId(thread.id)}
+            onClick={() => fire(actions.stop(thread.id))}
+          >
+            <Icon name="stop" />
+            Stop
+          </button>
+        )}
       </header>
       {open && (
         <div className={`thread-body${revealed ? ' thread-reveal' : ''}`}>
@@ -93,6 +108,7 @@ export function ThreadView({ thread, blockText }: Props) {
           )}
           {status === 'answering' && <div className="thread-busy">Answering…</div>}
           {status === 'error' && <div className="thread-error">Failed: {thread.error ?? 'unknown error'}</div>}
+          {status === 'stopped' && <div className="thread-stopped">You stopped this answer.</div>}
           {!readOnly && (
             <div className="thread-actions">
               {status === 'draft' && (
@@ -105,12 +121,12 @@ export function ThreadView({ thread, blockText }: Props) {
                   </button>
                 </>
               )}
-              {status === 'error' && (
+              {(status === 'error' || status === 'stopped') && (
                 <button type="button" className="btn" onClick={() => fire(actions.retry(thread.id))}>
                   Retry
                 </button>
               )}
-              {status === 'awaiting' && !composing && (
+              {(status === 'awaiting' || (status === 'stopped' && thread.sessionId)) && !composing && (
                 <button
                   type="button"
                   className="btn"
@@ -120,6 +136,11 @@ export function ThreadView({ thread, blockText }: Props) {
                   }}
                 >
                   Follow up
+                </button>
+              )}
+              {status === 'stopped' && !unit.threads.some((t) => t.parentThreadId === thread.id) && (
+                <button type="button" className="btn ghost" onClick={() => fire(actions.deleteThread(thread.id))}>
+                  Delete
                 </button>
               )}
             </div>

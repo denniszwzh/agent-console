@@ -50,7 +50,7 @@ export interface Message {
   blocks?: Block[];
 }
 
-export type ThreadStatus = 'draft' | 'answering' | 'awaiting' | 'error' | 'expired';
+export type ThreadStatus = 'draft' | 'answering' | 'awaiting' | 'error' | 'stopped' | 'expired';
 
 export interface Thread {
   id: string;

@@ -52,6 +52,7 @@ export function fakeActions(): UnitActions {
     sendThread: vi.fn(async () => {}),
     followUp: vi.fn(async () => {}),
     retry: vi.fn(async () => {}),
+    stop: vi.fn(async () => {}),
     addFile: vi.fn(async () => {}),
     openInReview: vi.fn(async () => 'file-1'),
   };

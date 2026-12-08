@@ -1651,8 +1651,17 @@ body.sidebar-resizing {
   border-left-color: var(--danger);
 }
 .thread.status-draft,
+.thread.status-stopped,
 .thread.status-expired {
   border-left-color: var(--border-strong);
+}
+.thread-head {
+  display: flex;
+  align-items: center;
+}
+.thread-head .stop-btn {
+  flex: none;
+  margin-right: 0.5rem;
 }
 .thread-toggle {
   display: flex;
@@ -1759,6 +1768,18 @@ body.sidebar-resizing {
   background: var(--danger-soft);
   color: var(--danger);
   font-size: var(--fs-md);
+}
+.thread-stopped {
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+/* Stop is the one way out of a run sent by mistake: it shows its effect in the danger colour on hover. */
+.stop-btn:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 .thread-actions {
   display: flex;

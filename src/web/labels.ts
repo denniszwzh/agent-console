@@ -5,6 +5,7 @@ export const THREAD_STATUS_LABELS: Record<ThreadStatus, string> = {
   answering: 'Answering',
   awaiting: 'Answered',
   error: 'Error',
+  stopped: 'Stopped',
   expired: 'Expired',
 };
 

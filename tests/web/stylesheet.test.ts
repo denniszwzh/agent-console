@@ -382,7 +382,7 @@ describe('threads and colour use', () => {
     expect(css('.thread', 'border')).toBe('1px solid var(--border)');
     expect(css('.thread', 'border-left')).toBe('3px solid var(--accent)');
     expect(css('.thread.status-error', 'border-left-color')).toBe('var(--danger)');
-    expect(css('.thread.status-draft, .thread.status-expired', 'border-left-color')).toBe('var(--border-strong)');
+    expect(css('.thread.status-draft, .thread.status-stopped, .thread.status-expired', 'border-left-color')).toBe('var(--border-strong)');
   });
   it('makes the whole thread head a comfortable target', () => {
     expect(css('.thread-toggle', 'min-height')).toBe('2rem');

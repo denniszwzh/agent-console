@@ -14,6 +14,8 @@ export interface UnitActions {
   sendThread(threadId: string): Promise<void>;
   followUp(threadId: string, text: string): Promise<void>;
   retry(threadId: string): Promise<void>;
+  /** Stops an answering thread at once (kills its run). */
+  stop(threadId: string): Promise<void>;
   addFile(path: string): Promise<void>;
   /** Adds a file to this unit's review, or finds it there; resolves to its source id. Other failures are reported and reject. */
   openInReview(path: string): Promise<string>;

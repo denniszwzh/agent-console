@@ -60,7 +60,7 @@ export function registerUnitRoutes(
 
   app.delete('/api/threads/:id', async (req, reply) =>
     handle(reply, () => {
-      engine.deleteDraft((req.params as { id: string }).id);
+      engine.deleteThread((req.params as { id: string }).id);
       return reply.code(204).send();
     }),
   );
@@ -88,6 +88,13 @@ export function registerUnitRoutes(
       const { id } = req.params as { id: string };
       engine.retry(id);
       return reply.code(202).send(engine.getThread(id));
+    }),
+  );
+
+  app.post('/api/threads/:id/stop', async (req, reply) =>
+    handle(reply, () => {
+      const { id } = req.params as { id: string };
+      return reply.code(202).send(engine.stop(id));
     }),
   );
 

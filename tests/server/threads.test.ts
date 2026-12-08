@@ -199,20 +199,20 @@ describe('ThreadEngine', () => {
     expect(() => engine.addDraft('unit-1', anchor, 'q2')).toThrow(ConflictError);
     expect(() => engine.sendThread(t.id)).toThrow(ConflictError);
     expect(() => engine.ask('unit-1', anchor, 'q3')).toThrow(ConflictError);
-    expect(() => engine.deleteDraft(t.id)).toThrow(ConflictError);
+    expect(() => engine.deleteThread(t.id)).toThrow(ConflictError);
     expect(() => engine.followUp(t.id, 'x')).toThrow(ConflictError);
     expect(() => engine.retry(t.id)).toThrow(ConflictError);
   });
 
-  it('deleteDraft only removes drafts', async () => {
+  it('deleteThread removes drafts but not answered threads', async () => {
     const { engine, store } = setup(() => answer('f'));
     const t = engine.addDraft('unit-1', anchor, 'q');
-    engine.deleteDraft(t.id);
+    engine.deleteThread(t.id);
     expect(store.get('unit-1')!.threads).toHaveLength(0);
     const t2 = engine.addDraft('unit-1', anchor, 'q');
     sendAll(engine);
     await engine.whenIdle();
-    expect(() => engine.deleteDraft(t2.id)).toThrow(ConflictError);
+    expect(() => engine.deleteThread(t2.id)).toThrow(ConflictError);
   });
 
   it('isForkSession recognizes thread session ids after store reload', async () => {
@@ -697,5 +697,234 @@ describe('post-check with real git (final review item 4)', () => {
     const { store, engine } = engineFor(root, root, () => git(root, 'mv', 'top.md', '名前.md'));
     await run(engine);
     expect(store.get('unit-1')!.warnings.map((w) => w.paths)).toEqual([['名前.md']]);
+  });
+});
+
+describe('ThreadEngine stop', () => {
+  /** Yields a session and some text, then waits until aborted (a real CLI killed mid-answer). */
+  class StoppableAdapter implements AgentAdapter {
+    kind = 'claude' as const;
+    requests: RunRequest[] = [];
+    signals: (AbortSignal | undefined)[] = [];
+    constructor(private after: (n: number) => AgentEvent[] | null = () => null) {}
+    async *run(req: RunRequest, signal?: AbortSignal): AsyncIterable<AgentEvent> {
+      const n = this.requests.push(req);
+      this.signals.push(signal);
+      const scripted = this.after(n);
+      if (scripted) {
+        yield* scripted;
+        return;
+      }
+      yield { type: 'session', sessionId: `fork-${n}` };
+      yield { type: 'text', text: `partial ${n}` };
+      await new Promise<void>((resolve) => {
+        if (signal?.aborted) resolve();
+        else signal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+      yield { type: 'error', message: 'aborted' };
+    }
+  }
+
+  const tick = () => new Promise((r) => setTimeout(r, 20));
+
+  function engineWith(adapter: AgentAdapter, concurrency = 3) {
+    const store = new UnitStore();
+    const bus = new EventBus();
+    makeUnit(store);
+    const engine = new ThreadEngine(store, bus, { claude: adapter }, concurrency, { gitStatus: async () => null });
+    return { store, bus, engine };
+  }
+
+  it('stops an answering thread: aborts its run, keeps the partial answer and frees the slot', async () => {
+    const adapter = new StoppableAdapter((n) => (n === 2 ? answer('fork-2') : null));
+    const { engine } = engineWith(adapter, 1);
+    const a = engine.ask('unit-1', anchor, 'wrong question');
+    const b = engine.ask('unit-1', anchor, 'queued behind it');
+    await tick();
+    expect(engine.getThread(a.id).messages[1]?.content).toBe('partial 1');
+    const stopped = engine.stop(a.id);
+    expect(stopped.status).toBe('stopped');
+    await engine.whenIdle();
+    expect(adapter.signals[0]?.aborted).toBe(true);
+    const saved = engine.getThread(a.id);
+    expect(saved.status).toBe('stopped');
+    expect(saved.error).toBeUndefined();
+    expect(saved.sessionId).toBe('fork-1');
+    expect(saved.messages.map((m) => m.content)).toEqual(['wrong question', 'partial 1']);
+    expect(engine.getThread(b.id).status).toBe('awaiting');
+  });
+
+  it('stops a thread that is still waiting for a slot: its run never starts', async () => {
+    const adapter = new StoppableAdapter();
+    const { engine } = engineWith(adapter, 1);
+    const a = engine.ask('unit-1', anchor, 'first');
+    const b = engine.ask('unit-1', anchor, 'second');
+    await tick();
+    engine.stop(b.id);
+    engine.stop(a.id);
+    await engine.whenIdle();
+    expect(adapter.requests).toHaveLength(1);
+    expect(engine.getThread(b.id).status).toBe('stopped');
+    expect(engine.getThread(b.id).sessionId).toBeNull();
+  });
+
+  it('a final answer that arrives after the stop does not turn the thread back to answered', async () => {
+    const gate = deferred();
+    const adapter: AgentAdapter = {
+      kind: 'claude',
+      // Ignores its signal, like a CLI that is slow to die.
+      async *run() {
+        yield { type: 'session', sessionId: 'f1' };
+        await gate.promise;
+        yield { type: 'text', text: 'late text' };
+        yield { type: 'done', finalText: 'late answer' };
+      },
+    };
+    const { engine } = engineWith(adapter);
+    const t = engine.ask('unit-1', anchor, 'q');
+    await tick();
+    engine.stop(t.id);
+    gate.resolve();
+    await engine.whenIdle();
+    const saved = engine.getThread(t.id);
+    expect(saved.status).toBe('stopped');
+    expect(saved.messages).toHaveLength(1);
+  });
+
+  it('only an answering thread can be stopped', async () => {
+    const { engine } = engineWith(new FakeAdapter(() => answer('f')));
+    const t = engine.ask('unit-1', anchor, 'q');
+    await engine.whenIdle();
+    expect(() => engine.stop(t.id)).toThrow(ConflictError);
+    const d = engine.addDraft('unit-1', anchor, 'draft');
+    expect(() => engine.stop(d.id)).toThrow(ConflictError);
+  });
+
+  it('a follow-up after a stop tells the agent the stopped request was cut short, but shows only the text', async () => {
+    const adapter = new StoppableAdapter((n) => (n === 2 ? answer('fork-1', 'fixed') : null));
+    const { engine } = engineWith(adapter);
+    const t = engine.ask('unit-1', anchor, 'q');
+    await tick();
+    engine.stop(t.id);
+    await engine.whenIdle();
+    engine.followUp(t.id, 'what I meant');
+    await engine.whenIdle();
+    expect(adapter.requests[1]).toMatchObject({ parentSessionId: 'fork-1', fork: false });
+    expect(adapter.requests[1].prompt).toMatch(/stopped/i);
+    expect(adapter.requests[1].prompt).toContain('what I meant');
+    const saved = engine.getThread(t.id);
+    expect(saved.status).toBe('awaiting');
+    expect(saved.messages.at(-2)?.content).toBe('what I meant');
+  });
+
+  it('a stopped thread can be retried', async () => {
+    const adapter = new StoppableAdapter((n) => (n === 2 ? answer('fork-1') : null));
+    const { engine } = engineWith(adapter);
+    const t = engine.ask('unit-1', anchor, 'the question');
+    await tick();
+    engine.stop(t.id);
+    await engine.whenIdle();
+    engine.retry(t.id);
+    await engine.whenIdle();
+    expect(adapter.requests[1].prompt).toContain('the question');
+    expect(engine.getThread(t.id).status).toBe('awaiting');
+  });
+
+  it('a stopped thread can be deleted unless another thread hangs from it', async () => {
+    const adapter = new StoppableAdapter();
+    const { engine, store } = engineWith(adapter);
+    const lone = engine.ask('unit-1', anchor, 'lone');
+    await tick();
+    engine.stop(lone.id);
+    await engine.whenIdle();
+    engine.deleteThread(lone.id);
+    expect(store.get('unit-1')!.threads.some((t) => t.id === lone.id)).toBe(false);
+
+    const parent = engine.ask('unit-1', anchor, 'parent');
+    await tick();
+    engine.stop(parent.id);
+    await engine.whenIdle();
+    engine.addDraft('unit-1', anchor, 'child', parent.id);
+    expect(() => engine.deleteThread(parent.id)).toThrow(ConflictError);
+  });
+
+  it('a retry sent while the stopped run is still finishing is not marked failed by it', async () => {
+    const gate = deferred();
+    const retryGate = deferred();
+    const adapter: AgentAdapter = {
+      kind: 'claude',
+      async *run(req, signal) {
+        requests.push(req);
+        if (requests.length === 1) yield* new StoppableAdapter().run(req, signal);
+        else {
+          // The retry is still answering when the stopped run finishes its cleanup.
+          await retryGate.promise;
+          yield* answer('fork-1', 'second try');
+        }
+      },
+    };
+    const requests: RunRequest[] = [];
+    const store = new UnitStore();
+    makeUnit(store);
+    let calls = 0;
+    // The stopped run's closing git check (the 2nd probe) is slow, as on a large repo.
+    const gitStatus = async () => {
+      calls += 1;
+      if (calls === 2) await gate.promise;
+      return null;
+    };
+    const engine = new ThreadEngine(store, new EventBus(), { claude: adapter }, 3, { gitStatus });
+    const t = engine.ask('unit-1', anchor, 'q');
+    await tick();
+    engine.stop(t.id);
+    await tick();
+    engine.retry(t.id);
+    await tick();
+    gate.resolve();
+    await tick();
+    expect(engine.getThread(t.id).status).toBe('answering');
+    retryGate.resolve();
+    await engine.whenIdle();
+    expect(requests).toHaveLength(2);
+    expect(engine.getThread(t.id)).toMatchObject({ status: 'awaiting' });
+    expect(engine.getThread(t.id).messages.at(-1)?.content).toBe('second try');
+  });
+
+  it('a stopped queued question stays cancelled when the thread is retried or followed up', async () => {
+    const adapter = new StoppableAdapter((n) => (n === 2 ? null : answer('fork-t', `answer ${n}`)));
+    const { engine } = engineWith(adapter, 1);
+    const t = engine.ask('unit-1', anchor, 'first question');
+    await engine.whenIdle();
+    const blocker = engine.ask('unit-1', anchor, 'holds the only slot');
+    await tick();
+    engine.followUp(t.id, 'wrong follow-up');
+    engine.stop(t.id);
+    engine.followUp(t.id, 'right follow-up');
+    engine.stop(blocker.id);
+    await engine.whenIdle();
+    // The stopped follow-up never ran; the corrected one did, once.
+    expect(adapter.requests).toHaveLength(3);
+    expect(adapter.requests[2].prompt).toContain('right follow-up');
+    expect(engine.getThread(t.id).status).toBe('awaiting');
+    expect(engine.getThread(t.id).messages.at(-1)?.content).toBe('answer 3');
+  });
+
+  it('POST /api/threads/:id/stop stops the thread; 409 when it is not answering', async () => {
+    const adapter = new StoppableAdapter();
+    const { engine, store, bus } = engineWith(adapter);
+    const app = buildApp({ store, token: 't', port: 4317, bus, engine });
+    const headers = { host: '127.0.0.1:4317', authorization: 'Bearer t' };
+    const t = engine.ask('unit-1', anchor, 'q');
+    await tick();
+    const res = await app.inject({ method: 'POST', url: `/api/threads/${t.id}/stop`, headers });
+    expect(res.statusCode).toBe(202);
+    expect(res.json().status).toBe('stopped');
+    await engine.whenIdle();
+    const again = await app.inject({ method: 'POST', url: `/api/threads/${t.id}/stop`, headers });
+    expect(again.statusCode).toBe(409);
+    const missing = await app.inject({ method: 'POST', url: '/api/threads/nope/stop', headers });
+    expect(missing.statusCode).toBe(404);
+    const del = await app.inject({ method: 'DELETE', url: `/api/threads/${t.id}`, headers });
+    expect(del.statusCode).toBe(204);
   });
 });
