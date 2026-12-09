@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   PREVIEW_MAX_BYTES,
   readFilePreview,
+  resolveFilePreviewMode,
   resolveLinkedFile,
   resolveReadableFile,
   type ReadableOptions,
@@ -632,5 +633,24 @@ describe('readFilePreview', () => {
   it('returns null for a folder or a missing file', async () => {
     expect(await readFilePreview(repo)).toBeNull();
     expect(await readFilePreview(path.join(dir, 'missing.txt'))).toBeNull();
+  });
+});
+
+describe('resolveFilePreviewMode', () => {
+  it('defaults to relaxed when not set', () => {
+    expect(resolveFilePreviewMode(undefined)).toEqual({ mode: 'relaxed' });
+  });
+
+  it('takes the two exact values', () => {
+    expect(resolveFilePreviewMode('relaxed')).toEqual({ mode: 'relaxed' });
+    expect(resolveFilePreviewMode('strict')).toEqual({ mode: 'strict' });
+  });
+
+  it('falls back to strict with a warning for anything else', () => {
+    for (const raw of ['Relaxed', 'loose', '', null, 1, true, {}]) {
+      const r = resolveFilePreviewMode(raw);
+      expect(r.mode).toBe('strict');
+      expect(r.warning).toBe('filePreview must be "relaxed" or "strict"; using "strict"');
+    }
   });
 });

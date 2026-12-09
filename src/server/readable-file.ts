@@ -6,6 +6,16 @@ import { dataDir, pathKey } from './paths.js';
 import { workTreeOf } from './project.js';
 import { agentHomeDirs, isInside, isSensitiveName, realOr, tooBroad } from './turn-files.js';
 
+/** File preview guard: `relaxed` blocks only key secret files, `strict` the wider blocklist. */
+export type FilePreviewMode = 'relaxed' | 'strict';
+
+/** Reads `config.json`'s `filePreview`: unset means relaxed; any value but the two exact ones means strict. */
+export function resolveFilePreviewMode(raw: unknown): { mode: FilePreviewMode; warning?: string } {
+  if (raw === undefined || raw === 'relaxed') return { mode: 'relaxed' };
+  if (raw === 'strict') return { mode: 'strict' };
+  return { mode: 'strict', warning: 'filePreview must be "relaxed" or "strict"; using "strict"' };
+}
+
 export type ReadableDenied = 'invalid' | 'sensitive' | 'unavailable';
 export type ReadableResult = { ok: true; file: string } | { ok: false; reason: ReadableDenied };
 
