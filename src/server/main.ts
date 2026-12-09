@@ -15,7 +15,7 @@ import { PromptBackfill } from './prompt-backfill.js';
 import { SessionMetaService, defaultSessionMetaOptions } from './session-meta.js';
 import { UnitStore } from './store.js';
 import { ThreadEngine } from './threads.js';
-import { ensureToken, readConfig, writeServerInfo } from './paths.js';
+import { ensureToken, readConfigFile, writeServerInfo } from './paths.js';
 import { resolveFilePreviewMode } from './readable-file.js';
 import { RemoteAuth } from './remote/auth.js';
 import { authFilePath } from './remote/password.js';
@@ -97,7 +97,8 @@ export async function startRemote(
 }
 
 export async function start(opts: { showToken?: boolean } = {}): Promise<void> {
-  const config = readConfig();
+  const { config, error: configError } = readConfigFile();
+  if (configError) console.warn(configError);
   const preview = resolveFilePreviewMode(config.filePreview);
   if (preview.warning) console.warn(preview.warning);
   const token = ensureToken();

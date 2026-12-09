@@ -134,6 +134,12 @@ describe('GET /api/units/:id/file', () => {
       expect((res.json() as FilePreview).content).toBe('{}');
     });
 
+    it('refuses it when config.json cannot be parsed', async () => {
+      writeFileSync(join(home, 'config.json'), '{"filePreview": "relaxed",}');
+      const res = await settings().inject({ method: 'GET', url: url('.claude/settings.json'), headers });
+      expect(res.statusCode).toBe(403);
+    });
+
     it('refuses it when config.json sets filePreview to strict', async () => {
       writeFileSync(join(home, 'config.json'), JSON.stringify({ filePreview: 'strict' }));
       const res = await settings().inject({ method: 'GET', url: url('.claude/settings.json'), headers });

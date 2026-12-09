@@ -182,7 +182,7 @@ describe('runDoctor', () => {
     writeConfig(d, '{ not json');
     expect(get(await runDoctor(d), 'file-preview')).toMatchObject({
       status: 'error',
-      message: 'config.json cannot be parsed, so every setting falls back to its default (file previews: relaxed)',
+      message: 'config.json cannot be parsed, so the server uses default settings with strict file previews',
     });
   });
 

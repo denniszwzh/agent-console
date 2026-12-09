@@ -209,7 +209,9 @@ function isSensitiveRelaxed(abs: string, g: Guard): boolean {
   });
 }
 
+/** Strict mode: everything relaxed mode blocks, plus the wider folder and location rules. */
 function isSensitive(abs: string, g: Guard): boolean {
+  if (isSensitiveRelaxed(abs, g)) return true;
   // Folder rules apply to the whole path; `<repo>/.claude/worktrees/x` passes as `worktrees` is not private.
   if (blockedSegments(segments(abs))) return true;
   const name = nameKey(path.basename(abs));

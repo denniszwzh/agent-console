@@ -145,7 +145,7 @@ function checkFilePreview(d: DoctorDeps): Check {
   try {
     raw = JSON.parse(text); // no BOM stripping, as in readConfig
   } catch {
-    return { id, status: 'error', message: 'config.json cannot be parsed, so every setting falls back to its default (file previews: relaxed)' };
+    return { id, status: 'error', message: 'config.json cannot be parsed, so the server uses default settings with strict file previews' };
   }
   const value = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).filePreview : undefined;
   const r = resolveFilePreviewMode(value);

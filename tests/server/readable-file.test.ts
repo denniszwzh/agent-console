@@ -457,9 +457,10 @@ describe('resolveReadableFile: failures that need the disk', () => {
   });
 
   it.skipIf(!canDirLink)("a junction into the home folder's settings is unavailable", () => {
-    write(path.join(dir, '.config', 'gh', 'hosts.yml'));
+    // A name no text rule matches, so only the real path check can refuse it.
+    write(path.join(dir, '.config', 'tool', 'settings.yml'));
     expect(tryLink(path.join(dir, '.config'), path.join(repo, 'cfg'), dirLinkType)).toBe(true);
-    expect(read(repo, 'cfg/gh/hosts.yml')).toEqual(denied('unavailable'));
+    expect(read(repo, 'cfg/tool/settings.yml')).toEqual(denied('unavailable'));
   });
 
   it.skipIf(!canDirLink)('a junction into a sensitive folder is unavailable', () => {
@@ -735,6 +736,19 @@ describe('resolveReadableFile: relaxed mode', () => {
     const short = shortPath(path.join(dir, '.ssh'));
     if (short === path.join(dir, '.ssh')) ctx.skip();
     expect(read(dir, `${path.basename(short)}/config`, relaxed)).toEqual(denied('unavailable'));
+  });
+
+  it('strict blocks everything relaxed blocks, also outside the home folder', () => {
+    for (const rel of [
+      'repo/.kube/config',
+      'repo/.docker/Dockerfile',
+      'repo/.azure/a.json',
+      'repo/gcloud/x',
+      'repo/conf/gh/hosts.yml',
+      'repo/.codex/secrets/x',
+    ]) {
+      expect(read(dir, rel)).toEqual(denied('sensitive'));
+    }
   });
 
   it('strict stays the default', () => {

@@ -56,13 +56,35 @@ export function ensureToken(): string {
   return token;
 }
 
-export function readConfig(): Config {
+/**
+ * Reads config.json over the defaults. A missing file means the defaults. A file that cannot be read or
+ * parsed also means the defaults, except that file previews fall back to strict, so a broken file never
+ * loosens them; `error` then says so.
+ */
+export function readConfigFile(): { config: Config; error?: string } {
+  let text: string;
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(dataDir(), 'config.json'), 'utf8'));
-    return { ...DEFAULT_CONFIG, ...raw };
-  } catch {
-    return { ...DEFAULT_CONFIG };
+    text = fs.readFileSync(path.join(dataDir(), 'config.json'), 'utf8');
+  } catch (e) {
+    if (isCode(e, 'ENOENT')) return { config: { ...DEFAULT_CONFIG } };
+    return brokenConfig();
   }
+  try {
+    return { config: { ...DEFAULT_CONFIG, ...JSON.parse(text) } };
+  } catch {
+    return brokenConfig();
+  }
+}
+
+function brokenConfig(): { config: Config; error: string } {
+  return {
+    config: { ...DEFAULT_CONFIG, filePreview: 'strict' },
+    error: 'config.json cannot be parsed; using default settings with strict file previews',
+  };
+}
+
+export function readConfig(): Config {
+  return readConfigFile().config;
 }
 
 export function writeServerInfo(port: number): void {

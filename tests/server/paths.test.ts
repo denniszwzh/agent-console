@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readConfig, readServerInfo, writeServerInfo } from '../../src/server/paths.js';
+import { readConfig, readConfigFile, readServerInfo, writeServerInfo } from '../../src/server/paths.js';
 
 let home: string;
 const prevHome = process.env.AGENT_CONSOLE_HOME;
@@ -30,9 +30,23 @@ describe('readConfig', () => {
     expect(readConfig()).toEqual({ ...defaults, concurrency: 5 });
   });
 
-  it('falls back to defaults on a corrupt file', () => {
+  it('falls back to defaults, with strict file previews, on a corrupt file', () => {
     fs.writeFileSync(path.join(home, 'config.json'), '{oops');
-    expect(readConfig()).toEqual(defaults);
+    expect(readConfig()).toEqual({ ...defaults, filePreview: 'strict' });
+  });
+
+  it('reports a corrupt file, including one that starts with a byte order mark', () => {
+    for (const text of ['{oops', '﻿{"filePreview":"strict"}']) {
+      fs.writeFileSync(path.join(home, 'config.json'), text);
+      expect(readConfigFile()).toEqual({
+        config: { ...defaults, filePreview: 'strict' },
+        error: 'config.json cannot be parsed; using default settings with strict file previews',
+      });
+    }
+  });
+
+  it('reports no error when the file is missing', () => {
+    expect(readConfigFile()).toEqual({ config: defaults });
   });
 });
 
