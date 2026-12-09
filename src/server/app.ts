@@ -15,6 +15,7 @@ import { registerUiSettingsRoutes } from './routes/ui-settings.js';
 import { UiSettingsStore } from './ui-settings.js';
 import type { ThreadEngine } from './threads.js';
 import { readConfig } from './paths.js';
+import { resolveFilePreviewMode } from './readable-file.js';
 import { SessionMetaService, defaultSessionMetaOptions } from './session-meta.js';
 import { allowedHosts, allowedOrigins, type RemoteConfig } from './remote/config.js';
 import { MAX_PASSWORD_LENGTH } from './remote/password.js';
@@ -341,11 +342,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       }
     });
 
+    const config = deps.config ?? readConfig();
     // Hooks come only from local agents.
     if (!remote) {
-      registerHookRoutes(api, { store, bus, config: deps.config ?? readConfig(), forks: deps.forks ?? deps.engine, activity, scanFiles: deps.scanFiles });
+      registerHookRoutes(api, { store, bus, config, forks: deps.forks ?? deps.engine, activity, scanFiles: deps.scanFiles });
     }
-    if (deps.engine) registerUnitRoutes(api, { engine: deps.engine, store, bus });
+    // Both entries read the same config, so they share one file preview mode.
+    const filePreview = resolveFilePreviewMode(config.filePreview).mode;
+    if (deps.engine) registerUnitRoutes(api, { engine: deps.engine, store, bus, filePreview });
   });
 
   // Public like the built UI: it holds no data (see svg-frame.ts).
