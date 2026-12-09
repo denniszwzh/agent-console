@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalHost, remoteUrls, type RemoteConfig } from '../server/remote/config.js';
 import { dataDirPath } from '../server/paths.js';
+import { resolveFilePreviewMode } from '../server/readable-file.js';
 import { autostartState, autostartSupported, defaultAutostartEnv, type AutostartEnv } from './autostart.js';
 import { CODEX_TRUST_NOTICE, codexHookCommands, defaultTargets, hookCommands, readSettings, type InstallTargets } from './install.js';
 import { probeRunningConsole } from './launch.js';
@@ -19,6 +20,7 @@ export type CheckId =
   | 'codex-hooks'
   | 'codex-trust'
   | 'server'
+  | 'file-preview'
   | 'remote-config'
   | 'remote-password'
   | 'remote-cert'
@@ -124,6 +126,32 @@ function certUsable(x509: crypto.X509Certificate, hostnames: string[], now: Date
   } catch {
     return false;
   }
+}
+
+/** The filePreview mode the server will use, read from config.json as the server reads it. */
+function checkFilePreview(d: DoctorDeps): Check {
+  const id = 'file-preview';
+  const relaxedNote = 'only key secret files are blocked';
+  let text: string;
+  try {
+    text = fs.readFileSync(d.configFile, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+      return { id, status: 'error', message: `config.json cannot be read: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    text = '{}';
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text); // no BOM stripping, as in readConfig
+  } catch {
+    return { id, status: 'error', message: 'config.json cannot be parsed, so every setting falls back to its default (file previews: relaxed)' };
+  }
+  const value = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).filePreview : undefined;
+  const r = resolveFilePreviewMode(value);
+  if (r.warning) return { id, status: 'action-needed', message: r.warning };
+  if (r.mode === 'strict') return { id, status: 'ok', message: 'file previews: strict' };
+  return { id, status: 'ok', message: `file previews: relaxed${value === undefined ? ' (default)' : ''}; ${relaxedNote}` };
 }
 
 type RemoteState = { check: Check; config: RemoteConfig | null };
@@ -240,6 +268,8 @@ export async function runDoctor(d: DoctorDeps): Promise<Check[]> {
       ? { id: 'server', status: 'ok', message: 'Agent Console is running' }
       : { id: 'server', status: 'action-needed', message: 'Agent Console is not running', fix: 'agent-console' },
   );
+
+  out.push(checkFilePreview(d));
 
   const remote = checkRemoteConfig(d);
   out.push(remote.check);

@@ -27,7 +27,7 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-const IDS: CheckId[] = ['platform', 'node', 'claude-cli', 'codex-cli', 'claude-hooks', 'codex-hooks', 'codex-trust', 'server', 'remote-config', 'remote-password', 'remote-cert', 'firewall', 'autostart'];
+const IDS: CheckId[] = ['platform', 'node', 'claude-cli', 'codex-cli', 'claude-hooks', 'codex-hooks', 'codex-trust', 'server', 'file-preview', 'remote-config', 'remote-password', 'remote-cert', 'firewall', 'autostart'];
 
 const hasBoth: Exec = async () => ({ code: 0, stdout: '', stderr: '' });
 
@@ -161,6 +161,29 @@ describe('runDoctor', () => {
     const checks = await runDoctor(d);
     expect(get(checks, 'claude-hooks').status).toBe('error');
     expect(get(checks, 'codex-hooks').status).toBe('skipped');
+  });
+
+  it('reports the file preview mode', async () => {
+    const d = deps();
+    expect(get(await runDoctor(d), 'file-preview')).toEqual({
+      id: 'file-preview',
+      status: 'ok',
+      message: 'file previews: relaxed (default); only key secret files are blocked',
+    });
+    writeConfig(d, { filePreview: 'relaxed' });
+    expect(get(await runDoctor(d), 'file-preview')).toMatchObject({ status: 'ok', message: 'file previews: relaxed; only key secret files are blocked' });
+    writeConfig(d, { filePreview: 'strict' });
+    expect(get(await runDoctor(d), 'file-preview')).toMatchObject({ status: 'ok', message: 'file previews: strict' });
+    writeConfig(d, { filePreview: 'Relaxed' });
+    expect(get(await runDoctor(d), 'file-preview')).toMatchObject({
+      status: 'action-needed',
+      message: 'filePreview must be "relaxed" or "strict"; using "strict"',
+    });
+    writeConfig(d, '{ not json');
+    expect(get(await runDoctor(d), 'file-preview')).toMatchObject({
+      status: 'error',
+      message: 'config.json cannot be parsed, so every setting falls back to its default (file previews: relaxed)',
+    });
   });
 
   it('remote disabled skips the remote checks', async () => {
@@ -310,7 +333,7 @@ describe('runDoctor', () => {
   it('--json shape and text format', async () => {
     const checks = await runDoctor(deps({ probeServer: async () => false }));
     const parsed = JSON.parse(JSON.stringify({ checks })) as { checks: Check[] };
-    expect(parsed.checks).toHaveLength(13);
+    expect(parsed.checks).toHaveLength(14);
     for (const c of parsed.checks) {
       expect(typeof c.id).toBe('string');
       expect(typeof c.status).toBe('string');
