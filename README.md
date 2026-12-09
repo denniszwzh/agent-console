@@ -177,6 +177,7 @@ from its kit folder; see [docs/install.md](docs/install.md).
 | `port` | `4317` | Port on `127.0.0.1`. |
 | `concurrency` | `3` | Maximum number of fork runs at the same time. |
 | `hardGate` | `false` | Claude only: block your next prompt while a review thread of the latest reply is still being answered. |
+| `filePreview` | `"relaxed"` | Which files previews and **Add file** may open. `"relaxed"` blocks only key secret files; `"strict"` also blocks the home folder's dot folders, `AppData`, `.git` and agents' private state. Any other value, or a `config.json` that cannot be parsed, means `"strict"` (with a warning at startup). Read at startup; see "Security notes". |
 | `runTimeoutMs` | `600000` | Upper bound for one fork run. On timeout the thread shows `Timed out after N min` and can be retried. |
 | `remote` | not set | Optional object that turns on the external (HTTPS) entry; see "Remote access". |
 | `remote.enabled` | `false` | The external entry starts only when this is exactly `true`. |
@@ -316,16 +317,27 @@ escaped backslashes; `~` is not expanded), and restart agent-console after setti
   account's files.
 - File previews and **Add file** (see "File links") work the same locally and remotely. A file may lie in any folder,
   not only the session's folder; a preview needs the clicked reply, message or file to actually link to it, while
-  **Add file** takes any path and needs no link. These places are blocked:
-  - Folders blocked anywhere in a path: `.git`, `.ssh`, `.aws` and `.gnupg`. Agent Console's own data folder is
-    blocked as well.
+  **Add file** takes any path and needs no link. Text you quote from an added file when you ask a thread is sent
+  to that thread's fork, that is, to the model. Which places are blocked depends on `filePreview` in `config.json` (see "Configuration").
+- In the default `relaxed` mode only key secret files are blocked:
+  - Agent Console's own data folder.
+  - File names: `.env*`, keys (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`), `credential*`,
+    `auth.json`, `token.json` / `tokens.json`, `secret.json` / `secrets.json`, `id_rsa*` (and the other SSH key
+    names), `.npmrc`, `.netrc`, `_netrc`, `.pypirc` and `.claude.json*`.
+  - Credential folders anywhere in a path: `.ssh`, `.aws`, `.gnupg`, `.azure`, `.kube`, `.docker` and `gcloud`.
+  - The GitHub CLI token file (`hosts.yml` in a `gh` or `GitHub CLI` folder), and Codex's `secrets` and
+    `.sandbox-secrets` (in a `.codex` folder or at the top of `~/.claude` / `~/.codex`).
+
+  Everything else is readable, including the home folder's other dot folders, `AppData`, `.git`, transcripts, and
+  agent settings such as `settings.json` and `config.toml`. Some of these can hold tokens: a remote URL in
+  `.git/config`, an `env` block in `~/.claude/settings.json`. Use `strict` if that is not acceptable.
+- With `"filePreview": "strict"` everything above is blocked, and also:
+  - `.git`, anywhere in a path.
   - In the home folder, every entry whose name starts with a dot (`.config`, `.docker`, `.kube`, `.git-credentials`,
     `.gitconfig`, ...) and `AppData` / `Library`, where tools keep settings and credentials; also the folders named by
     `APPDATA`, `LOCALAPPDATA` and `XDG_CONFIG_HOME` wherever they are. The system temp folder (`%TEMP%`, under
     `AppData` on Windows) is exempt from these two rules only, so scratch files agents link to stay readable; the
     other rules still apply inside it. A `TEMP` set to the home folder, a drive root or `~\AppData` earns no exemption.
-  - File names: `.env*`, keys (`*.pem`, `*.key`), `credential*`, `auth.json`, `token.json` / `tokens.json`,
-    `secret.json` / `secrets.json`, `id_rsa*`, `.npmrc`, `.netrc`, `_netrc`, `.pypirc` and `.claude.json*`.
   - In a repository's `.claude` or `.codex` folder, transcripts, snapshots, settings and similar state, while `rules`,
     `skills`, `agents`, `commands` and the like stay readable. In the global `~/.claude` and `~/.codex` (or
     `CLAUDE_CONFIG_DIR` / `CODEX_HOME`) only `rules`, `skills`, `agents`, `commands`, `hooks`, `output-styles`,

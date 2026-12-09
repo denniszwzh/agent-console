@@ -270,6 +270,26 @@ describe('POST /api/units/:id/files', () => {
     expect(store.get('unit-1')!.files).toHaveLength(0);
   });
 
+  it('adds an agent settings file by default (relaxed)', async () => {
+    mkdirSync(join(work, '.claude'));
+    writeFileSync(join(work, '.claude', 'settings.json'), '{}');
+    const { app, store } = setup();
+    const res = await app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: '.claude/settings.json' } });
+    expect(res.statusCode).toBe(200);
+    expect(store.get('unit-1')!.files).toHaveLength(1);
+  });
+
+  it('refuses it when config.json sets filePreview to strict', async () => {
+    mkdirSync(join(work, '.claude'));
+    writeFileSync(join(work, '.claude', 'settings.json'), '{}');
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ filePreview: 'strict' }));
+    const { app, store } = setup();
+    const res = await app.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: '.claude/settings.json' } });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: 'This file may hold secrets and is not shown' });
+    expect(store.get('unit-1')!.files).toHaveLength(0);
+  });
+
   it("refuses sensitive files and the console's own data", async () => {
     writeFileSync(join(work, '.env'), 'SECRET=1');
     const data = join(work, 'console-data');

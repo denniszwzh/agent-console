@@ -104,6 +104,8 @@ export interface Config {
   runTimeoutMs: number;
   /** Optional password-protected HTTPS entry; validated by resolveRemoteConfig. */
   remote?: unknown;
+  /** File preview guard mode; validated by resolveFilePreviewMode. */
+  filePreview?: unknown;
 }
 
 /** One row of the session list (GET /api/sessions). */

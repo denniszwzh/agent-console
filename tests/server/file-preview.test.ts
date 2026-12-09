@@ -121,6 +121,33 @@ describe('GET /api/units/:id/file', () => {
     expect((out.json() as FilePreview).content).toBe('x');
   });
 
+  describe('filePreview mode', () => {
+    const settings = () => {
+      mkdirSync(join(work, '.claude'));
+      writeFileSync(join(work, '.claude', 'settings.json'), '{}');
+      return setup({ reply: { id: 'reply-1', kind: 'reply', content: 'See [s](.claude/settings.json).', blocks: [] } });
+    };
+
+    it('serves an agent settings file by default (relaxed)', async () => {
+      const res = await settings().inject({ method: 'GET', url: url('.claude/settings.json'), headers });
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as FilePreview).content).toBe('{}');
+    });
+
+    it('refuses it when config.json cannot be parsed', async () => {
+      writeFileSync(join(home, 'config.json'), '{"filePreview": "relaxed",}');
+      const res = await settings().inject({ method: 'GET', url: url('.claude/settings.json'), headers });
+      expect(res.statusCode).toBe(403);
+    });
+
+    it('refuses it when config.json sets filePreview to strict', async () => {
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ filePreview: 'strict' }));
+      const res = await settings().inject({ method: 'GET', url: url('.claude/settings.json'), headers });
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toEqual({ error: 'This file may hold secrets and is not shown' });
+    });
+  });
+
   it('refuses links into the console data folder, also for a session started there', async () => {
     // AGENT_CONSOLE_HOME is blocked whole, wherever the session started.
     const cwd = join(home, 'w');

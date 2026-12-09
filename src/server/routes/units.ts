@@ -6,7 +6,7 @@ import type { EventBus } from '../events.js';
 import { resolveUnitImage } from '../images.js';
 import { fileLinkScope } from '../link-scope.js';
 import { pathKey } from '../paths.js';
-import { readFilePreview, resolveLinkedFile, resolveReadableFile } from '../readable-file.js';
+import { readFilePreview, resolveLinkedFile, resolveReadableFile, type FilePreviewMode } from '../readable-file.js';
 import { fileLanguage } from '../../shared/file-language.js';
 import { parseFileHref } from '../../shared/file-links.js';
 import { takeSnapshot } from '../snapshot.js';
@@ -29,9 +29,10 @@ function isAnchor(a: unknown): a is Anchor {
 
 export function registerUnitRoutes(
   app: FastifyInstance,
-  deps: { engine: ThreadEngine; store: UnitStore; bus: EventBus },
+  deps: { engine: ThreadEngine; store: UnitStore; bus: EventBus; filePreview: FilePreviewMode },
 ): void {
   const { engine, store, bus } = deps;
+  const guard = { mode: deps.filePreview };
 
   const handle = async (reply: FastifyReply, fn: () => unknown) => {
     try {
@@ -107,7 +108,7 @@ export function registerUnitRoutes(
       if (!unit) throw new NotFoundError('unit not found');
       if (unit.status !== 'open') throw new ConflictError(`unit is ${unit.status}`);
       const requested = filePath.trim();
-      const result = resolveReadableFile(unit.cwd, requested);
+      const result = resolveReadableFile(unit.cwd, requested, guard);
       if (!result.ok) {
         if (result.reason === 'sensitive') return reply.code(403).send({ error: 'This file may hold secrets and is not shown' });
         if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });
@@ -154,8 +155,8 @@ export function registerUnitRoutes(
     if (!parsed) return reply.code(400).send({ error: 'Not a file path' });
     // Only the agent's own text gets the work tree fallback; a Markdown file's links follow CommonMark.
     const result = scope.agentText
-      ? resolveLinkedFile(unit.cwd, scope.baseDir, parsed.path)
-      : resolveReadableFile(scope.baseDir, parsed.path);
+      ? resolveLinkedFile(unit.cwd, scope.baseDir, parsed.path, guard)
+      : resolveReadableFile(scope.baseDir, parsed.path, guard);
     if (!result.ok) {
       if (result.reason === 'sensitive') return reply.code(403).send({ error: 'This file may hold secrets and is not shown' });
       if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });

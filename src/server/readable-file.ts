@@ -6,6 +6,16 @@ import { dataDir, pathKey } from './paths.js';
 import { workTreeOf } from './project.js';
 import { agentHomeDirs, isInside, isSensitiveName, realOr, tooBroad } from './turn-files.js';
 
+/** File preview guard: `relaxed` blocks only key secret files, `strict` the wider blocklist. */
+export type FilePreviewMode = 'relaxed' | 'strict';
+
+/** Reads `config.json`'s `filePreview`: unset means relaxed; any value but the two exact ones means strict. */
+export function resolveFilePreviewMode(raw: unknown): { mode: FilePreviewMode; warning?: string } {
+  if (raw === undefined || raw === 'relaxed') return { mode: 'relaxed' };
+  if (raw === 'strict') return { mode: 'strict' };
+  return { mode: 'strict', warning: 'filePreview must be "relaxed" or "strict"; using "strict"' };
+}
+
 export type ReadableDenied = 'invalid' | 'sensitive' | 'unavailable';
 export type ReadableResult = { ok: true; file: string } | { ok: false; reason: ReadableDenied };
 
@@ -34,6 +44,8 @@ export interface ReadableOptions {
    * means there is none.
    */
   workTree?: string | null;
+  /** Which rules apply (default 'strict'); see FilePreviewMode. */
+  mode?: FilePreviewMode;
 }
 
 /** Most bytes a preview reads. */
@@ -171,7 +183,35 @@ function inBlockedPlace(p: string, g: Guard): boolean {
   });
 }
 
+/** Relaxed mode: folders that hold credentials, blocked anywhere in a path. */
+const RELAXED_BLOCKED_SEGMENTS = new Set(['.ssh', '.aws', '.gnupg', '.azure', '.kube', '.docker', 'gcloud']);
+/** Relaxed mode: folders whose `hosts.yml` holds the GitHub CLI token. */
+const GH_CONFIG_FOLDERS = new Set(['gh', 'github cli']);
+/** Relaxed mode: Codex secret stores, inside a `.codex` folder or at the top of a global agent home. */
+const AGENT_SECRET_ENTRIES = new Set(['secrets', '.sandbox-secrets']);
+
+/**
+ * Relaxed mode: only key secret files are blocked: Agent Console's data, secret-looking names,
+ * credential folders, the GitHub CLI hosts file and Codex secret stores.
+ */
+function isSensitiveRelaxed(abs: string, g: Guard): boolean {
+  if (g.excluded.some((d) => isInside(abs, d))) return true;
+  const keys = segments(abs).map(nameKey);
+  const name = keys[keys.length - 1] ?? '';
+  if (isSensitiveName(name) || CLAUDE_JSON_NAME.test(name)) return true;
+  if (keys.some((k) => RELAXED_BLOCKED_SEGMENTS.has(k))) return true;
+  if (name === 'hosts.yml' && keys.length > 1 && GH_CONFIG_FOLDERS.has(keys[keys.length - 2])) return true;
+  if (keys.some((k, i) => k === '.codex' && i + 1 < keys.length && AGENT_SECRET_ENTRIES.has(keys[i + 1]))) return true;
+  return g.agentDirs.some((d) => {
+    if (!isInside(abs, d)) return false;
+    const first = segments(path.relative(d, abs)).map(nameKey)[0];
+    return first !== undefined && AGENT_SECRET_ENTRIES.has(first);
+  });
+}
+
+/** Strict mode: everything relaxed mode blocks, plus the wider folder and location rules. */
 function isSensitive(abs: string, g: Guard): boolean {
+  if (isSensitiveRelaxed(abs, g)) return true;
   // Folder rules apply to the whole path; `<repo>/.claude/worktrees/x` passes as `worktrees` is not private.
   if (blockedSegments(segments(abs))) return true;
   const name = nameKey(path.basename(abs));
@@ -199,9 +239,9 @@ function narrowTemp(t: string, homes: string[]): boolean {
 
 /**
  * Decides whether the panel may read `requested` (resolved against baseDir when relative), and returns
- * its real path when it may. Any folder may be read except the sensitive places: blocked folders and
- * names, the private parts of agent folders, Agent Console's data, and the home folder's dot entries and
- * app data. The path is first checked as text ('invalid', 'sensitive'); then its real path is checked
+ * its real path when it may. In strict mode (the default) any folder may be read except the sensitive
+ * places: blocked folders and names, the private parts of agent folders, Agent Console's data, and the
+ * home folder's dot entries and app data. Relaxed mode blocks only what isSensitiveRelaxed names. The path is first checked as text ('invalid', 'sensitive'); then its real path is checked
  * again, and any failure from that point on is 'unavailable', so the answer never tells whether a
  * blocked path exists.
  */
@@ -223,7 +263,8 @@ export function resolveReadableFile(baseDir: string, requested: string, opts: Re
     };
 
     const abs = path.resolve(baseDir, requested);
-    if (isSensitive(abs, g)) return deny('sensitive');
+    const sensitive = opts.mode === 'relaxed' ? isSensitiveRelaxed : isSensitive;
+    if (sensitive(abs, g)) return deny('sensitive');
 
     // From here on every failure reads the same, whether or not the path exists.
     let real: string;
@@ -232,7 +273,7 @@ export function resolveReadableFile(baseDir: string, requested: string, opts: Re
     } catch {
       return deny('unavailable');
     }
-    if (malformed(real) || isSensitive(real, g)) return deny('unavailable');
+    if (malformed(real) || sensitive(real, g)) return deny('unavailable');
     if (!fs.statSync(real).isFile()) return deny('unavailable');
     return { ok: true, file: real };
   } catch {

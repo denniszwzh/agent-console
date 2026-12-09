@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   PREVIEW_MAX_BYTES,
   readFilePreview,
+  resolveFilePreviewMode,
   resolveLinkedFile,
   resolveReadableFile,
   type ReadableOptions,
@@ -456,9 +457,10 @@ describe('resolveReadableFile: failures that need the disk', () => {
   });
 
   it.skipIf(!canDirLink)("a junction into the home folder's settings is unavailable", () => {
-    write(path.join(dir, '.config', 'gh', 'hosts.yml'));
+    // A name no text rule matches, so only the real path check can refuse it.
+    write(path.join(dir, '.config', 'tool', 'settings.yml'));
     expect(tryLink(path.join(dir, '.config'), path.join(repo, 'cfg'), dirLinkType)).toBe(true);
-    expect(read(repo, 'cfg/gh/hosts.yml')).toEqual(denied('unavailable'));
+    expect(read(repo, 'cfg/tool/settings.yml')).toEqual(denied('unavailable'));
   });
 
   it.skipIf(!canDirLink)('a junction into a sensitive folder is unavailable', () => {
@@ -632,5 +634,124 @@ describe('readFilePreview', () => {
   it('returns null for a folder or a missing file', async () => {
     expect(await readFilePreview(repo)).toBeNull();
     expect(await readFilePreview(path.join(dir, 'missing.txt'))).toBeNull();
+  });
+});
+
+describe('resolveFilePreviewMode', () => {
+  it('defaults to relaxed when not set', () => {
+    expect(resolveFilePreviewMode(undefined)).toEqual({ mode: 'relaxed' });
+  });
+
+  it('takes the two exact values', () => {
+    expect(resolveFilePreviewMode('relaxed')).toEqual({ mode: 'relaxed' });
+    expect(resolveFilePreviewMode('strict')).toEqual({ mode: 'strict' });
+  });
+
+  it('falls back to strict with a warning for anything else', () => {
+    for (const raw of ['Relaxed', 'loose', '', null, 1, true, {}]) {
+      const r = resolveFilePreviewMode(raw);
+      expect(r.mode).toBe('strict');
+      expect(r.warning).toBe('filePreview must be "relaxed" or "strict"; using "strict"');
+    }
+  });
+});
+
+describe('resolveReadableFile: relaxed mode', () => {
+  const relaxed = { mode: 'relaxed' } as const;
+
+  it('reads what strict blocks: home dot entries, app data, .git, agent state and settings', () => {
+    for (const rel of ['.aiswtw/x/plan.md', 'AppData/Roaming/tool/a.txt']) {
+      write(path.join(dir, rel));
+      expect(read(dir, rel, relaxed)).toEqual(ok(path.join(dir, rel)));
+    }
+    for (const rel of [
+      'repo/.git/config',
+      'repo/.claude/settings.json',
+      'repo/.claude/projects/p/t.jsonl',
+      'repo/.codex/sessions/s.jsonl',
+      'agenthome/projects/a.jsonl',
+      'agenthome/history.jsonl',
+    ]) {
+      expect(read(dir, rel, relaxed)).toEqual(ok(path.join(dir, rel)));
+    }
+  });
+
+  it('still blocks secret names and the console data folder', () => {
+    for (const rel of ['repo/.env', 'repo/secrets.json', 'repo/.claude.json', 'repo/data/x.txt']) {
+      expect(read(dir, rel, relaxed)).toEqual(denied('sensitive'));
+    }
+  });
+
+  it('blocks credential folders anywhere', () => {
+    // Text check only: these files need not exist. Names avoid the secret-name rule so the folder rule is what blocks them.
+    for (const rel of [
+      '.ssh/config',
+      'repo/.aws/config',
+      '.gnupg/k',
+      '.azure/a.json',
+      '.kube/config',
+      '.docker/config.json',
+      '.config/gcloud/c.db',
+      'AppData/Roaming/gcloud/x',
+    ]) {
+      expect(read(dir, rel, relaxed)).toEqual(denied('sensitive'));
+    }
+  });
+
+  it('blocks the GitHub CLI hosts file and Codex secrets', () => {
+    for (const rel of [
+      '.config/gh/hosts.yml',
+      'AppData/Roaming/GitHub CLI/hosts.yml',
+      'repo/.codex/secrets/x',
+      'repo/.codex/.sandbox-secrets/x',
+      'agenthome/secrets/x',
+      'agenthome/.sandbox-secrets/x',
+    ]) {
+      expect(read(dir, rel, relaxed)).toEqual(denied('sensitive'));
+    }
+    // A hosts.yml elsewhere is an ordinary file.
+    write(path.join(repo, 'conf', 'hosts.yml'));
+    expect(read(repo, 'conf/hosts.yml', relaxed)).toEqual(ok(path.join(repo, 'conf', 'hosts.yml')));
+  });
+
+  it('case and trailing dots do not slip past', () => {
+    for (const rel of ['.SSH/config', 'AppData/Roaming/github cli/hosts.yml', 'repo/.Docker/config.json']) {
+      expect(read(dir, rel, relaxed)).toEqual(denied('sensitive'));
+    }
+    if (win) expect(read(dir, '.ssh./config', relaxed)).toEqual(denied('sensitive'));
+  });
+
+  it('still rejects malformed paths', () => {
+    expect(read(repo, 'src/a.ts:stream', relaxed)).toEqual(denied('invalid'));
+  });
+
+  it.skipIf(!canDirLink)('a junction into a credential folder is unavailable', () => {
+    write(path.join(dir, '.ssh', 'config'));
+    expect(tryLink(path.join(dir, '.ssh'), path.join(repo, 'keys'), dirLinkType)).toBe(true);
+    expect(read(repo, 'keys/config', relaxed)).toEqual(denied('unavailable'));
+  });
+
+  it.skipIf(!win)('8.3 short names of a credential folder are unavailable', (ctx) => {
+    write(path.join(dir, '.ssh', 'config'));
+    const short = shortPath(path.join(dir, '.ssh'));
+    if (short === path.join(dir, '.ssh')) ctx.skip();
+    expect(read(dir, `${path.basename(short)}/config`, relaxed)).toEqual(denied('unavailable'));
+  });
+
+  it('strict blocks everything relaxed blocks, also outside the home folder', () => {
+    for (const rel of [
+      'repo/.kube/config',
+      'repo/.docker/Dockerfile',
+      'repo/.azure/a.json',
+      'repo/gcloud/x',
+      'repo/conf/gh/hosts.yml',
+      'repo/.codex/secrets/x',
+    ]) {
+      expect(read(dir, rel)).toEqual(denied('sensitive'));
+    }
+  });
+
+  it('strict stays the default', () => {
+    expect(read(dir, 'repo/.claude/settings.json')).toEqual(denied('sensitive'));
   });
 });
