@@ -44,7 +44,7 @@ export function defaultSessionMetaOptions(): SessionMetaOptions {
 }
 
 /** What has been learned from one transcript so far, plus where reading stopped. */
-interface FileState {
+export interface FileState {
   size: number;
   mtimeMs: number;
   offset: number;
@@ -66,7 +66,7 @@ interface FileState {
   userText?: string;
 }
 
-type Rec = Record<string, unknown>;
+export type Rec = Record<string, unknown>;
 
 /** First line of a user prompt, or undefined for empty text and injected context (see cleanPromptText). */
 export function promptLine(text: unknown): string | undefined {
@@ -97,6 +97,7 @@ function noteRecordTime(s: FileState, rec: Rec): void {
   s.lastRecordAt = new Date(ms).toISOString();
 }
 
+// applyClaude and applyCodex: a field they change must have a marker in META_RULES (see MetaRules).
 function applyClaude(s: FileState, rec: Rec): void {
   noteRecordTime(s, rec);
   if (!s.createdAt && typeof rec.timestamp === 'string') s.createdAt = rec.timestamp;
@@ -148,22 +149,171 @@ function afterFirstNewline(buf: Buffer): Buffer {
   return i < 0 ? Buffer.alloc(0) : buf.subarray(i + 1);
 }
 
-/** Feeds complete lines to `apply`; returns the unfinished tail (no trailing newline). */
-function feedLines(buf: Buffer, apply: (rec: Rec) => void): Buffer {
+/** The record on bytes [start, end) of `buf`, or undefined when that line is not a JSON object. */
+function parseLine(buf: Buffer, start: number, end: number): Rec | undefined {
+  const text = buf.toString('utf8', start, end).trim();
+  if (!text.startsWith('{')) return undefined;
+  try {
+    const rec = JSON.parse(text) as unknown;
+    return rec && typeof rec === 'object' ? (rec as Rec) : undefined;
+  } catch {
+    return undefined; // Not a JSON record (or a corrupt one): skip it.
+  }
+}
+
+/**
+ * Feeds every complete line to `apply`; returns the unfinished tail (no trailing newline). This is the
+ * reference behaviour that `scanLines` reproduces while parsing far fewer lines.
+ */
+export function feedLines(buf: Buffer, apply: (rec: Rec) => void): Buffer {
   let start = 0;
   for (;;) {
     const nl = buf.indexOf(0x0a, start);
     if (nl < 0) return buf.subarray(start);
-    const text = buf.toString('utf8', start, nl).trim();
+    const rec = parseLine(buf, start, nl);
     start = nl + 1;
-    if (!text.startsWith('{')) continue;
-    try {
-      const rec = JSON.parse(text) as unknown;
-      if (rec && typeof rec === 'object') apply(rec as Rec);
-    } catch {
-      // Not a JSON record (or a corrupt one): skip it.
-    }
+    if (rec) apply(rec);
   }
+}
+
+/**
+ * How one agent's records are read. A line that holds one of `markers` while that marker's `wanted`
+ * holds is parsed and applied in file order. Every other line can change at most the latest record
+ * time (see scanLines). The contract with `apply`:
+ * - every field `apply` can change, other than the record time, has a marker found in any record
+ *   that changes it;
+ * - when a marker's `wanted` is false, `apply` cannot change that marker's field any more;
+ * - `wanted` never reads the record time (lines that can only change it are applied last).
+ */
+export interface MetaRules {
+  apply: (s: FileState, rec: Rec) => void;
+  markers: { bytes: Buffer; wanted: (s: FileState) => boolean }[];
+}
+
+/**
+ * Byte markers rely on one property of the writers (JSON.stringify in Claude Code, serde_json in
+ * Codex): neither escapes printable ASCII other than '"' and '\', so a key or value such as
+ * "custom-title" or "timestamp" always appears literally in the line. A record written with such an
+ * escape (say "\u0074imestamp") could be missed. A marker found inside some other string only costs
+ * an extra parse.
+ */
+const marker = (text: string, wanted: (s: FileState) => boolean = () => true) => ({ bytes: Buffer.from(text), wanted });
+const TIMESTAMP_KEY = Buffer.from('"timestamp"');
+
+export const META_RULES: Record<AgentKind, MetaRules> = {
+  claude: {
+    apply: applyClaude,
+    markers: [
+      // Later titles win, so every title record is applied. One search finds both "custom-title" and
+      // "ai-title", and is quicker than either: '-' is rare in JSON, '"' is everywhere.
+      marker('-title"'),
+      marker('"last-prompt"', (s) => !s.lastPrompt),
+      marker('"user"', (s) => !s.userText),
+      // createdAt is the first record time.
+      marker('"timestamp"', (s) => !s.createdAt),
+    ],
+  },
+  codex: {
+    apply: applyCodex,
+    // session_meta's createdAt comes from payload.timestamp, which holds the "timestamp" key too.
+    markers: [marker('"user"', (s) => !s.userText), marker('"timestamp"', (s) => !s.createdAt)],
+  },
+};
+
+/** Finds the occurrences of one byte string in a buffer, in order, searching only as far as asked. */
+class Occurrences {
+  /** Position of the next occurrence at or after the last query; Infinity when there is none. */
+  private at = -1;
+  private from = 0;
+
+  constructor(
+    private readonly buf: Buffer,
+    private readonly needle: Buffer,
+  ) {}
+
+  /** First occurrence at or after `start` (Infinity when none); calls must not go backwards. */
+  next(start: number): number {
+    if (this.at < start && this.at !== Infinity) {
+      const i = this.buf.indexOf(this.needle, Math.max(start, this.from));
+      this.at = i < 0 ? Infinity : i;
+    }
+    return this.at;
+  }
+
+  /** Moves past the occurrence `next` returned. */
+  skip(): void {
+    this.from = this.at + 1;
+    this.at = -1;
+  }
+}
+
+/**
+ * Upper bound of the top-level `timestamp` of the line [start, end): the latest time among every string
+ * value that follows a "timestamp" key anywhere in it. Undefined when no such value is a date. Null
+ * when a value cannot be read without JSON.parse (it holds an escape, or the line ends inside it).
+ */
+function timestampBound(buf: Buffer, stamps: Occurrences, start: number, end: number): number | undefined | null {
+  let bound: number | undefined;
+  for (let at = stamps.next(start); at < end; stamps.skip(), at = stamps.next(start)) {
+    let i = at + TIMESTAMP_KEY.length;
+    while (i < end && isJsonSpace(buf[i])) i++;
+    if (buf[i] !== 0x3a) continue; // Not a key (no colon): a string value such as "timestamp".
+    i++;
+    while (i < end && isJsonSpace(buf[i])) i++;
+    if (buf[i] !== 0x22) continue; // Not a string value: noteRecordTime ignores it.
+    const open = i + 1;
+    for (i = open; i < end && buf[i] !== 0x22; i++) if (buf[i] === 0x5c) return null;
+    if (i >= end) return null;
+    const ms = Date.parse(buf.toString('utf8', open, i));
+    if (!Number.isNaN(ms) && (bound === undefined || ms > bound)) bound = ms;
+  }
+  return bound;
+}
+
+function isJsonSpace(b: number | undefined): boolean {
+  return b === 0x20 || b === 0x09 || b === 0x0d || b === 0x0a;
+}
+
+/**
+ * Same result as `feedLines(buf, (rec) => rules.apply(s, rec))`, without parsing most lines, for
+ * transcripts written as the byte markers above assume.
+ *
+ * Lines holding a wanted marker (titles, first prompt, first record time) are parsed in file order, as
+ * before. Any other line can change only the latest record time, through its top-level `timestamp`,
+ * and that value is one of the line's "timestamp" string values. So a line whose latest such value is
+ * not later than the time already known is skipped, and the rest are parsed afterwards, highest bound
+ * first, until no remaining bound can beat the latest time found. Records out of order, nested
+ * "timestamp" keys and corrupt lines therefore give the same result as parsing every line.
+ */
+export function scanLines(buf: Buffer, s: FileState, rules: MetaRules): Buffer {
+  const found = rules.markers.map((m) => ({ ...m, at: new Occurrences(buf, m.bytes) }));
+  const stamps = new Occurrences(buf, TIMESTAMP_KEY);
+  /** Lines that may raise the latest record time. */
+  const later: { start: number; end: number; bound: number }[] = [];
+  let start = 0;
+  for (;;) {
+    const nl = buf.indexOf(0x0a, start);
+    if (nl < 0) break;
+    let parse = found.some((m) => m.wanted(s) && m.at.next(start) < nl);
+    if (!parse) {
+      const bound = timestampBound(buf, stamps, start, nl);
+      if (bound === null) parse = true;
+      else if (bound !== undefined && (s.lastRecordMs === undefined || bound > s.lastRecordMs)) later.push({ start, end: nl, bound });
+    }
+    if (parse) {
+      const rec = parseLine(buf, start, nl);
+      if (rec) rules.apply(s, rec);
+    }
+    start = nl + 1;
+  }
+  later.sort((a, b) => b.bound - a.bound);
+  for (const line of later) {
+    if (s.lastRecordMs !== undefined && line.bound <= s.lastRecordMs) break;
+    // No marker is wanted on these lines, so the record time is all they can change.
+    const rec = parseLine(buf, line.start, line.end);
+    if (rec) noteRecordTime(s, rec);
+  }
+  return buf.subarray(start);
 }
 
 export class SessionMetaService {
@@ -186,7 +336,7 @@ export class SessionMetaService {
       file = this.locate(agent, sessionId, knownPath);
       if (!file) return {};
       const st = fs.statSync(file);
-      const s = this.read(file, st, agent === 'claude' ? applyClaude : applyCodex);
+      const s = this.read(file, st, META_RULES[agent]);
       // The mtime is only a fallback, for a transcript without any timestamped record.
       const meta: SessionMeta = { lastModified: s.lastRecordAt ?? st.mtime.toISOString() };
       const title = agent === 'claude' ? (s.customTitle ?? s.aiTitle) : this.codexName(sessionId);
@@ -258,7 +408,7 @@ export class SessionMetaService {
     return paths;
   }
 
-  private read(file: string, st: fs.Stats, apply: (s: FileState, rec: Rec) => void): FileState {
+  private read(file: string, st: fs.Stats, rules: MetaRules): FileState {
     let s = this.files.get(file);
     if (s && st.size < s.size) s = undefined; // Rewritten or truncated: start over.
     if (s && st.size === s.size) {
@@ -267,7 +417,7 @@ export class SessionMetaService {
     }
     if (!s) {
       const fresh: FileState = { size: st.size, mtimeMs: st.mtimeMs, offset: st.size, partial: Buffer.alloc(0) };
-      const feed = (buf: Buffer) => feedLines(buf, (rec) => apply(fresh, rec));
+      const feed = (buf: Buffer) => scanLines(buf, fresh, rules);
       if (st.size <= HEAD_BYTES + TAIL_BYTES) {
         fresh.partial = Buffer.from(feed(readRange(file, 0, st.size)));
       } else {
@@ -279,7 +429,7 @@ export class SessionMetaService {
     }
     // Grown: read only what was appended (at most the last TAIL_BYTES of it).
     const state = s;
-    const feed = (buf: Buffer) => feedLines(buf, (rec) => apply(state, rec));
+    const feed = (buf: Buffer) => scanLines(buf, state, rules);
     if (st.size - state.offset > TAIL_BYTES) {
       state.partial = Buffer.from(feed(afterFirstNewline(readRange(file, st.size - TAIL_BYTES, st.size))));
     } else {
