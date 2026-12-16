@@ -3,6 +3,7 @@ import type { AgentKind } from '../shared/types.js';
 import { isInterruptRecord, previewOf, type ActivityTracker } from './activity.js';
 import type { TranscriptLocator } from './prompt-backfill.js';
 import type { UnitStore } from './store.js';
+import type { OpenSession } from './reconcile/reconcile.js';
 import { isSkippedClaudeRecord, userTextParts } from './turn-prompts.js';
 
 /** How much of a transcript's end is read to find the current turn. */
@@ -149,4 +150,38 @@ export async function recoverActivity(store: UnitStore, tracker: ActivityTracker
     recovered++;
   }
   return recovered;
+}
+
+/**
+ * Marks sessions that reconcile found mid-turn as responding, including sessions that never replied
+ * (unknown to the store, so recoverActivity cannot see them). Skips sessions already tracked, transcripts
+ * quiet for over an hour, and turns that are not newer than the session's latest unit. Returns how many.
+ */
+export function startRecoveredTurns(tracker: ActivityTracker, store: UnitStore, open: OpenSession[], opts: { now?: () => number } = {}): number {
+  const now = opts.now ?? Date.now;
+  let started = 0;
+  for (const o of open) {
+    if (tracker.startedAt(o.sessionId) !== undefined) continue;
+    let mtimeMs: number;
+    try {
+      mtimeMs = fs.statSync(o.transcriptPath).mtimeMs;
+    } catch {
+      continue;
+    }
+    if (now() - mtimeMs > RECENT_MS) continue;
+    const latest = store.latestForSession(o.sessionId);
+    if (latest && Date.parse(o.since) <= Date.parse(latest.createdAt)) continue;
+    tracker.start({
+      sessionId: o.sessionId,
+      agent: o.agent,
+      cwd: o.cwd ?? latest?.cwd,
+      transcriptPath: o.transcriptPath,
+      prompt: o.prompt,
+      turnId: o.turnId,
+      since: o.since,
+      lastChangeMs: mtimeMs,
+    });
+    started++;
+  }
+  return started;
 }

@@ -72,6 +72,9 @@ interface MergedSession {
   open?: { turn: OpenParsedTurn; from: ReadFile };
 }
 
+/** Units saved before reconcile lets the event loop run. */
+const SAVES_PER_TICK = 4;
+
 const iso = (ms: number) => new Date(ms).toISOString();
 
 async function mtimeOf(p: string): Promise<number> {
@@ -242,7 +245,7 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
 
         // Prompt windows run from the previous unit, existing or recovered.
         const times = units.map((u) => u.createdAt);
-        plan.forEach(({ t, cwd }, i) => {
+        for (const [i, { t, cwd }] of plan.entries()) {
           const newest = i === plan.length - 1 && !liveIsNewest;
           let previous: string | undefined;
           for (const at of times) {
@@ -253,7 +256,9 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
           store.save(unit);
           created.push(unit);
           times.push(unit.createdAt);
-        });
+          // Each save is a synchronous file write: a session with many turns must not hold the event loop.
+          if (i % SAVES_PER_TICK === SAVES_PER_TICK - 1) await new Promise((resolve) => setImmediate(resolve));
+        }
 
         announceSuperseded(staled, bus, forks);
         for (const u of created) bus.emit({ type: 'unit.created', unitId: u.id, sessionId: c.sessionId, recovered: true });

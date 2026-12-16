@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActivityTracker } from '../../src/server/activity.js';
-import { openTurnIn, readOpenTurn, recoverActivity, type OpenTurn } from '../../src/server/activity-recovery.js';
+import { openTurnIn, readOpenTurn, recoverActivity, startRecoveredTurns, type OpenTurn } from '../../src/server/activity-recovery.js';
 import { EventBus } from '../../src/server/events.js';
 import { UnitStore } from '../../src/server/store.js';
 import type { ReviewUnit } from '../../src/shared/types.js';
@@ -233,6 +233,51 @@ describe('ActivityTracker prompt preview', () => {
     tracker.start({ sessionId: 's', agent: 'claude', since: '2026-11-16T02:04:40.000Z', lastChangeMs: Date.parse('2026-11-16T02:09:00.000Z') });
     expect(tracker.list()[0]).toMatchObject({ since: '2026-11-16T02:04:40.000Z', lastChange: '2026-11-16T02:09:00.000Z' });
     expect(tracker.startedAt('s')).toBe(Date.parse('2026-11-16T02:04:40.000Z'));
+    tracker.close();
+  });
+});
+
+describe('startRecoveredTurns', () => {
+  const NOW = Date.parse('2026-12-16T10:00:00.000Z');
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'ac-recovered-'));
+  });
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+  const file = (name: string, agoMs: number) => {
+    const f = join(home, `${name}.jsonl`);
+    writeFileSync(f, '{}\n');
+    const t = new Date(NOW - agoMs);
+    utimesSync(f, t, t);
+    return f;
+  };
+  const open = (sessionId: string, transcriptPath: string, since = '2026-12-16T09:58:00.000Z') =>
+    ({ agent: 'claude' as const, sessionId, transcriptPath, since, prompt: 'go', cwd: 'C:/w' });
+
+  it('marks a brand-new session (no unit in the store) as responding, with the transcript time as last change', () => {
+    const tracker = new ActivityTracker(new EventBus(), () => NOW);
+    const store = new UnitStore();
+    const f = file('new', 30_000);
+    expect(startRecoveredTurns(tracker, store, [open('new', f)], { now: () => NOW })).toBe(1);
+    expect(tracker.list()[0]).toMatchObject({ sessionId: 'new', since: '2026-12-16T09:58:00.000Z', prompt: 'go', cwd: 'C:/w' });
+    expect(tracker.list()[0].lastChange).toBe(new Date(NOW - 30_000).toISOString());
+    tracker.close();
+  });
+
+  it('leaves out tracked sessions, transcripts quiet for over an hour, and turns not newer than the latest unit', () => {
+    const tracker = new ActivityTracker(new EventBus(), () => NOW);
+    const store = new UnitStore();
+    const busy = file('busy', 1000);
+    const old = file('old', 2 * 60 * 60 * 1000);
+    const done = file('done', 1000);
+    tracker.start({ sessionId: 'busy', agent: 'claude', prompt: 'live' });
+    store.save({
+      id: 'u-done', agent: 'claude', sessionId: 'done', cwd: 'C:/w', createdAt: '2026-12-16T09:59:00.000Z',
+      reply: { id: 'r', kind: 'reply', content: 'x', blocks: [] }, files: [], threads: [], status: 'open', warnings: [],
+    } as ReviewUnit);
+    expect(startRecoveredTurns(tracker, store, [open('busy', busy), open('old', old), open('done', done), open('gone', join(home, 'missing.jsonl'))], { now: () => NOW })).toBe(0);
+    expect(tracker.list().map((a) => a.sessionId)).toEqual(['busy']);
     tracker.close();
   });
 });

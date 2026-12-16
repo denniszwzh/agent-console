@@ -7,11 +7,11 @@ import { createClaudeAdapter } from '../agents/claude.js';
 import { createCodexAdapter } from '../agents/codex.js';
 import { ActivityTracker } from './activity.js';
 import { UiSettingsStore } from './ui-settings.js';
-import { recoverActivity } from './activity-recovery.js';
 import type { AgentKind } from '../shared/types.js';
 import { buildApp, type AppDeps } from './app.js';
 import { EventBus } from './events.js';
-import { PromptBackfill } from './prompt-backfill.js';
+import { runStartupRecovery } from './reconcile/startup.js';
+import { SessionQueue } from './session-queue.js';
 import { SessionMetaService, defaultSessionMetaOptions } from './session-meta.js';
 import { UnitStore } from './store.js';
 import { ThreadEngine } from './threads.js';
@@ -111,15 +111,19 @@ export async function start(opts: { showToken?: boolean } = {}): Promise<void> {
   const activity = new ActivityTracker(bus);
   const uiSettings = new UiSettingsStore();
   // Both entries share every service; only the local one serves hooks.
-  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings };
+  const queue = new SessionQueue();
+  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings, queue };
   const app = buildApp({ ...shared, token });
+  // Turns that end after this moment belong to the live Stop hook; earlier ones are reconcile's.
+  const startedAtMs = Date.now();
   await app.listen({ host: '127.0.0.1', port: config.port });
   writeServerInfo(config.port);
   const locate = (agent: AgentKind, sessionId: string, known?: string) => sessionMeta.transcriptFor(agent, sessionId, known);
-  // Turns that were running before a restart are shown as responding again.
-  recoverActivity(store, activity, locate).catch((e: unknown) => console.warn(`[activity] recovery failed: ${(e as Error).message}`));
-  // Earlier replies get their prompts from the transcripts, in the background.
-  new PromptBackfill(store, bus, locate).start();
+  // Background: turns missed while the server was down, responding state and missing prompts.
+  const metaOpts = defaultSessionMetaOptions();
+  void runStartupRecovery({ store, bus, queue, activity, forks: engine, locate, claudeHome: metaOpts.claudeHome, codexHome: metaOpts.codexHome, startedAtMs }).catch(
+    (e: unknown) => console.warn(`[startup] recovery failed: ${(e as Error).message}`),
+  );
   console.log(
     opts.showToken === false
       ? `Agent Console running at http://127.0.0.1:${config.port}/ (run agent-console to open it signed in)`
