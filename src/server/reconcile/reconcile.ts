@@ -146,7 +146,8 @@ function recoveredUnit(
     agent,
     sessionId,
     cwd,
-    createdAt: t.turn.end,
+    // Normalised like live units: the store orders createdAt as strings.
+    createdAt: iso(t.endMs),
     reply,
     files,
     threads: [],
@@ -208,7 +209,7 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
     await queue.run(c.sessionId, async () => {
       const units = store.listBySession(c.sessionId);
       const before = units.filter((u) => Date.parse(u.createdAt) < startedAtMs);
-      const live = units.filter((u) => !before.includes(u));
+      const live = units.filter((u) => Date.parse(u.createdAt) >= startedAtMs);
       const lastBeforeMs = before.reduce((max, u) => Math.max(max, Date.parse(u.createdAt)), -Infinity);
 
       const covered = new Set<MergedTurn>();

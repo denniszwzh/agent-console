@@ -131,7 +131,14 @@ describe('reconcile', () => {
     const f = file('s1');
     const old = unit('old', ago(50));
     const latest = unit('latest', ago(25), { status: 'open', threads: [thread('t1', 'answering'), thread('t2', 'awaiting')] });
-    const { store, events, abortUnitRuns, deps } = setup(parseFrom({ [f]: parsed([turn('k1', 60), turn('k2', 25), turn('k3', 20), turn('k4', 10)]) }));
+    const prompts = [
+      { text: 'before latest', at: ago(26) },
+      { text: 'after latest a', at: ago(24) },
+      { text: 'after latest b', at: ago(21) },
+    ];
+    const { store, events, abortUnitRuns, deps } = setup(
+      parseFrom({ [f]: parsed([turn('k1', 60), turn('k2', 25), turn('k3', 20), turn('k4', 10)], { prompts }) }),
+    );
     store.save(old);
     store.save(latest);
 
@@ -139,6 +146,8 @@ describe('reconcile', () => {
 
     expect(recovered(store).map((u) => u.reply.content)).toEqual(['reply k3', 'reply k4']);
     expect(recovered(store).map((u) => u.status)).toEqual(['stale', 'open']);
+    // The pre-startup unit bounds the first recovered turn's prompts.
+    expect(recovered(store)[0].prompts).toEqual([prompts[1], prompts[2]]);
     const after = store.get('latest')!;
     expect(after.status).toBe('stale');
     expect(after.threads.map((t) => t.status)).toEqual(['expired', 'awaiting']);
@@ -199,6 +208,43 @@ describe('reconcile', () => {
     expect(recovered(store).map((u) => [u.reply.content, u.status])).toEqual([['reply k1', 'stale']]);
     expect(store.get('live')).toEqual(live);
     expect(result.turns).toBe(1);
+  });
+
+  it('a live Stop queued while the file is parsed is seen before deciding', async () => {
+    const f = file('s1');
+    const t2 = { ...turn('k2', 0), start: atMs(STARTED - 60_000), end: atMs(STARTED - 100) };
+    const { store, events, deps } = setup(parseFrom({ [f]: parsed([turn('k1', 30), t2]) }));
+    // A live Stop holds the session's queue (its scan is still running) when reconcile wants it.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const live = unit('live', atMs(STARTED + 200), { status: 'open' });
+    const ingest = deps.queue.run('s1', async () => {
+      await held;
+      store.save(live);
+    });
+
+    const running = reconcile([candidate('s1', [f])], deps);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(store.listBySession('s1')).toEqual([]);
+    release();
+    const [result] = await Promise.all([running, ingest]);
+
+    expect(store.listBySession('s1').map((u) => [u.reply.content, u.status])).toEqual([
+      ['reply k1', 'stale'],
+      ['live live', 'open'],
+    ]);
+    expect(store.get('live')).toEqual(live);
+    expect(events.map((e) => e.type)).toEqual(['unit.created']);
+    expect(result.turns).toBe(1);
+  });
+
+  it('stores createdAt in the same format as live units', async () => {
+    const f = file('s1');
+    const { store, deps } = setup(parseFrom({ [f]: parsed([turn('k1', 0, { start: '2026-12-10T09:59:00Z', end: '2026-12-10T10:00:00Z' })]) }));
+
+    await reconcile([candidate('s1', [f])], deps);
+
+    expect(store.listBySession('s1').map((u) => u.createdAt)).toEqual(['2026-12-10T10:00:00.000Z']);
   });
 
   it('running twice creates nothing new', async () => {

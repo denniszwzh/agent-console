@@ -227,6 +227,8 @@ interface CodexTurn {
   cwd?: string;
   records: Rec[];
   last?: { at: string; text: string };
+  /** Time of the turn's latest record before task_complete. */
+  lastAt?: string;
 }
 
 function codexParser(sessionId: string): Parser {
@@ -255,6 +257,7 @@ function codexParser(sessionId: string): Parser {
           cwd = p.cwd;
           if (cur) cur.cwd = p.cwd;
         }
+        if (cur && at) cur.lastAt = at;
         return;
       }
 
@@ -273,7 +276,9 @@ function codexParser(sessionId: string): Parser {
       }
       if (rec.type === 'event_msg' && p.type === 'task_complete') {
         const finalText = typeof p.last_agent_message === 'string' && p.last_agent_message ? p.last_agent_message : cur.last?.text;
-        const end = cur.last?.at ?? at;
+        // Never task_complete's own time: it is written after the Stop hook, so a live unit for this turn
+        // is older than it, and a restart would recover the turn again.
+        const end = cur.last?.at ?? cur.lastAt ?? cur.start;
         if (finalText !== undefined && end) {
           const turnId = cur.turnId ?? (typeof p.turn_id === 'string' && p.turn_id ? p.turn_id : undefined);
           turns.push({
@@ -290,6 +295,7 @@ function codexParser(sessionId: string): Parser {
       }
 
       cur.records.push(rec);
+      if (at) cur.lastAt = at;
       if (rec.type !== 'response_item' || p.type !== 'message') return;
       if (p.role === 'user') {
         if (!cur.prompt) {

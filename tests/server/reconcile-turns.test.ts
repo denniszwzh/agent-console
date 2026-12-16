@@ -311,6 +311,24 @@ describe('parseTranscript', () => {
     expect(p.turns.map(pick)).toEqual([{ key: T(2), start: T(1), end: T(2), reply: 'r' }]);
   });
 
+  it('Codex: a turn without a tracked reply ends at its last record before task_complete', async () => {
+    // task_complete is written after the Stop hook: using its time would let a restart duplicate the live unit.
+    const f = write([
+      codexMeta(SID, 'cli', T(0)),
+      codexEvent('task_started', T(1), { turn_id: 't1' }),
+      codexUser('do it', T(2)),
+      codex('response_item', T(3), { type: 'custom_tool_call', name: 'apply_patch', call_id: 'c1', input: '*** Begin Patch\n*** Update File: /codex/a.ts\n*** End Patch' }),
+      codexEvent('task_complete', T(9), { turn_id: 't1', last_agent_message: 'done' }),
+      codexEvent('task_started', T(20), { turn_id: 't2' }),
+      codexEvent('task_complete', T(25), { turn_id: 't2', last_agent_message: 'nothing else' }),
+    ]);
+    const p = await parseTranscript('codex', f, SID);
+    expect(p.turns.map(pick)).toEqual([
+      { key: 't1', start: T(1), end: T(3), reply: 'done' },
+      { key: 't2', start: T(20), end: T(20), reply: 'nothing else' },
+    ]);
+  });
+
   it('Codex source allowlist', async () => {
     const of = async (source: unknown) => parseTranscript('codex', write([codexMeta('other', 'vscode', T(0)), codexMeta(SID, source, T(1))]), SID);
     for (const s of ['cli', 'vscode']) {
