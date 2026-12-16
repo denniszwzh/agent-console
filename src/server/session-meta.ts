@@ -51,6 +51,13 @@ interface FileState {
   /** Bytes of an unfinished last line, completed by the next read. */
   partial: Buffer;
   createdAt?: string;
+  /**
+   * Latest `timestamp` of any record. The file's mtime is not used for this: Claude Code appends
+   * untimed bookkeeping records (cost-state, bridge-session, ...) to old transcripts, which moves the
+   * mtime without any activity in the session.
+   */
+  lastRecordAt?: string;
+  lastRecordMs?: number;
   customTitle?: string;
   aiTitle?: string;
   /** Claude: first `last-prompt` record. */
@@ -81,7 +88,17 @@ function firstPrompt(parts: string[] | undefined): string | undefined {
   return undefined;
 }
 
+/** Remembers the latest record time; records may be out of order, so the largest one wins. */
+function noteRecordTime(s: FileState, rec: Rec): void {
+  if (typeof rec.timestamp !== 'string') return;
+  const ms = Date.parse(rec.timestamp);
+  if (Number.isNaN(ms) || (s.lastRecordMs !== undefined && ms <= s.lastRecordMs)) return;
+  s.lastRecordMs = ms;
+  s.lastRecordAt = new Date(ms).toISOString();
+}
+
 function applyClaude(s: FileState, rec: Rec): void {
+  noteRecordTime(s, rec);
   if (!s.createdAt && typeof rec.timestamp === 'string') s.createdAt = rec.timestamp;
   switch (rec.type) {
     case 'custom-title':
@@ -100,6 +117,7 @@ function applyClaude(s: FileState, rec: Rec): void {
 }
 
 function applyCodex(s: FileState, rec: Rec): void {
+  noteRecordTime(s, rec);
   const payload = rec.payload as Rec | undefined;
   if (rec.type === 'session_meta' && typeof payload?.timestamp === 'string') s.createdAt ??= payload.timestamp;
   if (!s.createdAt && typeof rec.timestamp === 'string') s.createdAt = rec.timestamp;
@@ -168,8 +186,9 @@ export class SessionMetaService {
       file = this.locate(agent, sessionId, knownPath);
       if (!file) return {};
       const st = fs.statSync(file);
-      const meta: SessionMeta = { lastModified: st.mtime.toISOString() };
       const s = this.read(file, st, agent === 'claude' ? applyClaude : applyCodex);
+      // The mtime is only a fallback, for a transcript without any timestamped record.
+      const meta: SessionMeta = { lastModified: s.lastRecordAt ?? st.mtime.toISOString() };
       const title = agent === 'claude' ? (s.customTitle ?? s.aiTitle) : this.codexName(sessionId);
       const prompt = s.lastPrompt ?? s.userText;
       if (title) Object.assign(meta, { title, titleSource: 'agent' });
