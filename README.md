@@ -68,7 +68,7 @@ npm install
 
 `npm install` also builds the server, hooks and panel into `dist/` (the `prepare` script).
 
-Optional check: `npm test` runs the test suite (a few tests call the real `git`).
+Optional check: `npm test` runs the test suite (a few tests call the real `git`). `npm run test:stress` runs the opt-in stress test that checks the server's event loop stays responsive during the start-up recovery (see below).
 
 #### 2. Put the `agent-console` command on your PATH
 
@@ -585,6 +585,24 @@ folder included). Symlinks are not followed, secret-looking names (`.env*`, `*.p
 `auth.json`, `token.json`, SSH keys, `.npmrc`) are left out, and nothing in `~/.claude`, `~/.codex` or the Agent
 Console data folder is scanned. At most 30 files are added per turn, newest first; the panel says how many were left
 out and whether the walk ran out of budget. Deleted files are not listed.
+
+## Turns finished while Agent Console was not running
+
+Hooks only reach the server while it is running, so a turn that finished while it was down would leave no review
+unit. On every start, the server therefore reads the Claude Code and Codex transcripts in the background and
+recreates the missing units. The panel and the hook endpoints are available at once; recovery does not delay them.
+When it ends, the server logs `Recovered N turns in M sessions from transcripts (since ...).`
+
+- Window: the first run looks back 30 days. Later runs start from the last time the server was seen running (it
+  records that every 60 seconds), minus 5 minutes of slack.
+- Skipped: non-interactive sessions (`claude -p` and Agent SDK sessions, whose entrypoint starts with `sdk-`; Codex
+  sessions whose source is not `cli` or `vscode`, such as `codex exec`) and forked sessions. The log lists the
+  skipped Codex sessions.
+- Files: only the newest recovered turn of a session gets a file snapshot, and its file contents are as they are at
+  start-up, not as they were at the end of that turn. Older recovered turns show the reply and the prompts, but no
+  file contents.
+- Recovered units are marked "Recovered" in the panel. They do not trigger notifications.
+- `~/.agent-console/reconcile.json` holds the last-seen time and the transcript files to retry on the next start.
 
 ## Asking questions
 
