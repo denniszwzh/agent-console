@@ -30,7 +30,7 @@ export interface OpenParsedTurn {
 
 export interface ParsedTranscript {
   interactive: boolean;
-  /** Codex `session_meta` source as a label ('object' for non-string values). */
+  /** Codex `session_meta` source as a label ('object' for non-string values, 'unknown' when missing or null). */
   source?: string;
   /** A cwd seen in this session's own records; the fallback for turns without one. */
   cwd?: string;
@@ -45,7 +45,13 @@ export interface ParsedTranscript {
 /** Lines read between yields to the event loop. */
 const YIELD_EVERY = 2000;
 /** Without any "ended" record in the file, an end_turn reply this old counts as ended. */
-const UNMARKED_END_MS = 60_000;
+const NO_MARKERS_END_MS = 60_000;
+/**
+ * In a file that has "ended" records, an end_turn reply at the end of the file without one counts as
+ * ended once this old. The marker only guards against a Stop still in flight at startup; later
+ * duplicates are blocked by reconcile's time rule.
+ */
+const UNMARKED_END_MS = 10 * 60_000;
 /** Codex sources that are interactive sessions (allowlist). */
 const CODEX_INTERACTIVE = new Set(['cli', 'vscode']);
 
@@ -199,7 +205,8 @@ function claudeParser(sessionId: string): Parser {
       let open: OpenParsedTurn | undefined;
       if (cur && !cur.apiError) {
         const last = cur.last;
-        if (!marked && cur.sawEndTurn && last && Date.parse(last.at) < nowMs - UNMARKED_END_MS) close(cur);
+        const grace = marked ? UNMARKED_END_MS : NO_MARKERS_END_MS;
+        if (cur.sawEndTurn && last && Date.parse(last.at) < nowMs - grace) close(cur);
         else open = { since: cur.start, ...(cur.prompt ? { prompt: cur.prompt } : {}), ...(cur.cwd ? { cwd: cur.cwd } : {}) };
       }
       return {
@@ -238,7 +245,7 @@ function codexParser(sessionId: string): Parser {
 
       if (rec.type === 'session_meta') {
         if (p.id !== sessionId) return;
-        source = typeof p.source === 'string' ? p.source : p.source === undefined || p.source === null ? undefined : 'object';
+        source = typeof p.source === 'string' ? p.source : p.source === undefined || p.source === null ? 'unknown' : 'object';
         interactive = typeof p.source === 'string' && CODEX_INTERACTIVE.has(p.source);
         if (typeof p.cwd === 'string' && p.cwd) cwd = p.cwd;
         return;

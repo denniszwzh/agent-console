@@ -86,9 +86,34 @@ describe('parseTranscript', () => {
       summary(T(7)),
       user('second', T(10)),
       assistant('end_turn', T(15), 'a2', 'two'),
-    ]);
+    ], ms(T(15)) + 5_000);
     expect(p.turns.map((t) => t.key)).toEqual(['a1']);
     expect(p.open).toEqual({ since: T(10), prompt: 'second', cwd: '/work' });
+  });
+
+  it('an unmarked end_turn at EOF ends after 10 minutes when the file has markers', async () => {
+    const lines = [
+      user('first', T(0)),
+      assistant('end_turn', T(5), 'a1', 'one'),
+      summary(T(7)),
+      user('second', T(10)),
+      assistant('end_turn', T(15), 'a2', 'two'),
+    ];
+    const early = await claude(lines, ms(T(15)) + 9 * 60_000);
+    expect(early.turns.map((t) => t.key)).toEqual(['a1']);
+    expect(early.open?.since).toBe(T(10));
+
+    const late = await claude(lines, ms(T(15)) + 11 * 60_000);
+    expect(late.turns.map(pick)).toEqual([
+      { key: 'a1', start: T(0), end: T(5), reply: 'one' },
+      { key: 'a2', start: T(10), end: T(15), reply: 'two' },
+    ]);
+    expect(late.open).toBeUndefined();
+
+    // Without end_turn the last turn stays open however old it is.
+    const narration = await claude([...lines.slice(0, 4), assistant('tool_use', T(15), 'a2', 'working')], ms(T(15)) + 60 * 60_000);
+    expect(narration.turns.map((t) => t.key)).toEqual(['a1']);
+    expect(narration.open?.since).toBe(T(10));
   });
 
   it('tool_use narration is not an end', async () => {
@@ -297,6 +322,8 @@ describe('parseTranscript', () => {
     expect(await of('exec')).toMatchObject({ interactive: false, source: 'exec' });
     expect(await of('mcp')).toMatchObject({ interactive: false, source: 'mcp' });
     expect(await of({ subagent: { review: {} } })).toMatchObject({ interactive: false, source: 'object' });
+    expect(await of(undefined)).toMatchObject({ interactive: false, source: 'unknown' });
+    expect(await of(null)).toMatchObject({ interactive: false, source: 'unknown' });
     // Only the session_meta whose id is this session counts.
     const foreign = await parseTranscript('codex', write([codexMeta('other', 'vscode', T(0))]), SID);
     expect(foreign.interactive).toBe(false);
