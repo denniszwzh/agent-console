@@ -7,7 +7,7 @@ import { EventBus } from '../../src/server/events.js';
 import { UnitStore } from '../../src/server/store.js';
 import { SessionQueue } from '../../src/server/session-queue.js';
 import { runStartupRecovery, type StartupDeps } from '../../src/server/reconcile/startup.js';
-import { readReconcileState } from '../../src/server/reconcile/state.js';
+import { readReconcileState, writeReconcileState } from '../../src/server/reconcile/state.js';
 import type { ReviewUnit } from '../../src/shared/types.js';
 
 const MIN = 60_000;
@@ -116,8 +116,75 @@ describe('runStartupRecovery', () => {
     stops.push((await runStartupRecovery(deps)).stopHeartbeat);
     await vi.waitFor(() => expect(store.get('u1')?.prompts).toBeDefined());
     expect(readReconcileState().lastSeenAt).toBeUndefined();
+    // The run is marked as unfinished, so the next start keeps treating later units as live.
+    expect(readReconcileState().pending).toEqual({ startedAt: new Date(startedAtMs).toISOString() });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('boom'));
     expect(logs).toEqual([]);
     activity.close();
+  });
+  const unitAt = (id: string, sid: string, at: string, extra: Partial<ReviewUnit> = {}) =>
+    ({
+      id, agent: 'claude', sessionId: sid, cwd: '/work', createdAt: at,
+      reply: { id: `${id}-r`, kind: 'reply', content: `live ${id}`, blocks: [] }, files: [], threads: [], status: 'open', warnings: [],
+      ...extra,
+    }) as ReviewUnit;
+  const turnLines = (sid: string, name: string, endMin: number) => [
+    userRec(sid, `${name} question`, ago(endMin + 1)),
+    assistantRec(sid, `${name} answer`, ago(endMin), 'end_turn'),
+    stopRec(sid, ago(endMin - 0.1)),
+  ];
+
+  it('a retried file keeps the cutoff of the run that failed it', async () => {
+    // The earlier run started 120 min ago and could not read this file; a live Stop created a unit 60 min ago.
+    const sid = '33333333-3333-4333-8333-333333333333';
+    const f = writeTranscript('proj', sid, [...turnLines(sid, 'a', 150), ...turnLines(sid, 'b', 140), ...turnLines(sid, 'c', 61)]);
+    writeReconcileState({ lastSeenAt: ago(30), retry: [{ path: f, since: ago(180), until: ago(120), attempts: 1 }] });
+    const { store, activity, deps } = setup();
+    store.save(unitAt('live', sid, ago(60)));
+    stops.push((await runStartupRecovery(deps)).stopHeartbeat);
+    expect(store.listBySession(sid).map((u) => u.reply.content)).toEqual(['a answer', 'b answer', 'live live']);
+    expect(readReconcileState().retry).toEqual([]);
+    activity.close();
+  });
+
+  it('after an unfinished run, units saved since it started count as live', async () => {
+    const sid = '44444444-4444-4444-8444-444444444444';
+    const f = writeTranscript('proj', sid, [
+      ...turnLines(sid, 'a', 150),
+      ...turnLines(sid, 'b', 140),
+      ...turnLines(sid, 'c', 90),
+      ...turnLines(sid, 'd', 10),
+    ]);
+    // The previous run started 120 min ago and never finished reconcile; the server ran on for a while.
+    writeReconcileState({ lastSeenAt: ago(180), retry: [], pending: { startedAt: ago(120) } });
+    const { store, activity, files, deps } = setup();
+    files.set(sid, f);
+    store.save(unitAt('live', sid, ago(89.9)));
+    stops.push((await runStartupRecovery(deps)).stopHeartbeat);
+    expect(store.listBySession(sid).map((u) => u.reply.content)).toEqual(['a answer', 'b answer', 'live live', 'd answer']);
+    // A finished run clears the mark.
+    expect(readReconcileState().pending).toBeUndefined();
+    expect(readReconcileState().lastSeenAt).toBeTruthy();
+    activity.close();
+  });
+
+  it('an unfinished run keeps the earliest mark and widens the window to it', async () => {
+    writeReconcileState({ lastSeenAt: ago(60), retry: [], pending: { startedAt: ago(120) } });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { activity, logs, deps } = setup({
+      reconcileFn: async () => {
+        throw new Error('again');
+      },
+    });
+    stops.push((await runStartupRecovery(deps)).stopHeartbeat);
+    expect(readReconcileState().pending).toEqual({ startedAt: ago(120) });
+    expect(logs).toEqual([]);
+
+    const ok = setup({ reconcileFn: async () => ({ turns: 0, sessions: 0, failed: [], excludedSources: {}, open: [] }) });
+    stops.push((await runStartupRecovery(ok.deps)).stopHeartbeat);
+    expect(ok.logs[0]).toContain(`(since ${ago(125)})`);
+    expect(readReconcileState().pending).toBeUndefined();
+    activity.close();
+    ok.activity.close();
   });
 });

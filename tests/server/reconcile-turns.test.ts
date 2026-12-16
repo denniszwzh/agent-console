@@ -116,6 +116,43 @@ describe('parseTranscript', () => {
     expect(narration.open?.since).toBe(T(10));
   });
 
+  it('the end-of-file grace runs from the turn\'s last record, not its last text', async () => {
+    const now = ms(T(100)) + 60 * 60_000;
+    const min = (m: number) => new Date(now - m * 60_000).toISOString();
+    const p = await claude(
+      [
+        user('first', T(0)),
+        assistant('end_turn', T(5), 'a1', 'one'),
+        summary(T(7)),
+        user('second', min(15)),
+        assistant('tool_use', min(11), 'a2', 'two'),
+        toolResult(min(5)),
+        assistant('end_turn', min(1), 'a2-end', undefined),
+      ],
+      now,
+    );
+    expect(p.turns.map((t) => t.key)).toEqual(['a1']);
+    expect(p.open?.since).toBe(min(15));
+    expect(p.pendingEnd).toBe(true);
+
+    // The same with no markers in the file: 60 s from the last record.
+    const bare = await claude([user('go', min(5)), assistant('tool_use', min(3), 'b1', 'text'), assistant('end_turn', min(0.5), 'b2', undefined)], now);
+    expect(bare.turns).toEqual([]);
+    expect(bare.pendingEnd).toBe(true);
+    const later = await claude([user('go', min(5)), assistant('tool_use', min(3), 'b1', 'text'), assistant('end_turn', min(0.5), 'b2', undefined)], now + 60_000);
+    expect(later.turns.map(pick)).toEqual([{ key: 'b1', start: min(5), end: min(3), reply: 'text' }]);
+    expect(later.pendingEnd).toBeUndefined();
+  });
+
+  it('only an ended-looking turn inside the grace is pendingEnd', async () => {
+    const running = await claude([user('go', T(0)), assistant('tool_use', T(5), 'a1', 'Let me look')], ms(T(5)) + 1_000);
+    expect(running.open).toBeDefined();
+    expect(running.pendingEnd).toBeUndefined();
+    const waiting = await claude([user('go', T(0)), assistant('end_turn', T(5), 'a1', 'done')], ms(T(5)) + 1_000);
+    expect(waiting.open).toBeDefined();
+    expect(waiting.pendingEnd).toBe(true);
+  });
+
   it('tool_use narration is not an end', async () => {
     const lines = [user('go', T(0)), assistant('tool_use', T(5), 'a1', 'Let me look'), toolResult(T(6))];
     const p = await claude(lines, ms(T(5)) + 120_000);

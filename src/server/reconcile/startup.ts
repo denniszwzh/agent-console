@@ -7,7 +7,7 @@ import type { SessionQueue } from '../session-queue.js';
 import type { UnitStore } from '../store.js';
 import { findCandidates } from './candidates.js';
 import { reconcile, type ReconcileResult } from './reconcile.js';
-import { readReconcileState, startHeartbeat, windowStartMs } from './state.js';
+import { readReconcileState, startHeartbeat, WINDOW_SLACK_MS, windowStartMs, writeReconcileState } from './state.js';
 
 export interface StartupDeps {
   store: UnitStore;
@@ -32,7 +32,9 @@ const warn = (step: string, e: unknown) => console.warn(`[startup] ${step} faile
  * Everything the server does about the time it was down, in the background: known sessions that are
  * mid-turn, turns finished while down, sessions mid-turn that have no unit yet, and missing prompts.
  * Each step is isolated; the heartbeat starts only when reconcile ran to the end, so a failed run is
- * repeated from the same window next time.
+ * repeated from the same window next time. Before reconcile starts, `pending` records this run's start;
+ * the heartbeat's first write clears it. Left behind, it tells the next start that units created since
+ * then are live units, not the point the sessions were handled to.
  */
 export async function runStartupRecovery(deps: StartupDeps): Promise<{ stopHeartbeat: () => void }> {
   const { store, bus, queue, activity, forks, locate } = deps;
@@ -53,7 +55,22 @@ export async function runStartupRecovery(deps: StartupDeps): Promise<{ stopHeart
     const state = readReconcileState();
     const nowMs = now();
     sinceMs = windowStartMs(state, nowMs);
-    const candidates = await findCandidates({ claudeHome: deps.claudeHome, codexHome: deps.codexHome, sinceMs, retry: state.retry });
+    // An earlier run that never finished: cover its whole window again, and keep its start as the cutoff.
+    const unfinishedMs = state.pending ? Date.parse(state.pending.startedAt) : undefined;
+    if (unfinishedMs !== undefined) sinceMs = Math.min(sinceMs, unfinishedMs - WINDOW_SLACK_MS);
+    try {
+      const startedAt = new Date(Math.min(unfinishedMs ?? Infinity, deps.startedAtMs)).toISOString();
+      writeReconcileState({ ...state, pending: { startedAt } });
+    } catch (e) {
+      warn('reconcile state write', e);
+    }
+    const candidates = await findCandidates({
+      claudeHome: deps.claudeHome,
+      codexHome: deps.codexHome,
+      sinceMs,
+      retry: state.retry,
+      ...(unfinishedMs !== undefined ? { untilMs: unfinishedMs } : {}),
+    });
     result = await run(candidates, { store, bus, queue, forks, startedAtMs: deps.startedAtMs, nowMs });
   } catch (e) {
     warn('transcript reconcile', e);

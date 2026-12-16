@@ -40,15 +40,20 @@ export interface ParsedTranscript {
   prompts: TurnPrompt[];
   /** The turn still running at the end of the file, if any. */
   open?: OpenParsedTurn;
+  /**
+   * The open turn already has an end_turn reply but no "ended" record, and its last record is still inside the
+   * grace period: it may have ended while the server was down, so reconcile reads the file again next start.
+   */
+  pendingEnd?: true;
 }
 
 /** Lines read between yields to the event loop. */
 const YIELD_EVERY = 2000;
-/** Without any "ended" record in the file, an end_turn reply this old counts as ended. */
+/** Without any "ended" record in the file, an end_turn turn counts as ended once its last record is this old. */
 const NO_MARKERS_END_MS = 60_000;
 /**
- * In a file that has "ended" records, an end_turn reply at the end of the file without one counts as
- * ended once this old. The marker only guards against a Stop still in flight at startup; later
+ * In a file that has "ended" records, an end_turn turn at the end of the file without one counts as
+ * ended once its last record is this old. The marker only guards against a Stop still in flight at startup; later
  * duplicates are blocked by reconcile's time rule.
  */
 const UNMARKED_END_MS = 10 * 60_000;
@@ -110,6 +115,8 @@ interface ClaudeTurn {
   sawEndTurn: boolean;
   /** An API-error reply with no end_turn after it: the turn ended without a Stop. */
   apiError: boolean;
+  /** Time of the turn's latest record of this session (the grace at the end of the file runs from it). */
+  lastMs?: number;
 }
 
 function claudeText(rec: Rec): string | undefined {
@@ -142,72 +149,85 @@ function claudeParser(sessionId: string): Parser {
   };
   const begin = (start: string): ClaudeTurn => ({ start, records: [], sawEndTurn: false, apiError: false });
 
-  return {
-    feed(rec, line) {
-      if (rec.sessionId !== sessionId) return;
-      if (entrypoint === undefined && typeof rec.entrypoint === 'string') entrypoint = rec.entrypoint;
-      if (typeof rec.cwd === 'string' && rec.cwd) cwd = rec.cwd;
-      const prompt = claudePrompt(rec);
-      if (prompt) prompts.push(prompt);
-      if (rec.isSidechain === true) return;
+  const consume = (rec: Rec, line: string) => {
+    if (entrypoint === undefined && typeof rec.entrypoint === 'string') entrypoint = rec.entrypoint;
+    if (typeof rec.cwd === 'string' && rec.cwd) cwd = rec.cwd;
+    const prompt = claudePrompt(rec);
+    if (prompt) prompts.push(prompt);
+    if (rec.isSidechain === true) return;
 
-      if (rec.type === 'system') {
-        if (rec.subtype !== 'stop_hook_summary' && rec.subtype !== 'turn_duration') return; // api_error retries included
-        marked = true;
-        // The Stop hook has run: the turn is over (dropped when it has no reply or failed).
-        if (cur) close(cur);
+    if (rec.type === 'system') {
+      if (rec.subtype !== 'stop_hook_summary' && rec.subtype !== 'turn_duration') return; // api_error retries included
+      marked = true;
+      // The Stop hook has run: the turn is over (dropped when it has no reply or failed).
+      if (cur) close(cur);
+      cur = undefined;
+      return;
+    }
+
+    if (rec.type === 'user') {
+      if (isInterruptRecord(line)) {
         cur = undefined;
         return;
       }
-
-      if (rec.type === 'user') {
-        if (isInterruptRecord(line)) {
+      const step = claudeStep(rec);
+      if (step && step !== 'end' && typeof step.start === 'string') {
+        if (cur && (cur.sawEndTurn || cur.apiError)) {
+          // The previous turn ended without a marker (or failed); this record starts a new one.
+          close(cur);
           cur = undefined;
-          return;
         }
-        const step = claudeStep(rec);
-        if (step && step !== 'end' && typeof step.start === 'string') {
-          if (cur && (cur.sawEndTurn || cur.apiError)) {
-            // The previous turn ended without a marker (or failed); this record starts a new one.
-            close(cur);
-            cur = undefined;
-          }
-          if (!cur) cur = begin(step.start);
-          if (!cur.prompt && step.prompt) cur.prompt = step.prompt;
-        }
-        if (cur && typeof rec.cwd === 'string' && rec.cwd) cur.cwd = rec.cwd;
-        return;
+        if (!cur) cur = begin(step.start);
+        if (!cur.prompt && step.prompt) cur.prompt = step.prompt;
       }
+      if (cur && typeof rec.cwd === 'string' && rec.cwd) cur.cwd = rec.cwd;
+      return;
+    }
 
-      if (rec.type !== 'assistant') return;
-      if (!cur) {
-        // A turn can start without a user record.
-        if (typeof rec.timestamp !== 'string') return;
-        cur = begin(rec.timestamp);
-      }
-      cur.records.push(rec);
-      if (typeof rec.cwd === 'string' && rec.cwd) cur.cwd = rec.cwd;
-      if (rec.isApiErrorMessage === true) {
-        cur.apiError = true;
-        return;
-      }
-      const text = claudeText(rec);
-      if (text !== undefined && typeof rec.timestamp === 'string') {
-        cur.last = { at: rec.timestamp, text, key: typeof rec.uuid === 'string' && rec.uuid ? rec.uuid : rec.timestamp };
-      }
-      if (rec.message?.stop_reason === 'end_turn') {
-        cur.sawEndTurn = true;
-        cur.apiError = false;
-      }
+    if (rec.type !== 'assistant') return;
+    if (!cur) {
+      // A turn can start without a user record.
+      if (typeof rec.timestamp !== 'string') return;
+      cur = begin(rec.timestamp);
+    }
+    cur.records.push(rec);
+    if (typeof rec.cwd === 'string' && rec.cwd) cur.cwd = rec.cwd;
+    if (rec.isApiErrorMessage === true) {
+      cur.apiError = true;
+      return;
+    }
+    const text = claudeText(rec);
+    if (text !== undefined && typeof rec.timestamp === 'string') {
+      cur.last = { at: rec.timestamp, text, key: typeof rec.uuid === 'string' && rec.uuid ? rec.uuid : rec.timestamp };
+    }
+    if (rec.message?.stop_reason === 'end_turn') {
+      cur.sawEndTurn = true;
+      cur.apiError = false;
+    }
+  };
+
+  return {
+    feed(rec, line) {
+      if (rec.sessionId !== sessionId) return;
+      consume(rec, line);
+      // Every record from the turn's start on is the turn's, sidechain ones included.
+      const at = typeof rec.timestamp === 'string' ? Date.parse(rec.timestamp) : NaN;
+      if (cur && Number.isFinite(at)) cur.lastMs = Math.max(cur.lastMs ?? -Infinity, at);
     },
 
     finish(nowMs) {
       let open: OpenParsedTurn | undefined;
+      let pendingEnd = false;
       if (cur && !cur.apiError) {
         const last = cur.last;
         const grace = marked ? UNMARKED_END_MS : NO_MARKERS_END_MS;
-        if (cur.sawEndTurn && last && Date.parse(last.at) < nowMs - grace) close(cur);
-        else open = { since: cur.start, ...(cur.prompt ? { prompt: cur.prompt } : {}), ...(cur.cwd ? { cwd: cur.cwd } : {}) };
+        // `end` stays the last text record; the grace runs from the turn's last record of any kind.
+        const lastMs = Math.max(last ? Date.parse(last.at) : -Infinity, cur.lastMs ?? -Infinity);
+        if (cur.sawEndTurn && last && lastMs < nowMs - grace) close(cur);
+        else {
+          open = { since: cur.start, ...(cur.prompt ? { prompt: cur.prompt } : {}), ...(cur.cwd ? { cwd: cur.cwd } : {}) };
+          pendingEnd = cur.sawEndTurn && last !== undefined;
+        }
       }
       return {
         interactive: !(entrypoint ?? '').startsWith('sdk-'),
@@ -215,6 +235,7 @@ function claudeParser(sessionId: string): Parser {
         turns,
         prompts,
         ...(open ? { open } : {}),
+        ...(pendingEnd ? { pendingEnd: true as const } : {}),
       };
     },
   };

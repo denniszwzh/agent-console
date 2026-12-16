@@ -11,7 +11,7 @@ import type { UnitStore } from '../store.js';
 import { announceSuperseded, supersedeOpenUnits } from '../supersede.js';
 import { promptsInWindow } from '../turn-prompts.js';
 import type { Candidate, CandidateFile } from './candidates.js';
-import type { RetryEntry } from './state.js';
+import { MAX_RETRY_ATTEMPTS, type RetryEntry } from './state.js';
 import { parseTranscript, type OpenParsedTurn, type ParsedTranscript, type ParsedTurn } from './turns.js';
 
 /** A session whose transcript ends in a turn that is still running (newer than all of its units). */
@@ -43,7 +43,10 @@ export interface ReconcileDeps {
   /** Shared with the live Stop ingestion: deciding and saving runs in the session's queue. */
   queue: SessionQueue;
   forks?: ForkRegistry;
-  /** Taken before the server started listening; later turns belong to the live Stop hook. */
+  /**
+   * Taken before the server started listening; later turns belong to the live Stop hook. Units created at or
+   * after a session's cutoff (this, or an earlier unfinished run's start carried by its files) are live units.
+   */
   startedAtMs: number;
   nowMs?: number;
   parse?: typeof parseTranscript;
@@ -76,6 +79,11 @@ interface MergedSession {
 const SAVES_PER_TICK = 4;
 
 const iso = (ms: number) => new Date(ms).toISOString();
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function retryEntry(f: CandidateFile, untilMs: number, attempts?: number): RetryEntry {
+  return { path: f.path, since: iso(f.sinceMs), until: iso(untilMs), ...(attempts !== undefined ? { attempts } : {}) };
+}
 
 async function mtimeOf(p: string): Promise<number> {
   try {
@@ -175,76 +183,46 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
   const nowMs = deps.nowMs ?? Date.now();
   const result: ReconcileResult = { turns: 0, sessions: 0, failed: [], excludedSources: {}, open: [] };
 
-  for (const c of candidates) {
-    if (forks?.isForkSession(c.sessionId)) continue;
+  /** Runs in the session's queue: decides which turns are missing and saves them. */
+  const apply = async (c: Candidate, session: MergedSession, cutoffMs: number) => {
+    const units = store.listBySession(c.sessionId);
+    const before = units.filter((u) => Date.parse(u.createdAt) < cutoffMs);
+    const live = units.filter((u) => Date.parse(u.createdAt) >= cutoffMs);
+    const lastBeforeMs = before.reduce((max, u) => Math.max(max, Date.parse(u.createdAt)), -Infinity);
 
-    const read: ReadFile[] = [];
-    const failed: CandidateFile[] = [];
-    for (const file of c.files) {
+    const covered = new Set<MergedTurn>();
+    for (const u of live) {
+      const t = coveredBy(Date.parse(u.createdAt), session);
+      if (t) covered.add(t);
+    }
+    // Turns up to this start, not just up to the cutoff: those that ended while the server was down again
+    // after an unfinished run are missing too; the ones its live units stand for are covered.
+    const keep = session.turns.filter((t) => {
+      const after = Math.max(t.sinceMs, lastBeforeMs);
+      return after < t.endMs && t.endMs < startedAtMs && !covered.has(t);
+    });
+
+    const fallbackCwd = session.cwd ?? units.at(-1)?.cwd;
+    const plan: { t: MergedTurn; cwd: string }[] = [];
+    for (const t of keep) {
+      const cwd = t.turn.cwd ?? t.from.parsed.cwd ?? fallbackCwd;
+      if (!cwd) {
+        console.warn(`[reconcile] skipping a turn of ${c.sessionId} that ended at ${t.turn.end}: no working directory known`);
+        continue;
+      }
+      plan.push({ t, cwd });
+    }
+
+    const created: ReviewUnit[] = [];
+    if (plan.length > 0) {
+      const lastEndMs = plan[plan.length - 1].t.endMs;
+      // A live unit newer than every recovered turn stays the session's open one.
+      const liveIsNewest = live.some((u) => Date.parse(u.createdAt) > lastEndMs);
+      const staled = liveIsNewest ? [] : supersedeOpenUnits(store, c.sessionId);
+
+      // Prompt windows run from the previous unit, existing or recovered.
+      const times = units.map((u) => u.createdAt);
       try {
-        const parsed = await parse(c.agent, file.path, c.sessionId, { nowMs });
-        read.push({ file, parsed, mtimeMs: await mtimeOf(file.path) });
-      } catch (e) {
-        // A retried file may be gone by now: nothing left to recover from it.
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
-        console.warn(`[reconcile] could not read ${file.path}: ${(e as Error).message}`);
-        failed.push(file);
-      }
-    }
-
-    const excluded = read.find((r) => !r.parsed.interactive);
-    if (excluded) {
-      if (c.agent === 'codex') {
-        const label = excluded.parsed.source ?? 'unknown';
-        result.excludedSources[label] = (result.excludedSources[label] ?? 0) + 1;
-      }
-      continue;
-    }
-    if (failed.length > 0) {
-      // Recovering from the readable copies now would move the session's window past the unread copy's
-      // turns; the whole session is retried instead, each file with its own window.
-      for (const f of [...failed, ...read.map((r) => r.file)]) result.failed.push({ path: f.path, since: iso(f.sinceMs) });
-      continue;
-    }
-    if (read.length === 0) continue;
-
-    const session = merge(read);
-    await queue.run(c.sessionId, async () => {
-      const units = store.listBySession(c.sessionId);
-      const before = units.filter((u) => Date.parse(u.createdAt) < startedAtMs);
-      const live = units.filter((u) => Date.parse(u.createdAt) >= startedAtMs);
-      const lastBeforeMs = before.reduce((max, u) => Math.max(max, Date.parse(u.createdAt)), -Infinity);
-
-      const covered = new Set<MergedTurn>();
-      for (const u of live) {
-        const t = coveredBy(Date.parse(u.createdAt), session);
-        if (t) covered.add(t);
-      }
-      const keep = session.turns.filter((t) => {
-        const after = Math.max(t.sinceMs, lastBeforeMs);
-        return after < t.endMs && t.endMs < startedAtMs && !covered.has(t);
-      });
-
-      const fallbackCwd = session.cwd ?? units.at(-1)?.cwd;
-      const plan: { t: MergedTurn; cwd: string }[] = [];
-      for (const t of keep) {
-        const cwd = t.turn.cwd ?? t.from.parsed.cwd ?? fallbackCwd;
-        if (!cwd) {
-          console.warn(`[reconcile] skipping a turn of ${c.sessionId} that ended at ${t.turn.end}: no working directory known`);
-          continue;
-        }
-        plan.push({ t, cwd });
-      }
-
-      const created: ReviewUnit[] = [];
-      if (plan.length > 0) {
-        const lastEndMs = plan[plan.length - 1].t.endMs;
-        // A live unit newer than every recovered turn stays the session's open one.
-        const liveIsNewest = live.some((u) => Date.parse(u.createdAt) > lastEndMs);
-        const staled = liveIsNewest ? [] : supersedeOpenUnits(store, c.sessionId);
-
-        // Prompt windows run from the previous unit, existing or recovered.
-        const times = units.map((u) => u.createdAt);
         for (const [i, { t, cwd }] of plan.entries()) {
           const newest = i === plan.length - 1 && !liveIsNewest;
           let previous: string | undefined;
@@ -259,31 +237,102 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
           // Each save is a synchronous file write: a session with many turns must not hold the event loop.
           if (i % SAVES_PER_TICK === SAVES_PER_TICK - 1) await new Promise((resolve) => setImmediate(resolve));
         }
-
+      } finally {
+        // Announced even when a save failed part-way, so the panel shows what was changed.
         announceSuperseded(staled, bus, forks);
         for (const u of created) bus.emit({ type: 'unit.created', unitId: u.id, sessionId: c.sessionId, recovered: true });
         result.turns += created.length;
-        result.sessions += 1;
+        if (created.length > 0) result.sessions += 1;
       }
+    }
 
-      // Independent of the recovered turns: a running turn newer than every unit shows as responding.
-      const open = session.open;
-      if (open) {
-        const sinceMs = Date.parse(open.turn.since);
-        if ([...units, ...created].every((u) => Date.parse(u.createdAt) < sinceMs)) {
-          const cwd = open.turn.cwd ?? open.from.parsed.cwd ?? fallbackCwd;
-          result.open.push({
-            agent: c.agent,
-            sessionId: c.sessionId,
-            transcriptPath: open.from.file.path,
-            since: open.turn.since,
-            ...(open.turn.prompt ? { prompt: open.turn.prompt } : {}),
-            ...(open.turn.turnId ? { turnId: open.turn.turnId } : {}),
-            ...(cwd ? { cwd } : {}),
-          });
-        }
+    // Independent of the recovered turns: a running turn newer than every unit shows as responding.
+    const open = session.open;
+    if (open) {
+      const sinceMs = Date.parse(open.turn.since);
+      if ([...units, ...created].every((u) => Date.parse(u.createdAt) < sinceMs)) {
+        const cwd = open.turn.cwd ?? open.from.parsed.cwd ?? fallbackCwd;
+        result.open.push({
+          agent: c.agent,
+          sessionId: c.sessionId,
+          transcriptPath: open.from.file.path,
+          since: open.turn.since,
+          ...(open.turn.prompt ? { prompt: open.turn.prompt } : {}),
+          ...(open.turn.turnId ? { turnId: open.turn.turnId } : {}),
+          ...(cwd ? { cwd } : {}),
+        });
       }
-    });
+    }
+  };
+
+  for (const c of candidates) {
+    if (forks?.isForkSession(c.sessionId)) continue;
+
+    // Units created at or after the cutoff are live; before it, the latest unit marks how far the session
+    // was handled. An earlier run that did not finish this session left its own start as the cutoff, so
+    // live units created while it ran are not mistaken for that point.
+    const cutoffMs = Math.min(startedAtMs, ...c.files.map((f) => f.untilMs ?? Infinity));
+
+    const read: ReadFile[] = [];
+    const failed: { file: CandidateFile; attempts: number }[] = [];
+    for (const file of c.files) {
+      try {
+        const parsed = await parse(c.agent, file.path, c.sessionId, { nowMs });
+        read.push({ file, parsed, mtimeMs: await mtimeOf(file.path) });
+      } catch (e) {
+        // A retried file may be gone by now: nothing left to recover from it.
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        const attempts = (file.attempts ?? 0) + 1;
+        if (attempts >= MAX_RETRY_ATTEMPTS) {
+          // Given up: the session is recovered from its readable copies.
+          console.warn(`[reconcile] giving up on ${file.path} after ${attempts} failed reads: ${messageOf(e)}`);
+          continue;
+        }
+        console.warn(`[reconcile] could not read ${file.path}: ${messageOf(e)}`);
+        failed.push({ file, attempts });
+      }
+    }
+
+    const excluded = read.find((r) => !r.parsed.interactive);
+    if (excluded) {
+      if (c.agent === 'codex') {
+        const label = excluded.parsed.source ?? 'unknown';
+        result.excludedSources[label] = (result.excludedSources[label] ?? 0) + 1;
+      }
+      continue;
+    }
+    if (failed.length > 0) {
+      // Recovering from the readable copies now would move the session's window past the unread copy's
+      // turns; the whole session is retried instead, each file with its own window.
+      for (const f of failed) result.failed.push(retryEntry(f.file, cutoffMs, f.attempts));
+      for (const r of read) result.failed.push(retryEntry(r.file, cutoffMs));
+      continue;
+    }
+    if (read.length === 0) continue;
+
+    const session = merge(read);
+    try {
+      await queue.run(c.sessionId, () => apply(c, session, cutoffMs));
+    } catch (e) {
+      // One session must not stop the others; it is tried again on the next start.
+      console.warn(`[reconcile] could not recover session ${c.sessionId}: ${messageOf(e)}`);
+      for (const r of read) {
+        const attempts = (r.file.attempts ?? 0) + 1;
+        if (attempts >= MAX_RETRY_ATTEMPTS) console.warn(`[reconcile] giving up on ${r.file.path} after ${attempts} failed attempts`);
+        else result.failed.push(retryEntry(r.file, cutoffMs, attempts));
+      }
+      continue;
+    }
+
+    // A turn that looks ended but is still inside the parse's grace period is not recovered now. Should no
+    // Stop arrive for it, the next start reads the file again from that turn's start (with this cutoff, so
+    // a live unit for it still counts as live).
+    for (const r of read) {
+      const open = r.parsed.open;
+      if (!r.parsed.pendingEnd || !open) continue;
+      const sinceMs = Date.parse(open.since);
+      result.failed.push(retryEntry({ path: r.file.path, sinceMs: Number.isFinite(sinceMs) ? sinceMs : r.file.sinceMs }, cutoffMs));
+    }
   }
 
   return result;

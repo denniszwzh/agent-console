@@ -9,6 +9,10 @@ export interface CandidateFile {
   path: string;
   /** Window start for this file (retry entries keep their own). */
   sinceMs: number;
+  /** Cutoff of an earlier run that did not finish this file (retry entry or unfinished run). */
+  untilMs?: number;
+  /** Failed reads so far (retry entries only). */
+  attempts?: number;
 }
 
 export interface Candidate {
@@ -19,17 +23,25 @@ export interface Candidate {
 
 const TAIL_BYTES = 64 * 1024;
 
+const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
+
 async function entries(dir: string): Promise<{ name: string; dir: boolean; file: boolean }[]> {
   try {
     const list = await fsp.readdir(dir, { withFileTypes: true });
     return list.map((d) => ({ name: d.name, dir: d.isDirectory(), file: d.isFile() }));
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(`[reconcile] could not list ${dir}: ${codeOf(e)}`);
     return [];
   }
 }
 
-/** Timestamp of the last record that has one, within the last 64 KB of the file. */
-async function lastRecordTime(file: string): Promise<number | undefined> {
+type TailTime = { ms: number } | { none: 'small' | 'large' } | { error: unknown };
+
+/**
+ * Timestamp of the last record that has one, within the last 64 KB of the file. `large` means no timestamp
+ * was found but the file is longer than the tail (its last record may be larger than 64 KB).
+ */
+async function lastRecordTime(file: string): Promise<TailTime> {
   let handle: fsp.FileHandle | undefined;
   try {
     handle = await fsp.open(file, 'r');
@@ -44,34 +56,40 @@ async function lastRecordTime(file: string): Promise<number | undefined> {
       try {
         const ts = (JSON.parse(lines[i]) as { timestamp?: unknown }).timestamp;
         const ms = typeof ts === 'string' ? Date.parse(ts) : NaN;
-        if (Number.isFinite(ms)) return ms;
+        if (Number.isFinite(ms)) return { ms };
       } catch {
         // Partial or damaged line: try the previous one.
       }
     }
-  } catch {
-    // Unreadable now: the caller treats it as no timestamp.
+    return { none: start > 0 ? 'large' : 'small' };
+  } catch (e) {
+    return { error: e };
   } finally {
     await handle?.close().catch(() => undefined);
   }
-  return undefined;
 }
 
 export async function findCandidates(opts: {
   claudeHome: string;
   codexHome: string;
   sinceMs: number;
+  /** Start of an earlier run that never finished: the cutoff for every file. */
+  untilMs?: number;
   retry: RetryEntry[];
 }): Promise<Candidate[]> {
   const groups = new Map<string, Candidate>();
-  const add = (agent: AgentKind, sessionId: string, file: string, sinceMs: number) => {
+  const add = (agent: AgentKind, sessionId: string, file: string, sinceMs: number, extra: { untilMs?: number; attempts?: number } = {}) => {
     if (!isSafeId(sessionId)) return;
     const key = `${agent}:${sessionId}`;
     let c = groups.get(key);
     if (!c) groups.set(key, (c = { agent, sessionId, files: [] }));
-    const known = c.files.find((f) => f.path === file);
-    if (known) known.sinceMs = Math.min(known.sinceMs, sinceMs);
-    else c.files.push({ path: file, sinceMs });
+    const untils = [opts.untilMs, extra.untilMs].filter((v): v is number => v !== undefined);
+    let f = c.files.find((x) => x.path === file);
+    if (f) f.sinceMs = Math.min(f.sinceMs, sinceMs);
+    else c.files.push((f = { path: file, sinceMs }));
+    if (f.untilMs !== undefined) untils.push(f.untilMs);
+    if (untils.length > 0) f.untilMs = Math.min(...untils);
+    if (extra.attempts !== undefined) f.attempts = Math.max(f.attempts ?? 0, extra.attempts);
   };
 
   // Claude: <claudeHome>/projects/<project>/<session>.jsonl, top level only.
@@ -84,7 +102,9 @@ export async function findCandidates(opts: {
       const file = path.join(dir, f.name);
       try {
         if ((await fsp.stat(file)).mtimeMs < opts.sinceMs) continue;
-      } catch {
+      } catch (e) {
+        // Gone since the listing: nothing to recover.
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(`[reconcile] could not stat ${file}: ${codeOf(e)}`);
         continue;
       }
       add('claude', f.name.slice(0, -'.jsonl'.length), file, opts.sinceMs);
@@ -105,7 +125,16 @@ export async function findCandidates(opts: {
           if (!id) continue;
           const file = path.join(dir, f.name);
           const last = await lastRecordTime(file);
-          if (last !== undefined && last >= opts.sinceMs) add('codex', id, file, opts.sinceMs);
+          if ('ms' in last) {
+            if (last.ms >= opts.sinceMs) add('codex', id, file, opts.sinceMs);
+          } else if ('none' in last) {
+            // A last record larger than the tail: the parse and the time rules decide.
+            if (last.none === 'large') add('codex', id, file, opts.sinceMs);
+          } else if ((last.error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            // Listed anyway: reconcile reads it again and puts it on the retry list if that fails too.
+            console.warn(`[reconcile] could not read the end of ${file}: ${codeOf(last.error)}`);
+            add('codex', id, file, opts.sinceMs);
+          }
         }
       }
     }
@@ -114,11 +143,13 @@ export async function findCandidates(opts: {
   // Retry files are always listed, with their own window start.
   for (const r of opts.retry) {
     const since = Date.parse(r.since);
+    const until = r.until !== undefined ? Date.parse(r.until) : NaN;
+    const extra = { ...(Number.isFinite(until) ? { untilMs: until } : {}), ...(r.attempts !== undefined ? { attempts: r.attempts } : {}) };
     const base = path.basename(r.path);
     const codexId = ROLLOUT_NAME.exec(base)?.[1];
-    if (codexId) add('codex', codexId, r.path, Number.isFinite(since) ? since : opts.sinceMs);
+    if (codexId) add('codex', codexId, r.path, Number.isFinite(since) ? since : opts.sinceMs, extra);
     else if (base.endsWith('.jsonl')) {
-      add('claude', base.slice(0, -'.jsonl'.length), r.path, Number.isFinite(since) ? since : opts.sinceMs);
+      add('claude', base.slice(0, -'.jsonl'.length), r.path, Number.isFinite(since) ? since : opts.sinceMs, extra);
     }
   }
 

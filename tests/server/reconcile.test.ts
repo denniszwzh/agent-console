@@ -7,7 +7,7 @@ import { EventBus } from '../../src/server/events.js';
 import { SessionQueue } from '../../src/server/session-queue.js';
 import { reconcile, type ReconcileDeps } from '../../src/server/reconcile/reconcile.js';
 import type { ParsedTranscript, ParsedTurn } from '../../src/server/reconcile/turns.js';
-import type { Candidate } from '../../src/server/reconcile/candidates.js';
+import type { Candidate, CandidateFile } from '../../src/server/reconcile/candidates.js';
 import type { AgentKind, ReviewUnit, ServerEvent, Thread, ThreadStatus } from '../../src/shared/types.js';
 
 const STARTED = Date.parse('2026-12-10T12:00:00.000Z');
@@ -44,7 +44,7 @@ function parsed(turns: ParsedTurn[], extra: Partial<ParsedTranscript> = {}): Par
   return { interactive: true, cwd: '/work', turns, prompts: [], ...extra };
 }
 
-function candidate(sessionId: string, files: (string | { path: string; sinceMs: number })[], agent: AgentKind = 'claude'): Candidate {
+function candidate(sessionId: string, files: (string | CandidateFile)[], agent: AgentKind = 'claude'): Candidate {
   return { agent, sessionId, files: files.map((f) => (typeof f === 'string' ? { path: f, sinceMs: WINDOW } : f)) };
 }
 
@@ -435,7 +435,7 @@ describe('reconcile', () => {
 
     const result = await reconcile([candidate('s-bad', [{ path: bad, sinceMs: since }]), candidate('s1', [good, gone])], deps);
 
-    expect(result.failed).toEqual([{ path: bad, since: atMs(since) }]);
+    expect(result.failed).toEqual([{ path: bad, since: atMs(since), until: atMs(STARTED), attempts: 1 }]);
     expect(store.listBySession('s1').map((u) => u.reply.content)).toEqual(['reply k1']);
     expect(result).toMatchObject({ turns: 1, sessions: 1 });
   });
@@ -452,9 +452,152 @@ describe('reconcile', () => {
     // Recovering from the readable copy now would move the session's window past the unread copy's turns.
     expect(store.listBySession('s1')).toEqual([]);
     expect(result.failed).toEqual([
-      { path: bad, since: atMs(WINDOW) },
-      { path: good, since: atMs(WINDOW) },
+      { path: bad, since: atMs(WINDOW), until: atMs(STARTED), attempts: 1 },
+      { path: good, since: atMs(WINDOW), until: atMs(STARTED) },
     ]);
+  });
+
+  it('a session that cannot be saved goes to the retry list and the others continue', async () => {
+    const bad = file('bad');
+    const good = file('good');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { store, deps } = setup(parseFrom({ [bad]: parsed([turn('b1', 20), turn('b2', 10)]), [good]: parsed([turn('k1', 10)]) }));
+    const save = store.save.bind(store);
+    vi.spyOn(store, 'save').mockImplementation((u) => {
+      if (u.sessionId === 's-bad') throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      save(u);
+    });
+    const since = STARTED - 5 * 3_600_000;
+
+    const result = await reconcile([candidate('s-bad', [{ path: bad, sinceMs: since }]), candidate('s1', [good])], deps);
+
+    expect(store.listBySession('s1').map((u) => u.reply.content)).toEqual(['reply k1']);
+    expect(result.failed).toEqual([{ path: bad, since: atMs(since), until: atMs(STARTED), attempts: 1 }]);
+    expect(result).toMatchObject({ turns: 1, sessions: 1 });
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/s-bad.*EPERM/));
+  });
+
+  it('units saved after an earlier run started count as live, not as the resume point', async () => {
+    // The earlier run started at T0 and could not read this session; it kept running for a while and a live
+    // Stop created a unit; then the server was down again until STARTED.
+    const T0 = STARTED - 2 * 3_600_000;
+    const f = file('s1');
+    const p = parsed([
+      turn('k1', 150), // ended T0 - 30 min, offline
+      turn('k2', 140), // ended T0 - 20 min, offline
+      { ...turn('k3', 0), start: atMs(T0 + 58 * 60_000), end: atMs(T0 + 59 * 60_000) }, // live Stop below
+      turn('k4', 10), // ended after the earlier run stopped, offline
+    ]);
+    const { store, deps } = setup(parseFrom({ [f]: p }));
+    const live = unit('live', atMs(T0 + 60 * 60_000), { status: 'open' });
+    store.save(live);
+
+    const result = await reconcile([candidate('s1', [{ path: f, sinceMs: WINDOW, untilMs: T0 }])], deps);
+
+    expect(recovered(store).map((u) => [u.reply.content, u.status])).toEqual([
+      ['reply k1', 'stale'],
+      ['reply k2', 'stale'],
+      ['reply k4', 'open'],
+    ]);
+    expect(store.get('live')!.status).toBe('stale');
+    expect(store.get('live')!.reply).toEqual(live.reply);
+    expect(result.turns).toBe(3);
+  });
+
+  it('the cutoff is the earliest of the copies and is kept on the retry list', async () => {
+    const T0 = STARTED - 2 * 3_600_000;
+    const bad = file('bad');
+    const good = file('good');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { deps } = setup(parseFrom({ [bad]: new Error('EBUSY: busy'), [good]: parsed([turn('k1', 10)]) }));
+
+    const result = await reconcile([candidate('s1', [{ path: bad, sinceMs: WINDOW, untilMs: T0, attempts: 2 }, good])], deps);
+
+    expect(result.failed).toEqual([
+      { path: bad, since: atMs(WINDOW), until: atMs(T0), attempts: 3 },
+      { path: good, since: atMs(WINDOW), until: atMs(T0) },
+    ]);
+  });
+
+  it('a file that fails a fifth time is given up and the session recovers from the readable copies', async () => {
+    const bad = file('bad');
+    const good = file('good');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { store, deps } = setup(parseFrom({ [bad]: new Error('EBUSY: busy'), [good]: parsed([turn('k1', 10)]) }));
+
+    const result = await reconcile([candidate('s1', [{ path: bad, sinceMs: WINDOW, attempts: 4 }, good])], deps);
+
+    expect(result.failed).toEqual([]);
+    expect(store.listBySession('s1').map((u) => u.reply.content)).toEqual(['reply k1']);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/giving up.*bad\.jsonl/i));
+  });
+
+  it('a turn that looks ended but is still in its grace is retried on the next start', async () => {
+    const sid = '11111111-2222-3333-4444-666666666666';
+    const f = file(sid);
+    const rec = (o: Record<string, unknown>) => JSON.stringify({ sessionId: sid, cwd: dir, ...o });
+    fs.writeFileSync(
+      f,
+      [
+        rec({ type: 'user', timestamp: ago(30), message: { role: 'user', content: 'first' } }),
+        rec({ type: 'assistant', timestamp: ago(29), uuid: 'a1', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'one' }] } }),
+        rec({ type: 'system', subtype: 'stop_hook_summary', timestamp: ago(28.9) }),
+        rec({ type: 'user', timestamp: ago(5), message: { role: 'user', content: 'second' } }),
+        rec({ type: 'assistant', timestamp: ago(2), uuid: 'a2', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'two' }] } }),
+      ].join('\n') + '\n',
+    );
+    const { store, deps } = setup(undefined as never);
+    delete deps.parse;
+    const first = await reconcile([candidate(sid, [f])], deps);
+    expect(store.listBySession(sid).map((u) => u.reply.content)).toEqual(['one']);
+    expect(first.failed).toEqual([{ path: f, since: ago(5), until: atMs(STARTED) }]);
+
+    // Next start, an hour later, with no Stop in between: only the retry entry lists the file.
+    const later = STARTED + 3_600_000;
+    const e = first.failed[0];
+    const second = await reconcile([candidate(sid, [{ path: e.path, sinceMs: Date.parse(e.since), untilMs: Date.parse(e.until!) }])], {
+      ...deps,
+      startedAtMs: later,
+      nowMs: later,
+    });
+
+    expect(store.listBySession(sid).map((u) => [u.reply.content, u.status])).toEqual([
+      ['one', 'stale'],
+      ['two', 'open'],
+    ]);
+    expect(second.failed).toEqual([]);
+  });
+
+  it('a turn retried for its grace is not duplicated when its Stop arrived live', async () => {
+    const sid = '11111111-2222-3333-4444-777777777777';
+    const f = file(sid);
+    const rec = (o: Record<string, unknown>) => JSON.stringify({ sessionId: sid, cwd: dir, ...o });
+    fs.writeFileSync(
+      f,
+      [
+        rec({ type: 'user', timestamp: ago(30), message: { role: 'user', content: 'first' } }),
+        rec({ type: 'assistant', timestamp: ago(29), uuid: 'a1', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'one' }] } }),
+        rec({ type: 'system', subtype: 'stop_hook_summary', timestamp: ago(28.9) }),
+        rec({ type: 'user', timestamp: ago(5), message: { role: 'user', content: 'second' } }),
+        rec({ type: 'assistant', timestamp: ago(2), uuid: 'a2', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'two' }] } }),
+      ].join('\n') + '\n',
+    );
+    const { store, deps } = setup(undefined as never);
+    delete deps.parse;
+    const first = await reconcile([candidate(sid, [f])], deps);
+    expect(first.failed).toHaveLength(1);
+    // The Stop hook ran right after startup.
+    store.save(unit('live', atMs(STARTED + 10_000), { sessionId: sid, status: 'open' }));
+
+    const later = STARTED + 3_600_000;
+    const e = first.failed[0];
+    await reconcile([candidate(sid, [{ path: e.path, sinceMs: Date.parse(e.since), untilMs: Date.parse(e.until!) }])], {
+      ...deps,
+      startedAtMs: later,
+      nowMs: later,
+    });
+
+    expect(store.listBySession(sid).map((u) => u.reply.content)).toEqual(['one', 'live live']);
   });
 
   it('a turn without any cwd is skipped', async () => {

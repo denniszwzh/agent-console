@@ -49,6 +49,37 @@ describe('reconcile state', () => {
     expect(readReconcileState()).toEqual({ lastSeenAt: '2026-12-15T10:00:00.000Z', retry: [] });
   });
 
+  it('round-trips until, attempts and pending', () => {
+    const s = {
+      lastSeenAt: '2026-12-15T10:00:00.000Z',
+      retry: [{ path: '/a.jsonl', since: '2026-12-01T00:00:00.000Z', until: '2026-12-14T00:00:00.000Z', attempts: 3 }],
+      pending: { startedAt: '2026-12-15T09:00:00.000Z' },
+    };
+    writeReconcileState(s);
+    expect(readReconcileState()).toEqual(s);
+  });
+
+  it('drops an invalid until, attempts or pending', () => {
+    fs.writeFileSync(
+      file(),
+      JSON.stringify({
+        retry: [{ path: '/a.jsonl', since: '2026-12-01T00:00:00.000Z', until: 'soon', attempts: -1 }],
+        pending: { startedAt: 42 },
+      }),
+    );
+    expect(readReconcileState()).toEqual({ retry: [{ path: '/a.jsonl', since: '2026-12-01T00:00:00.000Z' }] });
+  });
+
+  it('the heartbeat clears pending', () => {
+    vi.useFakeTimers();
+    writeReconcileState({ retry: [], pending: { startedAt: '2026-12-15T09:00:00.000Z' } });
+    const stop = startHeartbeat([], HEARTBEAT_MS, () => Date.parse('2026-12-16T00:00:00Z'));
+    expect(readReconcileState().pending).toBeUndefined();
+    vi.advanceTimersByTime(HEARTBEAT_MS);
+    expect(readReconcileState().pending).toBeUndefined();
+    stop();
+  });
+
   it('heartbeat writes lastSeenAt and keeps retry', () => {
     vi.useFakeTimers();
     let t = Date.parse('2026-12-16T00:00:00Z');
