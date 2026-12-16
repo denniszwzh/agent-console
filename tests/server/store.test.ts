@@ -36,6 +36,19 @@ function makeUnit(id: string, sessionId: string, createdAt: string): ReviewUnit 
 }
 
 describe('UnitStore', () => {
+  it('needsPrompts answers from the index, for the constructor and after save', () => {
+    const seed = new UnitStore();
+    seed.save(makeUnit('a', 'with', '2026-01-01T00:00:00.000Z'));
+    seed.save({ ...makeUnit('b', 'with', '2026-01-02T00:00:00.000Z'), prompts: [] });
+    seed.save({ ...makeUnit('c', 'done', '2026-01-03T00:00:00.000Z'), prompts: [] });
+    const store = new UnitStore();
+    expect(store.needsPrompts('with')).toBe(true);
+    expect(store.needsPrompts('done')).toBe(false);
+    expect(store.needsPrompts('unknown')).toBe(false);
+    store.save({ ...makeUnit('a', 'with', '2026-01-01T00:00:00.000Z'), prompts: [] });
+    expect(store.needsPrompts('with')).toBe(false);
+  });
+
   it('saves and reloads a unit', () => {
     const unit = makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z');
     new UnitStore().save(unit);
