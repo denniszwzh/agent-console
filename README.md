@@ -596,13 +596,16 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
 - Window: the first run looks back 30 days. Later runs start from the last time the server was seen running (it
   records that every 60 seconds), minus 5 minutes of slack.
 - Skipped: non-interactive sessions (`claude -p` and Agent SDK sessions, whose entrypoint starts with `sdk-`; Codex
-  sessions whose source is not `cli` or `vscode`, such as `codex exec`) and forked sessions. The log lists the
-  skipped Codex sessions.
-- Files: only the newest recovered turn of a session gets a file snapshot, and its file contents are as they are at
-  start-up, not as they were at the end of that turn. Older recovered turns show the reply and the prompts, but no
-  file contents.
+  sessions whose source is not `cli` or `vscode`, such as `codex exec`) and forked sessions. The log counts the
+  skipped Codex sessions by source (for example `exec=1`). A turn with no known working directory is skipped too.
+- Files: only the newest recovered turn of a session gets a file snapshot, and only when the session has no newer
+  live turn. The snapshot shows the file contents as they are at start-up, not as they were at the end of that turn.
+  Other recovered turns show the reply and the prompts, and the panel says "Contents were not saved for this
+  recovered turn." instead of file contents.
+- A turn still running when Agent Console starts is not recovered at that start. It shows as responding and is
+  captured by the `Stop` hook when it ends (or by a later start, if the server is down again by then).
 - Recovered units are marked "Recovered" in the panel. They do not trigger notifications.
-- `~/.agent-console/reconcile.json` holds the last-seen time and the transcript files to retry on the next start.
+- `~/.agent-console/reconcile.json` holds the last-seen time and the transcript files to retry on the next start (a transcript that cannot be read is retried).
 
 ## Asking questions
 
