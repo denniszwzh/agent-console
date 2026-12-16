@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentAdapter, AgentEvent, RunRequest } from '../../src/agents/adapter.js';
@@ -926,5 +926,56 @@ describe('ThreadEngine stop', () => {
     expect(missing.statusCode).toBe(404);
     const del = await app.inject({ method: 'DELETE', url: `/api/threads/${t.id}`, headers });
     expect(del.statusCode).toBe(204);
+  });
+});
+
+describe('ThreadEngine startup', () => {
+  it('reads only the units that have a run to unstick', () => {
+    const store = new UnitStore();
+    const thread = (id: string, status: string, sessionId?: string) =>
+      ({ id, anchor, status, sessionId, messages: [] }) as unknown as ReviewUnit['threads'][number];
+    makeUnit(store, { id: 'calm', sessionId: 's1', threads: [thread('t1', 'awaiting', 'fork-a')] });
+    makeUnit(store, { id: 'stuck', sessionId: 's2', threads: [thread('t2', 'answering', 'fork-b')] });
+    const get = vi.spyOn(store, 'get');
+    const list = vi.spyOn(store, 'listBySession');
+    const engine = new ThreadEngine(store, new EventBus(), {}, 3);
+    expect(list).not.toHaveBeenCalled();
+    expect(get.mock.calls.map((c) => c[0])).toEqual(['stuck']);
+    get.mockRestore();
+    list.mockRestore();
+    expect(engine.isForkSession('fork-a')).toBe(true);
+    expect(engine.isForkSession('fork-b')).toBe(true);
+    expect(engine.getThread('t1').status).toBe('awaiting');
+    expect(engine.getThread('t2')).toMatchObject({ status: 'error', error: 'Interrupted by server restart' });
+  });
+
+  it('starts the same from a persisted index as from a full read', () => {
+    const seed = new UnitStore();
+    const thread = (id: string, status: string, sessionId?: string) =>
+      ({ id, anchor, status, sessionId, messages: [] }) as unknown as ReviewUnit['threads'][number];
+    makeUnit(seed, { id: 'calm', sessionId: 's1', threads: [thread('t1', 'awaiting', 'fork-a')] });
+    makeUnit(seed, { id: 'stuck', sessionId: 's2', threads: [thread('t2', 'answering', 'fork-b')] });
+    // Old mtimes, recorded by a full read, so the next store trusts its index.
+    const old = new Date(Date.now() - 60_000);
+    for (const n of ['calm.json', 'stuck.json']) utimesSync(join(home, 'units', n), old, old);
+    new UnitStore();
+    const store = new UnitStore();
+    const get = vi.spyOn(store, 'get');
+    const engine = new ThreadEngine(store, new EventBus(), {}, 3);
+    expect(get.mock.calls.map((c) => c[0])).toEqual(['stuck']);
+    get.mockRestore();
+    expect(engine.isForkSession('fork-a')).toBe(true);
+    expect(engine.isForkSession('fork-b')).toBe(true);
+    expect(engine.getThread('t1').status).toBe('awaiting');
+    expect(new UnitStore().get('stuck')!.threads[0]).toMatchObject({ status: 'error', error: 'Interrupted by server restart' });
+  });
+
+  it('maps a thread id found in two units to the newer one, as the listing order gives', () => {
+    const store = new UnitStore();
+    const thread = (status: string) => ({ id: 'dup', anchor, status, messages: [] }) as unknown as ReviewUnit['threads'][number];
+    makeUnit(store, { id: 'older', sessionId: 's1', createdAt: '2026-01-01T00:00:00.000Z', threads: [thread('awaiting')] });
+    makeUnit(store, { id: 'newer', sessionId: 's1', createdAt: '2026-01-02T00:00:00.000Z', threads: [thread('error')] });
+    const engine = new ThreadEngine(store, new EventBus(), {}, 3);
+    expect(engine.getThread('dup').status).toBe('error');
   });
 });
