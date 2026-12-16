@@ -8,7 +8,7 @@ import { isSkippedClaudeRecord, userTextParts } from './turn-prompts.js';
 /** How much of a transcript's end is read to find the current turn. */
 const TAIL_BYTES = 4 * 1024 * 1024;
 /** Only transcripts changed this recently can hold a turn still running (the tracker drops quieter ones too). */
-const RECENT_MS = 60 * 60 * 1000;
+export const RECENT_MS = 60 * 60 * 1000;
 
 /** A turn the transcript shows as started and not yet ended. */
 export interface OpenTurn {
@@ -21,9 +21,9 @@ export interface OpenTurn {
 type Rec = Record<string, any>;
 
 /** User records Claude Code writes for things that do not run the model: shell mode and local commands. */
-const NOT_A_TURN = /^<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat|command-name|command-message|command-args)[\s>]/;
+export const NOT_A_TURN = /^<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat|command-name|command-message|command-args)[\s>]/;
 
-function claudeStep(rec: Rec): { start?: string; prompt?: string } | 'end' | undefined {
+export function claudeStep(rec: Rec): { start?: string; prompt?: string } | 'end' | undefined {
   if (rec.isSidechain === true) return undefined;
   if (rec.type === 'system' && (rec.subtype === 'stop_hook_summary' || rec.subtype === 'turn_duration')) return 'end';
   if (rec.type === 'assistant' && rec.message?.stop_reason === 'end_turn') return 'end';

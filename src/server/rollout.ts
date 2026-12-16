@@ -67,29 +67,33 @@ export function findChangedFilesCodex(rolloutPath: string): string[] {
         }
       }
     }
-    const turn = entries.slice(start + 1);
-    const structured = fileChangePaths(turn);
-    if (structured.length > 0) return structured;
-    const rejected = new Set<string>();
-    for (const e of turn) {
-      const p = e.payload;
-      if (e.type === 'response_item' && p?.type === 'custom_tool_call_output' && typeof p.call_id === 'string' && isRejection(p.output)) {
-        rejected.add(p.call_id);
-      }
-    }
-    const seen = new Set<string>();
-    for (const e of turn) {
-      const p = e.payload;
-      if (e.type !== 'response_item' || p?.type !== 'custom_tool_call' || p.name !== 'apply_patch') continue;
-      if (typeof p.call_id === 'string' && rejected.has(p.call_id)) continue;
-      if (typeof p.input !== 'string') continue;
-      for (const line of p.input.split(/\r?\n/)) {
-        const m = PATCH_PATH.exec(line);
-        if (m) seen.add(m[1]);
-      }
-    }
-    return [...seen];
+    return editedPathsCodex(entries.slice(start + 1));
   } catch {
     return [];
   }
+}
+
+/** Edited paths within the records of one turn: structured `FileChange` first, else parsed `apply_patch`. */
+export function editedPathsCodex(turn: JsonlEntry[]): string[] {
+  const structured = fileChangePaths(turn);
+  if (structured.length > 0) return structured;
+  const rejected = new Set<string>();
+  for (const e of turn) {
+    const p = e.payload;
+    if (e.type === 'response_item' && p?.type === 'custom_tool_call_output' && typeof p.call_id === 'string' && isRejection(p.output)) {
+      rejected.add(p.call_id);
+    }
+  }
+  const seen = new Set<string>();
+  for (const e of turn) {
+    const p = e.payload;
+    if (e.type !== 'response_item' || p?.type !== 'custom_tool_call' || p.name !== 'apply_patch') continue;
+    if (typeof p.call_id === 'string' && rejected.has(p.call_id)) continue;
+    if (typeof p.input !== 'string') continue;
+    for (const line of p.input.split(/\r?\n/)) {
+      const m = PATCH_PATH.exec(line);
+      if (m) seen.add(m[1]);
+    }
+  }
+  return [...seen];
 }
