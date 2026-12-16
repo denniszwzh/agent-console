@@ -48,7 +48,7 @@ describe('SessionMetaService (Claude)', () => {
     );
     const meta = svc().describe('claude', 's1');
     expect(meta).toMatchObject({ title: '自訂名稱', titleSource: 'agent', createdAt: '2026-11-15T01:00:00.000Z' });
-    expect(meta.lastModified).toBe(statSync(f).mtime.toISOString());
+    expect(meta.lastModified).toBe('2026-11-15T01:00:00.000Z');
   });
 
   it('falls back to the first prompt', () => {
@@ -154,6 +154,27 @@ describe('SessionMetaService (Claude)', () => {
   it('refuses unsafe session ids', () => {
     expect(svc().describe('claude', '../etc')).toEqual({});
   });
+
+  it('dates the session by its last timestamped record, not by bookkeeping appended later', () => {
+    // Claude Code appends records without a timestamp (cost-state, bridge-session, ...) to old
+    // transcripts; those touch the file's mtime but are not activity.
+    const f = claudeFile('s1');
+    writeFileSync(
+      f,
+      line({ type: 'user', timestamp: '2026-11-15T01:00:00.000Z', message: { role: 'user', content: '舊的工作' } }) +
+        line({ type: 'assistant', timestamp: '2026-11-15T02:30:00.000Z', message: { role: 'assistant', content: [] } }) +
+        line({ type: 'cost-state' }) +
+        line({ type: 'bridge-session' }),
+    );
+    const s = svc();
+    expect(s.describe('claude', 's1').lastModified).toBe('2026-11-15T02:30:00.000Z');
+    appendFileSync(f, line({ type: 'data-flow-records' }));
+    bump(f, 5);
+    expect(s.describe('claude', 's1').lastModified).toBe('2026-11-15T02:30:00.000Z');
+    appendFileSync(f, line({ type: 'user', timestamp: '2026-12-16T08:00:00.000Z', message: { role: 'user', content: '新回合' } }));
+    bump(f, 10);
+    expect(s.describe('claude', 's1').lastModified).toBe('2026-12-16T08:00:00.000Z');
+  });
 });
 
 describe('SessionMetaService (Codex)', () => {
@@ -166,6 +187,11 @@ describe('SessionMetaService (Codex)', () => {
         line({ id: CODEX_ID, thread_name: '新名', updated_at: '2026-11-16T07:00:00Z' }),
     );
     expect(svc().describe('codex', CODEX_ID)).toMatchObject({ title: '新名', titleSource: 'agent', createdAt: '2026-11-16T06:19:38.888Z' });
+  });
+
+  it('dates a Codex session by its last timestamped record', () => {
+    writeFileSync(codexFile(), codexMeta + codexUser('寫一份 docs/design.md'));
+    expect(svc().describe('codex', CODEX_ID).lastModified).toBe('2026-11-16T06:20:12.258Z');
   });
 
   it('falls back to the first Codex user message', () => {
