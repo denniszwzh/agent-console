@@ -15,6 +15,8 @@ import { pathKey } from '../paths.js';
 import { acceptableTranscriptPath, type ActivityTracker } from '../activity.js';
 import { MAX_SCAN_FILES, scanTurnFiles, type TurnScan } from '../turn-files.js';
 import { promptsInWindow, readUserPrompts } from '../turn-prompts.js';
+import { SessionQueue } from '../session-queue.js';
+import { announceSuperseded, supersedeOpenUnits } from '../supersede.js';
 
 export type TurnScanner = (cwd: string, sinceMs: number) => Promise<TurnScan | null>;
 
@@ -51,6 +53,8 @@ export function registerHookRoutes(
     activity?: ActivityTracker;
     /** End-of-turn scan for files the agent wrote outside its edit tools; defaults to scanTurnFiles. */
     scanFiles?: TurnScanner;
+    /** Per-session job queue shared with other writers of units; defaults to a private one. */
+    queue?: SessionQueue;
   },
 ): void {
   const { store, bus, config, forks, activity } = deps;
@@ -58,16 +62,8 @@ export function registerHookRoutes(
 
   // Stops of one session are ingested in arrival order: the scan is awaited, and a slow Stop must
   // not save its unit after (and stale) the unit of a later turn.
-  const queues = new Map<string, Promise<unknown>>();
-  const inOrder = <T>(sessionId: string, fn: () => Promise<T>): Promise<T> => {
-    const run = (queues.get(sessionId) ?? Promise.resolve()).then(fn, fn);
-    const tail = run.catch(() => undefined);
-    queues.set(sessionId, tail);
-    void tail.then(() => {
-      if (queues.get(sessionId) === tail) queues.delete(sessionId);
-    });
-    return run;
-  };
+  const queue = deps.queue ?? new SessionQueue();
+  const inOrder = <T>(sessionId: string, fn: () => Promise<T>): Promise<T> => queue.run(sessionId, fn);
 
   /** Adds the prompts that led to a reply, read from the agent's transcript; leaves it unset when unreadable. */
   const fillPrompts = async (agent: AgentKind, unitId: string, transcriptPath: string, after: string | undefined) => {
@@ -147,25 +143,13 @@ export function registerHookRoutes(
       const previous = store.latestForSession(sessionId);
 
       // Supersede earlier open units of this session before the new one exists.
-      const staled: ReviewUnit[] = [];
-      for (const prev of store.listBySession(sessionId)) {
-        if (prev.status !== 'open') continue;
-        prev.status = 'stale';
-        // Answers stay readable as they were; only unsent and unfinished threads end here.
-        for (const t of prev.threads) {
-          if (t.status === 'draft' || t.status === 'answering') t.status = 'expired';
-        }
-        store.save(prev);
-        staled.push(prev);
-      }
+      // Answers stay readable as they were; only unsent and unfinished threads end.
+      const staled = supersedeOpenUnits(store, sessionId);
       store.save(unit);
       // Only the turn this Stop ends: a prompt sent while the scan ran has started a newer one.
       if (activity && activity.startedAt(sessionId) === since) activity.end(sessionId);
 
-      for (const prev of staled) {
-        forks?.abortUnitRuns?.(prev.id);
-        bus.emit({ type: 'unit.updated', unitId: prev.id, sessionId });
-      }
+      announceSuperseded(staled, bus, forks);
       bus.emit({ type: 'unit.created', unitId: unit.id, sessionId });
       // Reading the transcript can take a while: the reply is already shown, and the hook is not kept waiting.
       if (unit.transcriptPath) {

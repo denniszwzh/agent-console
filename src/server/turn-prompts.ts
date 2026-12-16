@@ -79,12 +79,12 @@ function promptOf(parts: string[] | undefined, at: unknown): TurnPrompt | undefi
   return { text, at };
 }
 
-function claudePrompt(rec: Rec): TurnPrompt | undefined {
+export function claudePrompt(rec: Rec): TurnPrompt | undefined {
   if (rec.type !== 'user' || isSkippedClaudeRecord(rec)) return undefined;
   return promptOf(userTextParts(rec.message?.content, 'text'), rec.timestamp);
 }
 
-function codexPrompt(rec: Rec): TurnPrompt | undefined {
+export function codexPrompt(rec: Rec): TurnPrompt | undefined {
   const p = rec.payload as Rec | undefined;
   if (rec.type !== 'response_item' || p?.type !== 'message' || p.role !== 'user') return undefined;
   return promptOf(userTextParts(p.content, 'input_text'), rec.timestamp);

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -110,5 +110,46 @@ describe('PromptBackfill', () => {
     const { backfill } = setup(async () => TRANSCRIPT);
     await backfill.runOnce();
     expect(await backfill.runOnce()).toBe(0);
+  });
+
+  it('does not read any unit when every unit already has prompts', async () => {
+    const { store, backfill } = setup(async () => TRANSCRIPT);
+    for (const id of ['u1', 'u2', 'u3']) {
+      const u = store.get(id)!;
+      u.prompts = [];
+      store.save(u);
+    }
+    const get = vi.spyOn(store, 'get');
+    const list = vi.spyOn(store, 'listBySession');
+    expect(await backfill.runOnce()).toBe(0);
+    expect(get).not.toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('yields to the event loop between sessions', async () => {
+    const { store, backfill } = setup(async () => TRANSCRIPT);
+    store.save(unit('v1', '2026-11-16T01:00:00.000Z', { sessionId: 's2' }));
+    store.save(unit('w1', '2026-11-16T01:00:00.000Z', { sessionId: 's3' }));
+    const order: string[] = [];
+    const run = backfill.runOnce().then(() => order.push('done'));
+    setImmediate(() => order.push('tick'));
+    await run;
+    expect(order).toEqual(['tick', 'done']);
+  });
+
+  it('yields even when every session is skipped', async () => {
+    const { store, backfill } = setup(async () => TRANSCRIPT);
+    store.save(unit('v1', '2026-11-16T01:00:00.000Z', { sessionId: 's2' }));
+    store.save(unit('w1', '2026-11-16T01:00:00.000Z', { sessionId: 's3' }));
+    for (const id of ['u1', 'u2', 'u3', 'v1', 'w1']) {
+      const u = store.get(id)!;
+      u.prompts = [];
+      store.save(u);
+    }
+    const order: string[] = [];
+    const run = backfill.runOnce().then(() => order.push('done'));
+    setImmediate(() => order.push('tick'));
+    await run;
+    expect(order).toEqual(['tick', 'done']);
   });
 });

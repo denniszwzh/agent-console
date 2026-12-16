@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { findChangedFilesCodex } from '../../src/server/rollout.js';
+import { editedPathsCodex, findChangedFilesCodex } from '../../src/server/rollout.js';
 
 const blocked = path.join(import.meta.dirname, '..', 'fixtures', 'codex-rollout-apply-patch-blocked.jsonl');
 
@@ -97,5 +97,28 @@ describe('findChangedFilesCodex', () => {
   it('never throws: missing file, garbage lines', () => {
     expect(findChangedFilesCodex(path.join(dir, 'missing.jsonl'))).toEqual([]);
     expect(findChangedFilesCodex(write(['not json', '{"type":', '42']))).toEqual([]);
+  });
+});
+
+describe('editedPathsCodex', () => {
+  const entry = (type: string, payload: object) => ({ type, payload });
+  const patchEntry = (callId: string, file: string) =>
+    entry('response_item', { type: 'custom_tool_call', call_id: callId, name: 'apply_patch', input: `*** Begin Patch\n*** Update File: ${file}\n*** End Patch` });
+
+  it('prefers FileChange items', () => {
+    const records = [
+      entry('event_msg', { type: 'item_completed', item: { type: 'FileChange', status: 'completed', changes: { '/x/a.ts': {} } } }),
+      patchEntry('c1', 'b.ts'),
+    ];
+    expect(editedPathsCodex(records)).toEqual(['/x/a.ts']);
+  });
+
+  it('skips rejected patches', () => {
+    const records = [
+      patchEntry('c1', 'b.ts'),
+      entry('response_item', { type: 'custom_tool_call_output', call_id: 'c1', output: 'patch rejected by sandbox' }),
+      patchEntry('c2', 'd.ts'),
+    ];
+    expect(editedPathsCodex(records)).toEqual(['d.ts']);
   });
 });

@@ -22,8 +22,10 @@ export class PromptBackfill {
   async runOnce(): Promise<number> {
     let updated = 0;
     for (const session of this.store.listSessions()) {
+      // Yield first so even skipped sessions give live requests a turn.
+      await new Promise((resolve) => setImmediate(resolve));
+      if (!this.store.needsPrompts(session.sessionId)) continue;
       const units = this.store.listBySession(session.sessionId);
-      if (!units.some((u) => u.prompts === undefined)) continue;
       const file = this.locate(session.agent, session.sessionId, this.store.transcriptPathFor(session.sessionId));
       const all = file ? await this.read(session.agent, file) : [];
       // Unreadable for now (not missing): try again on the next run.
@@ -40,7 +42,6 @@ export class PromptBackfill {
           updated++;
         });
       }
-      await new Promise((resolve) => setImmediate(resolve));
     }
     return updated;
   }

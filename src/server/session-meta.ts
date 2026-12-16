@@ -17,7 +17,7 @@ const TAIL_BYTES = 4 * 1024 * 1024;
  */
 const MISS_TTL_MS = 5 * 60_000;
 /** Codex rollout file name: rollout-YYYY-MM-DDTHH-MM-SS-<thread id>.jsonl */
-const ROLLOUT_NAME = /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-(.+)\.jsonl$/;
+export const ROLLOUT_NAME = /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-(.+)\.jsonl$/;
 const PROMPT_MAX = 80;
 /** The Codex session index is small; anything past this is read from its end only. */
 const INDEX_MAX_BYTES = 8 * 1024 * 1024;

@@ -30,6 +30,11 @@ export interface Source {
    * in a folder without git, so it may not be the agent's change).
    */
   detectedBy?: 'git' | 'mtime';
+  /**
+   * Set on files of a turn recreated from a transcript whose contents were not kept (only the newest
+   * recreated turn of a session snapshots its files); `content` is empty. Not an error.
+   */
+  notCaptured?: true;
 }
 
 // sourceId is 'msg:<messageId>' for anchors on an answer.
@@ -94,6 +99,8 @@ export interface ReviewUnit {
   prompts?: TurnPrompt[];
   /** Earlier prompts of the same turn left out of `prompts`. */
   promptsOmitted?: number;
+  /** 'recovered': recreated at startup from a transcript, for a turn that ended while the server was down. */
+  origin?: 'recovered';
 }
 
 export interface Config {
@@ -141,7 +148,9 @@ export interface SessionActivity {
 
 /** Notification pushed over SSE (GET /api/events); clients refetch on receipt. */
 export type ServerEvent =
-  | { type: 'unit.created' | 'unit.updated'; unitId: string; sessionId: string }
+  /** `recovered` is set for units recreated at startup from a transcript (no notification, no auto-select). */
+  | { type: 'unit.created'; unitId: string; sessionId: string; recovered?: true }
+  | { type: 'unit.updated'; unitId: string; sessionId: string }
   | { type: 'activity.updated'; sessionId: string }
   /** Sent on the external entry only, to the streams of a session that was just signed out; the stream then ends. */
   | { type: 'auth.revoked' }

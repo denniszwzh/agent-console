@@ -70,6 +70,7 @@ export function SourceView({ source }: { source: Source }) {
           Possibly from this turn: the file was modified during the turn, but the folder has no git, so only its modification time could be checked. You or another program may have changed it.
         </Callout>
       )}
+      {source.notCaptured && <Callout tone="info">Contents were not saved for this recovered turn.</Callout>}
       {source.error && <Callout tone="danger">Could not read the file: {source.error}</Callout>}
       {source.truncated && <Callout tone="info">The file is larger than 1 MB; only the first 1 MB is shown.</Callout>}
       {source.image && source.path && !source.error ? (
@@ -93,7 +94,7 @@ export function SourceView({ source }: { source: Source }) {
           </div>
         )
       )}
-      {!source.error && !source.binary && !source.image && source.blocks.length === 0 && (
+      {!source.error && !source.notCaptured && !source.binary && !source.image && source.blocks.length === 0 && (
         <Callout tone="info">(empty)</Callout>
       )}
       {orphans.length > 0 && (

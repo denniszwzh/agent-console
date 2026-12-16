@@ -93,6 +93,32 @@ describe('App completion notifications', () => {
     expect(cards()).toHaveLength(0);
   });
 
+  describe('a unit created while nothing is open', () => {
+    // The newest session in the list is the fallback; the event's own session only wins when it is announced.
+    const open = async (recovered: boolean) => {
+      sessions = [];
+      unitsBy = {};
+      render(<App />);
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+      sessions = [session('s1', 'one'), session('s3', 'three')];
+      unitsBy.s1 = [makeUnit({ id: 's1-u1', sessionId: 's1' })];
+      unitsBy.s3 = [makeUnit({ id: 's3-u1', sessionId: 's3', ...(recovered ? { origin: 'recovered' as const } : {}) })];
+      await event({ type: 'unit.created', unitId: 's3-u1', sessionId: 's3', ...(recovered ? { recovered: true } : {}) });
+      await waitFor(() => expect(selectedTitle()).toBeDefined());
+    };
+    it('opens the session of a normal unit', async () => {
+      await open(false);
+      expect(selectedTitle()).toBe('three');
+    });
+    it('does not jump to the session of a recovered unit, and does not announce it', async () => {
+      await open(true);
+      expect(selectedTitle()).toBe('one');
+      expect(cards()).toHaveLength(0);
+    });
+  });
+
   it('notifies the first reply of a session that appears after load', async () => {
     render(<App />);
     await waitFor(() => expect(selectedTitle()).toBe('one'));

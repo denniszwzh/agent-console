@@ -14,6 +14,7 @@ import { registerUnitRoutes } from './routes/units.js';
 import { registerUiSettingsRoutes } from './routes/ui-settings.js';
 import { UiSettingsStore } from './ui-settings.js';
 import type { ThreadEngine } from './threads.js';
+import type { SessionQueue } from './session-queue.js';
 import { readConfig } from './paths.js';
 import { resolveFilePreviewMode } from './readable-file.js';
 import { SessionMetaService, defaultSessionMetaOptions } from './session-meta.js';
@@ -42,6 +43,8 @@ export interface AppDeps {
   activity?: ActivityTracker;
   /** End-of-turn file scan used by Stop ingestion; defaults to the real git / modification-time scan. */
   scanFiles?: TurnScanner;
+  /** Per-session queue shared by Stop ingestion and other unit writers; defaults to one inside the hook routes. */
+  queue?: SessionQueue;
   engine?: ThreadEngine;
   config?: Config;
   /** Reads session names and times from agent transcripts; defaults to the real ~/.claude and ~/.codex. */
@@ -345,7 +348,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const config = deps.config ?? readConfig();
     // Hooks come only from local agents.
     if (!remote) {
-      registerHookRoutes(api, { store, bus, config, forks: deps.forks ?? deps.engine, activity, scanFiles: deps.scanFiles });
+      registerHookRoutes(api, { store, bus, config, forks: deps.forks ?? deps.engine, activity, scanFiles: deps.scanFiles, queue: deps.queue });
     }
     // Both entries read the same config, so they share one file preview mode.
     const filePreview = resolveFilePreviewMode(config.filePreview).mode;

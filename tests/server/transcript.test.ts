@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findChangedFilesClaude } from '../../src/server/transcript.js';
+import { editedPathsClaude, findChangedFilesClaude } from '../../src/server/transcript.js';
 
 const fixture = fileURLToPath(new URL('../fixtures/claude-transcript-basic.jsonl', import.meta.url));
 
@@ -26,5 +26,17 @@ describe('findChangedFilesClaude', () => {
     ].join('\n'));
     expect(findChangedFilesClaude(p, 's')).toEqual(['n.ipynb']);
     expect(findChangedFilesClaude(join(dir, 'missing.jsonl'), 's')).toEqual([]);
+  });
+});
+
+describe('editedPathsClaude', () => {
+  it("only counts this session's main-chain edits", () => {
+    const tool = (name: string, file: string) => ({ type: 'tool_use', name, input: { file_path: file } });
+    const records = [
+      { type: 'assistant', sessionId: 's', message: { content: [tool('Edit', 'a.ts')] } },
+      { type: 'assistant', sessionId: 's', isSidechain: true, message: { content: [tool('Write', 'b.ts')] } },
+      { type: 'assistant', sessionId: 'other', message: { content: [tool('Write', 'c.ts')] } },
+    ];
+    expect(editedPathsClaude(records, 's')).toEqual(['a.ts']);
   });
 });

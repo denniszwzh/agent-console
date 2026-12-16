@@ -269,7 +269,7 @@ export function App() {
         schedule('sessions', loadSessions);
         schedule(`units:${e.sessionId}`, () => loadUnits(e.sessionId));
         // Nothing open yet: show the session that just replied.
-        if (e.type === 'unit.created') setSelected((cur) => cur ?? e.sessionId);
+        if (e.type === 'unit.created' && !e.recovered) setSelected((cur) => cur ?? e.sessionId);
       },
       () => {
         // Events may have been missed while disconnected: resync everything.

@@ -20,8 +20,13 @@ export function findChangedFilesClaude(transcriptPath: string, sessionId: string
       break;
     }
   }
+  return editedPathsClaude(entries.slice(start + 1), sessionId);
+}
+
+/** Main-chain edit paths of one session within the given records, in first-seen order. */
+export function editedPathsClaude(records: JsonlEntry[], sessionId: string): string[] {
   const seen = new Set<string>();
-  for (const e of entries.slice(start + 1)) {
+  for (const e of records) {
     if (e.type !== 'assistant' || e.isSidechain === true || e.sessionId !== sessionId) continue;
     const content = e.message?.content;
     if (!Array.isArray(content)) continue;

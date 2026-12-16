@@ -23,6 +23,7 @@
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.web.json && vite build",
     "dev": "tsc -p tsconfig.json --watch",
     "test": "vitest run",
+    "test:stress": "vitest run --config vitest.stress.config.ts --no-file-parallelism",
     "prepare": "npm run build"
   },
   "devDependencies": {

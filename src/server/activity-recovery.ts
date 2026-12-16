@@ -3,12 +3,13 @@ import type { AgentKind } from '../shared/types.js';
 import { isInterruptRecord, previewOf, type ActivityTracker } from './activity.js';
 import type { TranscriptLocator } from './prompt-backfill.js';
 import type { UnitStore } from './store.js';
+import type { OpenSession } from './reconcile/reconcile.js';
 import { isSkippedClaudeRecord, userTextParts } from './turn-prompts.js';
 
 /** How much of a transcript's end is read to find the current turn. */
 const TAIL_BYTES = 4 * 1024 * 1024;
 /** Only transcripts changed this recently can hold a turn still running (the tracker drops quieter ones too). */
-const RECENT_MS = 60 * 60 * 1000;
+export const RECENT_MS = 60 * 60 * 1000;
 
 /** A turn the transcript shows as started and not yet ended. */
 export interface OpenTurn {
@@ -21,9 +22,9 @@ export interface OpenTurn {
 type Rec = Record<string, any>;
 
 /** User records Claude Code writes for things that do not run the model: shell mode and local commands. */
-const NOT_A_TURN = /^<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat|command-name|command-message|command-args)[\s>]/;
+export const NOT_A_TURN = /^<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat|command-name|command-message|command-args)[\s>]/;
 
-function claudeStep(rec: Rec): { start?: string; prompt?: string } | 'end' | undefined {
+export function claudeStep(rec: Rec): { start?: string; prompt?: string } | 'end' | undefined {
   if (rec.isSidechain === true) return undefined;
   if (rec.type === 'system' && (rec.subtype === 'stop_hook_summary' || rec.subtype === 'turn_duration')) return 'end';
   if (rec.type === 'assistant' && rec.message?.stop_reason === 'end_turn') return 'end';
@@ -149,4 +150,38 @@ export async function recoverActivity(store: UnitStore, tracker: ActivityTracker
     recovered++;
   }
   return recovered;
+}
+
+/**
+ * Marks sessions that reconcile found mid-turn as responding, including sessions that never replied
+ * (unknown to the store, so recoverActivity cannot see them). Skips sessions already tracked, transcripts
+ * quiet for over an hour, and turns that are not newer than the session's latest unit. Returns how many.
+ */
+export function startRecoveredTurns(tracker: ActivityTracker, store: UnitStore, open: OpenSession[], opts: { now?: () => number } = {}): number {
+  const now = opts.now ?? Date.now;
+  let started = 0;
+  for (const o of open) {
+    if (tracker.startedAt(o.sessionId) !== undefined) continue;
+    let mtimeMs: number;
+    try {
+      mtimeMs = fs.statSync(o.transcriptPath).mtimeMs;
+    } catch {
+      continue;
+    }
+    if (now() - mtimeMs > RECENT_MS) continue;
+    const latest = store.latestForSession(o.sessionId);
+    if (latest && Date.parse(o.since) <= Date.parse(latest.createdAt)) continue;
+    tracker.start({
+      sessionId: o.sessionId,
+      agent: o.agent,
+      cwd: o.cwd ?? latest?.cwd,
+      transcriptPath: o.transcriptPath,
+      prompt: o.prompt,
+      turnId: o.turnId,
+      since: o.since,
+      lastChangeMs: mtimeMs,
+    });
+    started++;
+  }
+  return started;
 }

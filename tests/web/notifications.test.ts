@@ -15,6 +15,11 @@ describe('detectCompletions', () => {
     expect(detectCompletions(undefined, [makeUnit()], NOW)).toEqual([]);
   });
 
+  it('skips units recovered after the server was down', () => {
+    const next = makeUnit({ id: 'unit-2', origin: 'recovered' });
+    expect(detectCompletions([makeUnit()], [makeUnit(), next], NOW)).toEqual([]);
+  });
+
   it('reports a new reply with its last prompt', () => {
     const next = makeUnit({ id: 'unit-2', prompts: [{ text: 'older', at: '' }, { text: 'Fix the bug\nplease', at: '' }] });
     expect(detectCompletions([makeUnit()], [makeUnit(), next], NOW)).toEqual([

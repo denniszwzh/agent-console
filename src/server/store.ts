@@ -13,6 +13,8 @@ interface IndexEntry {
   agent: AgentKind;
   cwd: string;
   transcriptPath?: string;
+  /** True while the unit has no `prompts` yet (see PromptBackfill). */
+  needsPrompts: boolean;
 }
 
 export class UnitStore {
@@ -44,7 +46,7 @@ export class UnitStore {
   private indexUnit(u: ReviewUnit): void {
     const prev = this.index.get(u.id);
     if (prev && prev.sessionId !== u.sessionId) this.bySession.get(prev.sessionId)?.delete(u.id);
-    this.index.set(u.id, { sessionId: u.sessionId, createdAt: u.createdAt, agent: u.agent, cwd: u.cwd, transcriptPath: u.transcriptPath });
+    this.index.set(u.id, { sessionId: u.sessionId, createdAt: u.createdAt, agent: u.agent, cwd: u.cwd, transcriptPath: u.transcriptPath, needsPrompts: u.prompts === undefined });
     let ids = this.bySession.get(u.sessionId);
     if (!ids) this.bySession.set(u.sessionId, (ids = new Set()));
     ids.add(u.id);
@@ -122,6 +124,12 @@ export class UnitStore {
       if (u) units.push(u);
     }
     return units;
+  }
+
+  /** True when any unit of the session has no prompts yet; answered from the index, no file reads. */
+  needsPrompts(sessionId: string): boolean {
+    for (const id of this.bySession.get(sessionId) ?? []) if (this.index.get(id)?.needsPrompts) return true;
+    return false;
   }
 
   latestForSession(sessionId: string): ReviewUnit | null {

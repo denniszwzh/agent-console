@@ -803,6 +803,10 @@ body.sidebar-resizing {
   letter-spacing: 0.04em;
   font-size: var(--fs-xs);
 }
+.agent-badge.recovered-badge {
+  background: var(--panel);
+  color: var(--muted);
+}
 .agent-badge.agent-claude {
   background: var(--agent-claude-soft);
   color: var(--agent-claude-text);
