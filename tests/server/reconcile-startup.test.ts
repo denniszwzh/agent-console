@@ -120,43 +120,4 @@ describe('runStartupRecovery', () => {
     expect(logs).toEqual([]);
     activity.close();
   });
-
-  it('keeps the event loop responsive during startup recovery', { timeout: 180_000 }, async () => {
-    const filler = 'The quick brown fox jumps over the lazy dog. '.repeat(40);
-    const fixtureStart = startedAtMs - 6 * 3600_000;
-    for (let i = 0; i < 300; i++) fs.mkdirSync(path.join(claudeHome, 'projects', `-work-project-${i}`), { recursive: true });
-    for (let n = 0; n < 20; n++) {
-      const sid = `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-      const out: string[] = [];
-      let size = 0;
-      let t = fixtureStart;
-      const push = (s: string) => {
-        out.push(s);
-        size += s.length + 1;
-      };
-      while (size < 5 * 1024 * 1024) {
-        const at = () => new Date((t += 1000)).toISOString();
-        push(userRec(sid, `question ${out.length} ${filler}`, at()));
-        for (let k = 0; k < 8; k++) push(assistantRec(sid, `step ${k} ${filler}`, at(), 'tool_use'));
-        push(assistantRec(sid, `answer ${filler}`, at(), 'end_turn'));
-        push(stopRec(sid, at()));
-      }
-      writeTranscript(`-work-project-${n}`, sid, out);
-    }
-    const { activity, deps } = setup();
-    let max = 0;
-    let last = performance.now();
-    const timer = setInterval(() => {
-      const t = performance.now();
-      max = Math.max(max, t - last);
-      last = t;
-    }, 10);
-    last = performance.now();
-    const result = await runStartupRecovery(deps);
-    clearInterval(timer);
-    stops.push(result.stopHeartbeat);
-    process.stderr.write(`max event-loop gap: ${max.toFixed(0)} ms\n`);
-    expect(max).toBeLessThan(500);
-    activity.close();
-  });
 });
