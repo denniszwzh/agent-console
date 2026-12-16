@@ -603,9 +603,14 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
   Other recovered turns show the reply and the prompts, and the panel says "Contents were not saved for this
   recovered turn." instead of file contents.
 - A turn still running when Agent Console starts is not recovered at that start. It shows as responding and is
-  captured by the `Stop` hook when it ends (or by a later start, if the server is down again by then).
+  captured by the `Stop` hook when it ends (or by a later start, if the server is down again by then). A turn that
+  has already written its final reply but whose `Stop` has not reached the server yet is read again on the next
+  start, in case that `Stop` never arrives.
 - Recovered units are marked "Recovered" in the panel. They do not trigger notifications.
-- `~/.agent-console/reconcile.json` holds the last-seen time and the transcript files to retry on the next start (a transcript that cannot be read is retried).
+- `~/.agent-console/reconcile.json` holds the last-seen time, a mark while recovery is running, and the transcript
+  files to retry on the next start. If the server stops before recovery finishes, the next start goes over the same
+  period again; units created in the meantime are not recovered twice. A transcript that cannot be read is tried
+  again on later starts, five attempts in all; after that its session is recovered from its other copies, if any.
 
 ## Asking questions
 
