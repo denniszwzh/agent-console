@@ -54,6 +54,9 @@ function Notices({ unit, latestOpen }: { unit: ReviewUnit; latestOpen: boolean }
           <p className="hint">You may also have edited them in your editor yourself.</p>
         </Callout>
       )}
+      {unit.origin === 'recovered' && unit.files.some((f) => !f.notCaptured) && (
+        <Callout tone="info">File contents are as of the import, not as of this turn.</Callout>
+      )}
       {unit.scanNotice && (
         <Callout tone="info">
           {unit.scanNotice.omitted > 0 && (
@@ -85,6 +88,11 @@ export const TurnView = memo(function TurnView({ unit, actions, latest, turnNumb
         <strong className="turn-number">Turn {turnNumber}</strong>
         <span className="turn-time" title={formatTime(unit.createdAt)}>{formatTime(unit.createdAt)}</span>
         <span className={`agent-badge agent-${unit.agent}`}>{unit.agent}</span>
+        {unit.origin === 'recovered' && (
+          <span className="agent-badge recovered-badge" title="Finished while Agent Console was not running; added from the transcript at startup.">
+            Recovered
+          </span>
+        )}
         <span className={`status-pill turn-status turn-status-${unit.status}`}>{UNIT_STATUS_LABELS[unit.status]}</span>
       </div>
       {unit.prompts && unit.prompts.length > 0 && <Prompts prompts={unit.prompts} omitted={unit.promptsOmitted ?? 0} />}

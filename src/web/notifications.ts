@@ -63,6 +63,8 @@ export function detectCompletions(prev: ReviewUnit[] | undefined, next: ReviewUn
   for (const unit of next) {
     const old = before.get(unit.id);
     if (!old) {
+      // Recovered after the server was down: history, not news.
+      if (unit.origin === 'recovered') continue;
       out.push({ key: `reply:${unit.id}`, kind: 'reply', sessionId: unit.sessionId, unitId: unit.id, text: replyText(unit), at: now, once: `reply:${unit.id}` });
       continue;
     }

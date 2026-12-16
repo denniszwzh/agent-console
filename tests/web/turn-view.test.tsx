@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { TurnView } from '../../src/web/components/TurnView.js';
-import type { ReviewUnit, TurnPrompt } from '../../src/shared/types.js';
+import type { ReviewUnit, Source, TurnPrompt } from '../../src/shared/types.js';
 import { anchorOn, fakeActions, makeThread, makeUnit } from './fixtures.js';
 
 afterEach(cleanup);
@@ -10,6 +10,33 @@ afterEach(cleanup);
 const prompt = (text: string, over: Partial<TurnPrompt> = {}): TurnPrompt => ({ text, at: '2026-11-15T09:59:00.000Z', ...over });
 const view = (unit: ReviewUnit, over: { latest?: boolean; onOpenFile?: (u: string, s: string) => void } = {}) =>
   render(<TurnView unit={unit} actions={fakeActions()} latest={over.latest ?? true} turnNumber={3} onOpenFile={over.onOpenFile ?? (() => {})} />);
+
+describe('TurnView recovered', () => {
+  const file = (id: string, over: Partial<Source> = {}): Source => ({ id, kind: 'file', path: `src/${id}.ts`, content: 'x\n', language: 'ts', blocks: [], ...over });
+  const NOTE = 'File contents are as of the import, not as of this turn.';
+
+  it('marks a recovered turn in the head', () => {
+    const { container } = view(makeUnit({ origin: 'recovered' }));
+    const mark = container.querySelector('.turn-head .recovered-badge')!;
+    expect(mark.textContent).toBe('Recovered');
+    expect(mark.getAttribute('title')).toBe('Finished while Agent Console was not running; added from the transcript at startup.');
+  });
+  it('has no mark on a normal turn', () => {
+    const { container } = view(makeUnit());
+    expect(container.querySelector('.recovered-badge')).toBeNull();
+  });
+  it('warns when a recovered turn has files that were read at import', () => {
+    view(makeUnit({ origin: 'recovered', files: [file('a', { notCaptured: true, content: '' }), file('b')] }));
+    expect(screen.getByText(NOTE)).toBeTruthy();
+  });
+  it('does not warn when no file was read, or the turn is not recovered', () => {
+    const { unmount } = view(makeUnit({ origin: 'recovered', files: [file('a', { notCaptured: true, content: '' })] }));
+    expect(screen.queryByText(NOTE)).toBeNull();
+    unmount();
+    view(makeUnit({ files: [file('b')] }));
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+});
 
 describe('TurnView', () => {
   it('keeps the whole time in a tooltip, for when a narrow head cuts it', () => {

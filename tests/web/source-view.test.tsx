@@ -32,6 +32,15 @@ describe('SourceView notes', () => {
   });
 });
 
+describe('SourceView not captured', () => {
+  it('explains a recovered turn without contents, and is not a read failure', () => {
+    show(file({ notCaptured: true, content: '', blocks: [] }));
+    expect(screen.getByText('Contents were not saved for this recovered turn.').closest('.callout')!.classList.contains('callout-info')).toBe(true);
+    expect(screen.queryByText(/Could not read the file/)).toBeNull();
+    expect(screen.queryByText('(empty)')).toBeNull();
+  });
+});
+
 describe('SourceView code files', () => {
   const lines = (c: HTMLElement) => [...c.querySelectorAll('.source-file .ln')].map((n) => n.textContent);
 
