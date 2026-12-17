@@ -7,7 +7,7 @@ import { EventBus } from '../../src/server/events.js';
 import { UnitStore } from '../../src/server/store.js';
 import { SessionQueue } from '../../src/server/session-queue.js';
 import { runStartupRecovery, type StartupDeps } from '../../src/server/reconcile/startup.js';
-import { readReconcileState, writeReconcileState } from '../../src/server/reconcile/state.js';
+import { readReconcileState, STATE_VERSION, writeReconcileState } from '../../src/server/reconcile/state.js';
 import type { ReviewUnit } from '../../src/shared/types.js';
 
 const MIN = 60_000;
@@ -134,11 +134,44 @@ describe('runStartupRecovery', () => {
     stopRec(sid, ago(endMin - 0.1)),
   ];
 
-  it('a retried file keeps the cutoff of the run that failed it', async () => {
+  it('after an upgrade, recovers earlier turns of a session whose later turns were captured', async () => {
+    // State written by a version without the per-turn check: a recent lastSeenAt and no version.
+    const sid = '55555555-5555-4555-8555-555555555555';
+    const f = writeTranscript('proj', sid, [
+      ...turnLines(sid, 'a', 3 * 24 * 60),
+      ...turnLines(sid, 'b', 2 * 24 * 60),
+      ...turnLines(sid, 'c', 60),
+      ...turnLines(sid, 'd', 30),
+    ]);
+    writeReconcileState({ lastSeenAt: ago(10), retry: [] });
+    const { store, activity, files, deps } = setup();
+    files.set(sid, f);
+    store.save(unitAt('uc', sid, ago(59.9), { status: 'stale', reply: { id: 'rc', kind: 'reply', content: 'c answer', blocks: [] } }));
+    store.save(unitAt('ud', sid, ago(29.9), { reply: { id: 'rd', kind: 'reply', content: 'd answer', blocks: [] } }));
+    stops.push((await runStartupRecovery(deps)).stopHeartbeat);
+    expect(store.listBySession(sid).map((u) => [u.reply.content, u.status])).toEqual([
+      ['a answer', 'stale'],
+      ['b answer', 'stale'],
+      ['c answer', 'stale'],
+      ['d answer', 'open'],
+    ]);
+    expect(readReconcileState().version).toBe(STATE_VERSION);
+
+    // The next start is incremental again and finds nothing new.
+    const next = setup();
+    next.files.set(sid, f);
+    stops.push((await runStartupRecovery(next.deps)).stopHeartbeat);
+    expect(next.logs[0]).toMatch(/^Recovered 0 turns/);
+    expect(next.store.listBySession(sid)).toHaveLength(4);
+    activity.close();
+    next.activity.close();
+  });
+
+  it('a retried file recovers its turns without duplicating a live unit', async () => {
     // The earlier run started 120 min ago and could not read this file; a live Stop created a unit 60 min ago.
     const sid = '33333333-3333-4333-8333-333333333333';
     const f = writeTranscript('proj', sid, [...turnLines(sid, 'a', 150), ...turnLines(sid, 'b', 140), ...turnLines(sid, 'c', 61)]);
-    writeReconcileState({ lastSeenAt: ago(30), retry: [{ path: f, since: ago(180), until: ago(120), attempts: 1 }] });
+    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(30), retry: [{ path: f, since: ago(180), attempts: 1 }] });
     const { store, activity, deps } = setup();
     store.save(unitAt('live', sid, ago(60)));
     stops.push((await runStartupRecovery(deps)).stopHeartbeat);
@@ -156,7 +189,7 @@ describe('runStartupRecovery', () => {
       ...turnLines(sid, 'd', 10),
     ]);
     // The previous run started 120 min ago and never finished reconcile; the server ran on for a while.
-    writeReconcileState({ lastSeenAt: ago(180), retry: [], pending: { startedAt: ago(120) } });
+    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(180), retry: [], pending: { startedAt: ago(120) } });
     const { store, activity, files, deps } = setup();
     files.set(sid, f);
     store.save(unitAt('live', sid, ago(89.9)));
@@ -169,7 +202,7 @@ describe('runStartupRecovery', () => {
   });
 
   it('an unfinished run keeps the earliest mark and widens the window to it', async () => {
-    writeReconcileState({ lastSeenAt: ago(60), retry: [], pending: { startedAt: ago(120) } });
+    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(60), retry: [], pending: { startedAt: ago(120) } });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { activity, logs, deps } = setup({
       reconcileFn: async () => {

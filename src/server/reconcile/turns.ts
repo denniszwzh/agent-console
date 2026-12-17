@@ -54,7 +54,7 @@ const NO_MARKERS_END_MS = 60_000;
 /**
  * In a file that has "ended" records, an end_turn turn at the end of the file without one counts as
  * ended once its last record is this old. The marker only guards against a Stop still in flight at startup; later
- * duplicates are blocked by reconcile's time rule.
+ * duplicates are blocked because reconcile matches the turn to the unit that Stop created.
  */
 const UNMARKED_END_MS = 10 * 60_000;
 /** Codex sources that are interactive sessions (allowlist). */

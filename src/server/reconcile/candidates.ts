@@ -9,8 +9,6 @@ export interface CandidateFile {
   path: string;
   /** Window start for this file (retry entries keep their own). */
   sinceMs: number;
-  /** Cutoff of an earlier run that did not finish this file (retry entry or unfinished run). */
-  untilMs?: number;
   /** Failed reads so far (retry entries only). */
   attempts?: number;
 }
@@ -73,23 +71,18 @@ export async function findCandidates(opts: {
   claudeHome: string;
   codexHome: string;
   sinceMs: number;
-  /** Start of an earlier run that never finished: the cutoff for every file. */
-  untilMs?: number;
   retry: RetryEntry[];
 }): Promise<Candidate[]> {
   const groups = new Map<string, Candidate>();
-  const add = (agent: AgentKind, sessionId: string, file: string, sinceMs: number, extra: { untilMs?: number; attempts?: number } = {}) => {
+  const add = (agent: AgentKind, sessionId: string, file: string, sinceMs: number, attempts?: number) => {
     if (!isSafeId(sessionId)) return;
     const key = `${agent}:${sessionId}`;
     let c = groups.get(key);
     if (!c) groups.set(key, (c = { agent, sessionId, files: [] }));
-    const untils = [opts.untilMs, extra.untilMs].filter((v): v is number => v !== undefined);
     let f = c.files.find((x) => x.path === file);
     if (f) f.sinceMs = Math.min(f.sinceMs, sinceMs);
     else c.files.push((f = { path: file, sinceMs }));
-    if (f.untilMs !== undefined) untils.push(f.untilMs);
-    if (untils.length > 0) f.untilMs = Math.min(...untils);
-    if (extra.attempts !== undefined) f.attempts = Math.max(f.attempts ?? 0, extra.attempts);
+    if (attempts !== undefined) f.attempts = Math.max(f.attempts ?? 0, attempts);
   };
 
   // Claude: <claudeHome>/projects/<project>/<session>.jsonl, top level only.
@@ -143,13 +136,11 @@ export async function findCandidates(opts: {
   // Retry files are always listed, with their own window start.
   for (const r of opts.retry) {
     const since = Date.parse(r.since);
-    const until = r.until !== undefined ? Date.parse(r.until) : NaN;
-    const extra = { ...(Number.isFinite(until) ? { untilMs: until } : {}), ...(r.attempts !== undefined ? { attempts: r.attempts } : {}) };
     const base = path.basename(r.path);
     const codexId = ROLLOUT_NAME.exec(base)?.[1];
-    if (codexId) add('codex', codexId, r.path, Number.isFinite(since) ? since : opts.sinceMs, extra);
+    if (codexId) add('codex', codexId, r.path, Number.isFinite(since) ? since : opts.sinceMs, r.attempts);
     else if (base.endsWith('.jsonl')) {
-      add('claude', base.slice(0, -'.jsonl'.length), r.path, Number.isFinite(since) ? since : opts.sinceMs, extra);
+      add('claude', base.slice(0, -'.jsonl'.length), r.path, Number.isFinite(since) ? since : opts.sinceMs, r.attempts);
     }
   }
 

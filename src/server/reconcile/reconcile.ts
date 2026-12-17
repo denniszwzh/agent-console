@@ -43,10 +43,7 @@ export interface ReconcileDeps {
   /** Shared with the live Stop ingestion: deciding and saving runs in the session's queue. */
   queue: SessionQueue;
   forks?: ForkRegistry;
-  /**
-   * Taken before the server started listening; later turns belong to the live Stop hook. Units created at or
-   * after a session's cutoff (this, or an earlier unfinished run's start carried by its files) are live units.
-   */
+  /** Taken before the server started listening; turns that end later belong to the live Stop hook. */
   startedAtMs: number;
   nowMs?: number;
   parse?: typeof parseTranscript;
@@ -81,8 +78,8 @@ const SAVES_PER_TICK = 4;
 const iso = (ms: number) => new Date(ms).toISOString();
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function retryEntry(f: CandidateFile, untilMs: number, attempts?: number): RetryEntry {
-  return { path: f.path, since: iso(f.sinceMs), until: iso(untilMs), ...(attempts !== undefined ? { attempts } : {}) };
+function retryEntry(f: CandidateFile, attempts?: number): RetryEntry {
+  return { path: f.path, since: iso(f.sinceMs), ...(attempts !== undefined ? { attempts } : {}) };
 }
 
 async function mtimeOf(p: string): Promise<number> {
@@ -122,21 +119,125 @@ function merge(files: ReadFile[]): MergedSession {
 }
 
 /**
- * The ended turn a live unit (saved after startup) stands for: the last turn that ended at or before the
- * unit was created, unless the transcript shows a later turn starting in between. In that case the unit
- * is that later turn's (its Stop arrived while the parse saw the turn as still running), not this one.
+ * A unit matched by its reply may be saved slightly before the transcript's end of its turn: Codex can date the
+ * end by a record written after the Stop hook ran.
  */
-function coveredBy(createdMs: number, s: MergedSession): MergedTurn | undefined {
-  let last: MergedTurn | undefined;
-  for (const t of s.turns) if (t.endMs <= createdMs) last = t;
-  if (!last) return undefined;
-  const starts = [
-    ...s.turns.map((t) => t.turn.start),
-    ...s.prompts.map((p) => p.at),
-    ...(s.open ? [s.open.turn.since] : []),
-  ].map((v) => Date.parse(v));
-  const lastEnd = last.endMs;
-  return starts.some((ms) => ms > lastEnd && ms <= createdMs) ? undefined : last;
+const REPLY_MATCH_SLACK_MS = 60_000;
+
+/** Number of sorted values that are <= x. */
+function countAtOrBelow(sorted: number[], x: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] <= x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * The turns a session's existing units stand for, compared turn by turn: a later unit says nothing about the
+ * turns before it (an older version, or a missed hook, may have captured only some of them).
+ *
+ * By time, a unit stands for the last turn that ended at or before it was created, unless the transcript shows a
+ * later turn starting in between: then the unit is that later turn's (its Stop arrived while the parse saw the
+ * turn as still running). A unit time cannot place stands for the latest turn not yet matched that ended before
+ * it (with some slack) with the same reply.
+ */
+function coveredTurns(units: ReviewUnit[], s: MergedSession): Set<MergedTurn> {
+  const ends = s.turns.map((t) => t.endMs); // s.turns is sorted by end
+  const starts = [...s.turns.map((t) => t.turn.start), ...s.prompts.map((p) => p.at), ...(s.open ? [s.open.turn.since] : [])]
+    .map((v) => Date.parse(v))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const placed = (createdMs: number): MergedTurn | undefined => {
+    const n = countAtOrBelow(ends, createdMs);
+    if (n === 0) return undefined;
+    const last = s.turns[n - 1];
+    const startedBetween = countAtOrBelow(starts, createdMs) > countAtOrBelow(starts, last.endMs);
+    return startedBetween ? undefined : last;
+  };
+
+  const covered = new Set<MergedTurn>();
+  const unplaced: ReviewUnit[] = [];
+  for (const u of units) {
+    const t = placed(Date.parse(u.createdAt));
+    if (t) covered.add(t);
+    else unplaced.push(u);
+  }
+  for (const u of unplaced) {
+    const reply = u.reply.content.trim();
+    if (!reply) continue;
+    const createdMs = Date.parse(u.createdAt);
+    for (let i = s.turns.length - 1; i >= 0; i--) {
+      const t = s.turns[i];
+      if (t.endMs <= createdMs + REPLY_MATCH_SLACK_MS && !covered.has(t) && t.turn.reply.trim() === reply) {
+        covered.add(t);
+        break;
+      }
+    }
+  }
+  return covered;
+}
+
+/** A candidate session that was read and is to be applied. */
+interface ReadySession {
+  c: Candidate;
+  read: ReadFile[];
+  session: MergedSession;
+}
+
+/**
+ * Turns found in more than one session of the same agent: a resumed or forked session copies its parent's records
+ * into its own file, keeping their uuid (Claude) or turn_id (Codex). Returns, per session, the keys of copied turns
+ * it must leave out: those another session has a unit for, and those it does not own. A copied turn no session
+ * has a unit for belongs to the session whose first turn started earliest (the original), so it is recovered once.
+ */
+function copiedTurnsToSkip(ready: ReadySession[], store: UnitStore): Map<ReadySession, Set<string>> {
+  const holders = new Map<string, { key: string; list: ReadySession[] }>();
+  for (const r of ready) {
+    for (const t of r.session.turns) {
+      const id = `${r.c.agent}\u0000${t.turn.key}`;
+      const h = holders.get(id);
+      if (!h) holders.set(id, { key: t.turn.key, list: [r] });
+      else if (!h.list.includes(r)) h.list.push(r);
+    }
+  }
+
+  // Read only for sessions that share a turn: the units of every other session are not needed.
+  const coveredKeys = new Map<ReadySession, Set<string>>();
+  const keysCoveredIn = (r: ReadySession) => {
+    let keys = coveredKeys.get(r);
+    if (!keys) {
+      keys = new Set([...coveredTurns(store.listBySession(r.c.sessionId), r.session)].map((t) => t.turn.key));
+      coveredKeys.set(r, keys);
+    }
+    return keys;
+  };
+  const firstStart = (r: ReadySession) =>
+    r.session.turns.reduce((min, t) => {
+      const ms = Date.parse(t.turn.start);
+      return Number.isFinite(ms) && ms < min ? ms : min;
+    }, Infinity);
+
+  const skip = new Map<ReadySession, Set<string>>();
+  for (const { key, list } of holders.values()) {
+    if (list.length < 2) continue;
+    const coveredIn = list.filter((r) => keysCoveredIn(r).has(key));
+    const owner =
+      coveredIn.length > 0
+        ? undefined
+        : [...list].sort((a, b) => firstStart(a) - firstStart(b) || a.c.sessionId.localeCompare(b.c.sessionId))[0];
+    for (const r of list) {
+      // A session with a unit for the turn leaves it out by itself; the owner recovers it.
+      if (coveredIn.includes(r) || r === owner) continue;
+      let keys = skip.get(r);
+      if (!keys) skip.set(r, (keys = new Set()));
+      keys.add(key);
+    }
+  }
+  return skip;
 }
 
 function recoveredUnit(
@@ -172,7 +273,7 @@ function recoveredUnit(
 }
 
 /**
- * Recreates units for turns that ended while the server was down, one candidate session at a time.
+ * Recreates units for turns in the window that no existing unit stands for, one candidate session at a time.
  * Files are parsed outside the session queue; deciding and saving run inside it, after any live Stop
  * that arrived first, so the two never make a unit for the same turn. Existing units are never
  * rewritten, except that an open one becomes stale when a recovered turn is newer.
@@ -184,23 +285,14 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
   const result: ReconcileResult = { turns: 0, sessions: 0, failed: [], excludedSources: {}, open: [] };
 
   /** Runs in the session's queue: decides which turns are missing and saves them. */
-  const apply = async (c: Candidate, session: MergedSession, cutoffMs: number) => {
+  const apply = async (c: Candidate, session: MergedSession, skip: Set<string> | undefined) => {
     const units = store.listBySession(c.sessionId);
-    const before = units.filter((u) => Date.parse(u.createdAt) < cutoffMs);
-    const live = units.filter((u) => Date.parse(u.createdAt) >= cutoffMs);
-    const lastBeforeMs = before.reduce((max, u) => Math.max(max, Date.parse(u.createdAt)), -Infinity);
-
-    const covered = new Set<MergedTurn>();
-    for (const u of live) {
-      const t = coveredBy(Date.parse(u.createdAt), session);
-      if (t) covered.add(t);
-    }
-    // Turns up to this start, not just up to the cutoff: those that ended while the server was down again
-    // after an unfinished run are missing too; the ones its live units stand for are covered.
-    const keep = session.turns.filter((t) => {
-      const after = Math.max(t.sinceMs, lastBeforeMs);
-      return after < t.endMs && t.endMs < startedAtMs && !covered.has(t);
-    });
+    const covered = coveredTurns(units, session);
+    // Every turn of the window up to this start that no unit stands for, older than the session's units or not,
+    // except copies of another session's turns.
+    const keep = session.turns.filter(
+      (t) => t.sinceMs < t.endMs && t.endMs < startedAtMs && !covered.has(t) && !skip?.has(t.turn.key),
+    );
 
     const fallbackCwd = session.cwd ?? units.at(-1)?.cwd;
     const plan: { t: MergedTurn; cwd: string }[] = [];
@@ -216,15 +308,16 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
     const created: ReviewUnit[] = [];
     if (plan.length > 0) {
       const lastEndMs = plan[plan.length - 1].t.endMs;
-      // A live unit newer than every recovered turn stays the session's open one.
-      const liveIsNewest = live.some((u) => Date.parse(u.createdAt) > lastEndMs);
-      const staled = liveIsNewest ? [] : supersedeOpenUnits(store, c.sessionId);
+      // An existing unit newer than every recovered turn stays the session's open one: turns that only fill
+      // in older history never supersede it.
+      const existingIsNewest = units.some((u) => Date.parse(u.createdAt) > lastEndMs);
+      const staled = existingIsNewest ? [] : supersedeOpenUnits(store, c.sessionId);
 
       // Prompt windows run from the previous unit, existing or recovered.
       const times = units.map((u) => u.createdAt);
       try {
         for (const [i, { t, cwd }] of plan.entries()) {
-          const newest = i === plan.length - 1 && !liveIsNewest;
+          const newest = i === plan.length - 1 && !existingIsNewest;
           let previous: string | undefined;
           for (const at of times) {
             if (Date.parse(at) < t.endMs && (previous === undefined || Date.parse(at) > Date.parse(previous))) previous = at;
@@ -265,13 +358,10 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
     }
   };
 
+  // Every session is read before any is applied, so turns copied between sessions are recovered once.
+  const ready: ReadySession[] = [];
   for (const c of candidates) {
     if (forks?.isForkSession(c.sessionId)) continue;
-
-    // Units created at or after the cutoff are live; before it, the latest unit marks how far the session
-    // was handled. An earlier run that did not finish this session left its own start as the cutoff, so
-    // live units created while it ran are not mistaken for that point.
-    const cutoffMs = Math.min(startedAtMs, ...c.files.map((f) => f.untilMs ?? Infinity));
 
     const read: ReadFile[] = [];
     const failed: { file: CandidateFile; attempts: number }[] = [];
@@ -304,34 +394,38 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
     if (failed.length > 0) {
       // Recovering from the readable copies now would move the session's window past the unread copy's
       // turns; the whole session is retried instead, each file with its own window.
-      for (const f of failed) result.failed.push(retryEntry(f.file, cutoffMs, f.attempts));
-      for (const r of read) result.failed.push(retryEntry(r.file, cutoffMs));
+      for (const f of failed) result.failed.push(retryEntry(f.file, f.attempts));
+      for (const r of read) result.failed.push(retryEntry(r.file));
       continue;
     }
     if (read.length === 0) continue;
+    ready.push({ c, read, session: merge(read) });
+  }
 
-    const session = merge(read);
+  const skip = copiedTurnsToSkip(ready, store);
+  for (const r of ready) {
+    const { c, read, session } = r;
     try {
-      await queue.run(c.sessionId, () => apply(c, session, cutoffMs));
+      await queue.run(c.sessionId, () => apply(c, session, skip.get(r)));
     } catch (e) {
       // One session must not stop the others; it is tried again on the next start.
       console.warn(`[reconcile] could not recover session ${c.sessionId}: ${messageOf(e)}`);
       for (const r of read) {
         const attempts = (r.file.attempts ?? 0) + 1;
         if (attempts >= MAX_RETRY_ATTEMPTS) console.warn(`[reconcile] giving up on ${r.file.path} after ${attempts} failed attempts`);
-        else result.failed.push(retryEntry(r.file, cutoffMs, attempts));
+        else result.failed.push(retryEntry(r.file, attempts));
       }
       continue;
     }
 
     // A turn that looks ended but is still inside the parse's grace period is not recovered now. Should no
-    // Stop arrive for it, the next start reads the file again from that turn's start (with this cutoff, so
-    // a live unit for it still counts as live).
+    // Stop arrive for it, the next start reads the file again from that turn's start; a live unit saved for it
+    // meanwhile stands for it.
     for (const r of read) {
       const open = r.parsed.open;
       if (!r.parsed.pendingEnd || !open) continue;
       const sinceMs = Date.parse(open.since);
-      result.failed.push(retryEntry({ path: r.file.path, sinceMs: Number.isFinite(sinceMs) ? sinceMs : r.file.sinceMs }, cutoffMs));
+      result.failed.push(retryEntry({ path: r.file.path, sinceMs: Number.isFinite(sinceMs) ? sinceMs : r.file.sinceMs }));
     }
   }
 

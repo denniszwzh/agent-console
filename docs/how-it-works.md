@@ -1,0 +1,88 @@
+# How it works
+
+![A hook sends each finished turn to a local server; the browser panel shows it; a read-only fork answers questions](images/how-it-works.svg)
+
+A hook sends every finished turn of a Claude Code or Codex session to a small server on `127.0.0.1`. The browser
+panel shows the reply and the files written in that turn. A question about a passage is answered by a
+[read-only fork](security.md#read-only-forks) of the session, and nothing from a thread is sent back to the main
+session. The details:
+
+## Hook time budget
+
+The hooks never break the CLI. If the server is not running they exit silently. Each hook has a hard budget of
+about 3 seconds (stdin read up to 1.5 s, each server call times out after 2 s, the process exits at 3 s no matter
+what). Forked sessions (`AGENT_CONSOLE_FORK=1`) are ignored by the hooks. The `UserPromptSubmit` hooks print nothing
+except the drawing rules for a prompt that mentions drawing (see [Charts and diagrams](panel.md#charts-and-diagrams)). The Codex hook prints them
+before it calls the server; the Claude hook waits at most 1 second for the server's answer (which can block the
+prompt) and then prints them anyway, so a slow or stopped server cannot cut them off.
+
+## Files changed outside the edit tools
+
+The agent's own edit records (Claude `Write`/`Edit`, Codex `apply_patch`) miss files written by shell commands. So
+when a turn ends, the server also looks for files modified since the prompt (the time the `UserPromptSubmit` hook
+reported; without it there is no scan):
+
+- In a git work tree: files under the session folder that `git status` lists as changed or untracked
+  (`.gitignore` is honoured) and whose modification time is after the prompt. They are marked as found through git.
+  If git is there but cannot report (not installed, an untrusted `safe.directory`, a 2-second timeout), nothing is
+  scanned, rather than falling back to a walk that would ignore `.gitignore`.
+- Elsewhere: the session folder is walked (at most 20,000 entries or 1 second; `node_modules`, `dist`, `build`,
+  `.venv` and similar folders are skipped, and the home folder or a drive root is never walked). These files are
+  marked "maybe", because a modification time cannot tell who made the change.
+
+Both ways also pick up files you or another program changed during the turn (a second agent session in the same
+folder included). Symlinks are not followed, secret-looking names (`.env*`, `*.pem`, `*.key`, `*credential*`,
+`auth.json`, `token.json`, SSH keys, `.npmrc`) are left out, and nothing in `~/.claude`, `~/.codex` or the Agent
+Console data folder is scanned. At most 30 files are added per turn, newest first; the panel says how many were left
+out and whether the walk ran out of budget. Deleted files are not listed.
+
+## Turns finished while Agent Console was not running
+
+Hooks only reach the server while it is running, so a turn that finished while it was down would leave no review
+unit. On every start, the server therefore reads the Claude Code and Codex transcripts in the background and
+recreates the missing units. The panel and the hook endpoints are available at once; recovery does not delay them.
+When it ends, the server logs `Recovered N turns in M sessions from transcripts (since ...).`
+
+- Window: the first run looks back 30 days. Later runs start from the last time the server was seen running (it
+  records that every 60 seconds), minus 5 minutes of slack. The first start after upgrading from a version that
+  judged a session by its latest unit also looks back 30 days, once.
+- Matching: every turn in the window is compared with the session's existing units one by one, so a session whose
+  later turns were captured still gets its earlier missing turns, and a gap between captured turns is filled. A unit
+  stands for the last turn that ended before it was created; one that cannot be placed by time is matched by its
+  reply. Turns that only fill in older history are added as stale units and never replace the session's open one.
+- Copies: a resumed or forked session copies its parent's history into its own transcript. A turn found in several
+  sessions is recovered once: not at all when one of them already has a unit for it, otherwise in the session that
+  started first.
+- Skipped: non-interactive sessions (`claude -p` and Agent SDK sessions, whose entrypoint starts with `sdk-`; Codex
+  sessions whose source is not `cli` or `vscode`, such as `codex exec`) and forked sessions. The log counts the
+  skipped Codex sessions by source (for example `exec=1`). A turn with no known working directory is skipped too.
+- Files: only the newest recovered turn of a session gets a file snapshot, and only when the session has no newer
+  live turn. The snapshot shows the file contents as they are at start-up, not as they were at the end of that turn.
+  Other recovered turns show the reply and the prompts, and the panel says "Contents were not saved for this
+  recovered turn." instead of file contents.
+- A turn still running when Agent Console starts is not recovered at that start. It shows as responding and is
+  captured by the `Stop` hook when it ends (or by a later start, if the server is down again by then). A turn that
+  has already written its final reply but whose `Stop` has not reached the server yet is read again on the next
+  start, in case that `Stop` never arrives.
+- Recovered units are marked "Recovered" in the panel. They do not trigger notifications.
+- `~/.agent-console/reconcile.json` holds the last-seen time, a mark while recovery is running, and the transcript
+  files to retry on the next start. If the server stops before recovery finishes, the next start goes over the same
+  period again; units created in the meantime are not recovered twice. A transcript that cannot be read is tried
+  again on later starts, five attempts in all; after that its session is recovered from its other copies, if any.
+
+## Known limitations
+
+- Claude plan-mode plans (ExitPlanMode) are not captured; plans written to files are.
+- Answers stream per message, not per token.
+- Only the newest review unit of a session can take new questions; older ones become read-only history (threads
+  still unsent or being answered at that point are marked expired).
+- Codex: only `apply_patch` edits are detected as changed files, also when Codex applies the patch from code mode
+  (read from the rollout's `FileChange` items). Files written by shell commands are found only by the end-of-turn
+  scan (see "Files changed outside the edit tools"); add others with **Add file**. A Codex turn without a rollout path yields no files; deletions (and, in older rollouts without `FileChange` items, the source of a move) are shown as errors.
+- Codex forks fail with a clear error if `codex mcp list` cannot be read or an MCP server name is not a plain
+  `[A-Za-z0-9_-]` key (it could not be disabled).
+- Managed (policy) Claude settings outrank the fork's own settings; a managed `disableAllHooks` would turn the guard off.
+- Images are served from the live file (binary files are not snapshotted).
+- CommonMark treats `\` in a link target as an escape, so a Windows path such as `C:\repo\_build\x` can lose a
+  backslash and fail to open. Write the path with `/`, or wrap the target in `<...>`.
+- No CLI version check at startup.

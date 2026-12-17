@@ -4,6 +4,19 @@ This page is for people, and for coding agents installing Agent Console on a use
 scripts and commands really do. Supported: Windows 11 and native Ubuntu. Under WSL the local panel works; remote
 access and start at login are not supported.
 
+## Requirements
+
+- Windows 11 (the primary target) or Ubuntu. macOS should work but is not tested.
+- [Node.js](https://nodejs.org/) 22 or newer, with npm.
+- [git](https://git-scm.com/), to clone the repository. The server also uses it for the post-run change check;
+  outside a git repository that check is skipped.
+- [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (tested with 2.1.302) and/or
+  [Codex CLI](https://github.com/openai/codex) (tested with 0.167.0; the Codex `Interrupt` hook needs a version
+  that has that event), installed and signed in, with `claude` / `codex` on your `PATH`. The read-only forks run
+  these same commands under your own account.
+
+Nothing else is needed: every dependency comes from the public npm registry, and the panel is built locally (no CDN).
+
 ## Quick start
 
 ### Windows workstation
@@ -55,6 +68,101 @@ A computer that only opens the remote panel needs no install. Make a client kit 
 The scripts and `setup` run under WSL, and the local panel and hooks work. Remote access and start at login are not
 supported there: `setup` and `doctor` only say so. Keep the clone in the Linux file system (for example
 `~/agent-console`), not under `/mnt/c`; `install.sh` warns about that.
+
+## Manual setup
+
+The same thing without the scripts.
+
+### 1. Clone and build
+
+```
+git clone https://github.com/denniszwzh/agent-console.git
+cd agent-console
+npm install
+```
+
+`npm install` also builds the server, hooks and panel into `dist/` (the `prepare` script).
+
+Optional check: `npm test` runs the test suite (a few tests call the real `git`). `npm run test:stress` runs the opt-in stress test that checks the server's event loop stays responsive during the start-up recovery (see [How it works](how-it-works.md#turns-finished-while-agent-console-was-not-running)).
+
+### 2. Put the `agent-console` command on your PATH
+
+```
+npm install -g .
+```
+
+This links the global command to this folder. If your npm prefix needs administrator rights (common on Linux and
+macOS with a system Node), use a Node version manager instead, or skip this step and run `node dist/cli/main.js`
+wherever the documentation says `agent-console`.
+
+### 3. Install the hooks
+
+```
+agent-console install
+```
+
+- Claude: adds a `Stop` and a `UserPromptSubmit` hook to `~/.claude/settings.json`.
+- Codex: adds `Stop`, `UserPromptSubmit` and `Interrupt` hooks to `~/.codex/hooks.json` (`$CODEX_HOME` is honoured;
+  skipped if the directory does not exist, so run Codex once first). The last two drive the "responding" status.
+- Both `UserPromptSubmit` hooks also add the panel's drawing rules to a prompt that mentions drawing (see
+  [Charts and diagrams](panel.md#charts-and-diagrams)).
+
+Each file is shown as a before/after dump of its `hooks` section and only written after you confirm; a backup
+(`<file>.agent-console-backup-<timestamp>`) is made first. Existing hooks of other tools are kept. Every command
+the installer writes points at this folder's `dist/hooks/` and ends with `--agent-console-hook`, which is how
+`uninstall` finds them again.
+
+**Codex trust step:** Codex silently skips hooks it has not been told to trust. After installing, open the Codex
+TUI once and run `/hooks` to review and trust the Agent Console hooks (`Stop`, `UserPromptSubmit`, `Interrupt`).
+Until then Codex turns will not appear in the panel. Hooks added or changed by a later `install` need the same
+trust step.
+
+`agent-console setup` does this step (and the others) in one go.
+
+## Start the panel
+
+```
+agent-console
+```
+
+Starts the server and opens the browser at `http://127.0.0.1:<port>/auth?token=...` (the console prints the same
+URL). The token is stored in `~/.agent-console/token` and stays the same across restarts. Opening that URL once per
+browser profile signs the browser in (it sets a cookie); after that `http://127.0.0.1:<port>/` is enough. Running
+`agent-console` again while it is already running just opens the browser on the running instance. If the port is
+taken by another program you get an `EADDRINUSE` message; change `port` in the config.
+
+Keep it running while you work. Start it once per login, or let `agent-console setup --autostart` start it at
+sign-in (a Startup shortcut on Windows, a systemd user service on Ubuntu). Add `--no-open` to start it without
+opening the browser; no token is printed then.
+
+## Update
+
+```
+git pull
+npm install
+```
+
+`npm install` rebuilds `dist/`. Restart the panel afterwards (stop the running `agent-console` process and start it
+again). The hooks keep working as long as the folder stays where it is; if a new version changes them, run
+`agent-console setup` (or `agent-console install`) again and repeat the Codex trust step. `agent-console doctor`
+tells you what is out of date. If you moved the folder, run `agent-console setup` again so the hooks and start at
+login point at the new place.
+
+## Uninstall
+
+Remove the hooks before you delete the folder:
+
+```
+agent-console uninstall
+npm uninstall -g agent-console
+```
+
+`uninstall` removes only the hooks that `install` added (with the same confirm-and-backup flow), and the start-at-login
+entry if `setup` made one. Without a terminal it changes nothing unless you add `--yes`, and it prints an
+"Action needed" line. If `install.sh` linked `~/.local/bin/agent-console` (system Node.js on Ubuntu), remove that link
+too: `rm ~/.local/bin/agent-console`. Then delete the folder, and `~/.agent-console/` to remove all data. A client that trusted
+the certificate can remove it with `setup-client.ps1 -Remove` (Windows) or `bash setup-client.sh --remove` (Ubuntu)
+from its kit folder; see "Client setup".
 
 ## Commands
 
