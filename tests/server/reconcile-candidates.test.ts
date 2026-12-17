@@ -115,21 +115,18 @@ describe('findCandidates', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/busy\.jsonl.*EBUSY/));
   });
 
-  it('carries the cutoff and attempts of retry entries and the pending run', async () => {
+  it('carries the attempts of retry entries', async () => {
     const a = put(path.join(claudeHome, 'projects/p1/a.jsonl'), '{}\n', recent);
     const b = put(path.join(claudeHome, 'projects/p1/b.jsonl'), '{}\n', recent);
-    const pending = Date.parse('2026-12-12T00:00:00Z');
-    const until = Date.parse('2026-12-11T00:00:00Z');
     const out = await findCandidates({
       claudeHome,
       codexHome,
       sinceMs: SINCE,
-      untilMs: pending,
-      retry: [{ path: a, since: new Date(SINCE).toISOString(), until: new Date(until).toISOString(), attempts: 2 }],
+      retry: [{ path: a, since: new Date(SINCE).toISOString(), attempts: 2 }],
     });
     const byId = new Map(out.map((c) => [c.sessionId, c]));
-    expect(byId.get('a')?.files).toEqual([{ path: a, sinceMs: SINCE, untilMs: until, attempts: 2 }]);
-    expect(byId.get('b')?.files).toEqual([{ path: b, sinceMs: SINCE, untilMs: pending }]);
+    expect(byId.get('a')?.files).toEqual([{ path: a, sinceMs: SINCE, attempts: 2 }]);
+    expect(byId.get('b')?.files).toEqual([{ path: b, sinceMs: SINCE }]);
   });
 
   it('warns about folders and Claude files it cannot read', async () => {

@@ -127,7 +127,7 @@ describe('reconcile', () => {
     expect(result).toEqual({ turns: 3, sessions: 1, failed: [], excludedSources: {}, open: [] });
   });
 
-  it('known session gets only turns after its latest unit', async () => {
+  it('a known session gets the turns after its units, and its open unit is superseded', async () => {
     const f = file('s1');
     const old = unit('old', ago(50));
     const latest = unit('latest', ago(25), { status: 'open', threads: [thread('t1', 'answering'), thread('t2', 'awaiting')] });
@@ -435,7 +435,7 @@ describe('reconcile', () => {
 
     const result = await reconcile([candidate('s-bad', [{ path: bad, sinceMs: since }]), candidate('s1', [good, gone])], deps);
 
-    expect(result.failed).toEqual([{ path: bad, since: atMs(since), until: atMs(STARTED), attempts: 1 }]);
+    expect(result.failed).toEqual([{ path: bad, since: atMs(since), attempts: 1 }]);
     expect(store.listBySession('s1').map((u) => u.reply.content)).toEqual(['reply k1']);
     expect(result).toMatchObject({ turns: 1, sessions: 1 });
   });
@@ -452,8 +452,8 @@ describe('reconcile', () => {
     // Recovering from the readable copy now would move the session's window past the unread copy's turns.
     expect(store.listBySession('s1')).toEqual([]);
     expect(result.failed).toEqual([
-      { path: bad, since: atMs(WINDOW), until: atMs(STARTED), attempts: 1 },
-      { path: good, since: atMs(WINDOW), until: atMs(STARTED) },
+      { path: bad, since: atMs(WINDOW), attempts: 1 },
+      { path: good, since: atMs(WINDOW) },
     ]);
   });
 
@@ -472,12 +472,12 @@ describe('reconcile', () => {
     const result = await reconcile([candidate('s-bad', [{ path: bad, sinceMs: since }]), candidate('s1', [good])], deps);
 
     expect(store.listBySession('s1').map((u) => u.reply.content)).toEqual(['reply k1']);
-    expect(result.failed).toEqual([{ path: bad, since: atMs(since), until: atMs(STARTED), attempts: 1 }]);
+    expect(result.failed).toEqual([{ path: bad, since: atMs(since), attempts: 1 }]);
     expect(result).toMatchObject({ turns: 1, sessions: 1 });
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/s-bad.*EPERM/));
   });
 
-  it('units saved after an earlier run started count as live, not as the resume point', async () => {
+  it('units saved by an earlier run that did not finish do not hide the turns around them', async () => {
     // The earlier run started at T0 and could not read this session; it kept running for a while and a live
     // Stop created a unit; then the server was down again until STARTED.
     const T0 = STARTED - 2 * 3_600_000;
@@ -492,7 +492,7 @@ describe('reconcile', () => {
     const live = unit('live', atMs(T0 + 60 * 60_000), { status: 'open' });
     store.save(live);
 
-    const result = await reconcile([candidate('s1', [{ path: f, sinceMs: WINDOW, untilMs: T0 }])], deps);
+    const result = await reconcile([candidate('s1', [{ path: f, sinceMs: WINDOW }])], deps);
 
     expect(recovered(store).map((u) => [u.reply.content, u.status])).toEqual([
       ['reply k1', 'stale'],
@@ -502,21 +502,6 @@ describe('reconcile', () => {
     expect(store.get('live')!.status).toBe('stale');
     expect(store.get('live')!.reply).toEqual(live.reply);
     expect(result.turns).toBe(3);
-  });
-
-  it('the cutoff is the earliest of the copies and is kept on the retry list', async () => {
-    const T0 = STARTED - 2 * 3_600_000;
-    const bad = file('bad');
-    const good = file('good');
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { deps } = setup(parseFrom({ [bad]: new Error('EBUSY: busy'), [good]: parsed([turn('k1', 10)]) }));
-
-    const result = await reconcile([candidate('s1', [{ path: bad, sinceMs: WINDOW, untilMs: T0, attempts: 2 }, good])], deps);
-
-    expect(result.failed).toEqual([
-      { path: bad, since: atMs(WINDOW), until: atMs(T0), attempts: 3 },
-      { path: good, since: atMs(WINDOW), until: atMs(T0) },
-    ]);
   });
 
   it('a file that fails a fifth time is given up and the session recovers from the readable copies', async () => {
@@ -550,12 +535,12 @@ describe('reconcile', () => {
     delete deps.parse;
     const first = await reconcile([candidate(sid, [f])], deps);
     expect(store.listBySession(sid).map((u) => u.reply.content)).toEqual(['one']);
-    expect(first.failed).toEqual([{ path: f, since: ago(5), until: atMs(STARTED) }]);
+    expect(first.failed).toEqual([{ path: f, since: ago(5) }]);
 
     // Next start, an hour later, with no Stop in between: only the retry entry lists the file.
     const later = STARTED + 3_600_000;
     const e = first.failed[0];
-    const second = await reconcile([candidate(sid, [{ path: e.path, sinceMs: Date.parse(e.since), untilMs: Date.parse(e.until!) }])], {
+    const second = await reconcile([candidate(sid, [{ path: e.path, sinceMs: Date.parse(e.since) }])], {
       ...deps,
       startedAtMs: later,
       nowMs: later,
@@ -591,7 +576,7 @@ describe('reconcile', () => {
 
     const later = STARTED + 3_600_000;
     const e = first.failed[0];
-    await reconcile([candidate(sid, [{ path: e.path, sinceMs: Date.parse(e.since), untilMs: Date.parse(e.until!) }])], {
+    await reconcile([candidate(sid, [{ path: e.path, sinceMs: Date.parse(e.since) }])], {
       ...deps,
       startedAtMs: later,
       nowMs: later,
@@ -618,7 +603,7 @@ describe('reconcile', () => {
     const { store, deps } = setup(
       parseFrom({
         [a]: parsed([turn('k1', 20, { cwd: undefined })], { cwd: '/from-file' }),
-        [b]: parsed([turn('k1', 20, { cwd: undefined })], { cwd: undefined }),
+        [b]: parsed([turn('k2', 20, { cwd: undefined })], { cwd: undefined }),
       }),
     );
     store.save(unit('old', ago(50), { sessionId: 's2', cwd: '/from-unit' }));
@@ -656,5 +641,178 @@ describe('reconcile', () => {
     expect(units.every((u) => u.cwd === dir && u.transcriptPath === f && u.origin === 'recovered')).toBe(true);
     expect(events.filter((e) => e.type === 'unit.created')).toHaveLength(2);
     expect(result).toEqual({ turns: 2, sessions: 1, failed: [], excludedSources: {}, open: [] });
+  });
+});
+
+describe('reconcile: sessions with partial history (#32)', () => {
+  /** A unit saved by a live Stop: created a few seconds after its turn's final reply, with that reply. */
+  const hookUnit = (id: string, t: ParsedTurn, extra: Partial<ReviewUnit> = {}) =>
+    unit(id, atMs(Date.parse(t.end) + 3_000), { reply: { id: `${id}-reply`, kind: 'reply', content: t.reply, blocks: [] }, ...extra });
+
+  it('recovers turns older than the captured ones after an upgrade, as stale units', async () => {
+    const f = file('s1');
+    const [a, b, c, d] = [turn('a', 60), turn('b', 50), turn('c', 30), turn('d', 20)];
+    const prompts = [
+      { text: 'pa', at: ago(61) },
+      { text: 'pb', at: ago(51) },
+      { text: 'pc', at: ago(31) },
+      { text: 'pd', at: ago(21) },
+    ];
+    const { store, events, abortUnitRuns, deps } = setup(parseFrom({ [f]: parsed([a, b, c, d], { prompts }) }));
+    const uc = hookUnit('uc', c);
+    const ud = hookUnit('ud', d, { status: 'open', threads: [thread('t1', 'answering')] });
+    store.save(uc);
+    store.save(ud);
+
+    const result = await reconcile([candidate('s1', [f])], deps);
+
+    expect(recovered(store).map((u) => [u.reply.content, u.status, u.createdAt])).toEqual([
+      ['reply a', 'stale', ago(60)],
+      ['reply b', 'stale', ago(50)],
+    ]);
+    // Older turns never become the session's open unit, and the captured ones are left as they were.
+    expect(store.get('uc')).toEqual(uc);
+    expect(store.get('ud')).toEqual(ud);
+    expect(abortUnitRuns).not.toHaveBeenCalled();
+    expect(events.every((e) => e.type === 'unit.created')).toBe(true);
+    expect(recovered(store).map((u) => u.prompts)).toEqual([[prompts[0]], [prompts[1]]]);
+    // Only the open recovered unit gets file contents: none here.
+    expect(store.listBySession('s1').map((u) => u.id).slice(-2)).toEqual(['uc', 'ud']);
+    expect(result.turns).toBe(2);
+  });
+
+  it('fills a gap between captured turns', async () => {
+    const f = file('s1');
+    const [a, b, c] = [turn('a', 60), turn('b', 50), turn('c', 30)];
+    const { store, deps } = setup(parseFrom({ [f]: parsed([a, b, c]) }));
+    store.save(hookUnit('ua', a));
+    store.save(hookUnit('uc', c, { status: 'open' }));
+
+    await reconcile([candidate('s1', [f])], deps);
+
+    expect(recovered(store).map((u) => [u.reply.content, u.status])).toEqual([['reply b', 'stale']]);
+    expect(store.get('uc')!.status).toBe('open');
+  });
+
+  it('a gap plus newer offline turns: only the newest recovered turn becomes open', async () => {
+    const f = file('s1');
+    const [a, b, c, d] = [turn('a', 60), turn('b', 50), turn('c', 30), turn('d', 20)];
+    const { store, deps } = setup(parseFrom({ [f]: parsed([a, b, c, d]) }));
+    store.save(hookUnit('ua', a));
+    store.save(hookUnit('uc', c, { status: 'open' }));
+
+    await reconcile([candidate('s1', [f])], deps);
+
+    expect(recovered(store).map((u) => [u.reply.content, u.status])).toEqual([
+      ['reply b', 'stale'],
+      ['reply d', 'open'],
+    ]);
+    expect(store.get('uc')!.status).toBe('stale');
+  });
+
+  it('running again after the backfill creates nothing new', async () => {
+    const f = file('s1');
+    const [a, b, c, d] = [turn('a', 60), turn('b', 50), turn('c', 30), turn('d', 20)];
+    const { store, deps } = setup(parseFrom({ [f]: parsed([a, b, c, d]) }));
+    store.save(hookUnit('ua', a));
+    store.save(hookUnit('uc', c, { status: 'open' }));
+
+    await reconcile([candidate('s1', [f])], deps);
+    const first = store.listBySession('s1');
+    const again = await reconcile([candidate('s1', [f])], deps);
+
+    expect(again.turns).toBe(0);
+    expect(store.listBySession('s1')).toEqual(first);
+  });
+
+  it('a captured turn whose unit cannot be placed by time is matched by its reply', async () => {
+    const f = file('s1');
+    const [a, b] = [turn('a', 60), turn('b', 50)];
+    // The next prompt started before this Stop was saved, so time alone cannot tell which turn it belongs to.
+    const prompts = [{ text: 'next', at: atMs(Date.parse(b.end) + 1_000) }];
+    const { store, deps } = setup(parseFrom({ [f]: parsed([a, b], { prompts }) }));
+    store.save(unit('ub', atMs(Date.parse(b.end) + 5_000), { reply: { id: 'r', kind: 'reply', content: 'reply b', blocks: [] } }));
+
+    await reconcile([candidate('s1', [f])], deps);
+
+    expect(recovered(store).map((u) => u.reply.content)).toEqual(['reply a']);
+  });
+
+  it('one unit with a repeated reply stands for one turn only', async () => {
+    const f = file('s1');
+    const [a, b, c] = [turn('a', 60, { reply: 'Done.' }), turn('b', 50), turn('c', 40, { reply: 'Done.' })];
+    const prompts = [{ text: 'next', at: atMs(Date.parse(c.end) + 1_000) }];
+    const { store, deps } = setup(parseFrom({ [f]: parsed([a, b, c], { prompts }) }));
+    store.save(unit('ub', atMs(Date.parse(b.end) + 3_000), { reply: { id: 'r', kind: 'reply', content: 'reply b', blocks: [] } }));
+    store.save(unit('uc', atMs(Date.parse(c.end) + 5_000), { reply: { id: 'r2', kind: 'reply', content: 'Done.', blocks: [] } }));
+
+    await reconcile([candidate('s1', [f])], deps);
+
+    expect(recovered(store).map((u) => [u.reply.content, u.createdAt])).toEqual([['Done.', ago(60)]]);
+  });
+
+  it('turns that ended before the window are left alone', async () => {
+    const f = file('s1');
+    const [a, b] = [turn('a', 60), turn('b', 30)];
+    const { store, deps } = setup(parseFrom({ [f]: parsed([a, b]) }));
+    store.save(hookUnit('ub', b, { status: 'open' }));
+
+    await reconcile([candidate('s1', [{ path: f, sinceMs: STARTED - 40 * 60_000 }])], deps);
+
+    expect(recovered(store)).toEqual([]);
+  });
+});
+
+describe('reconcile: turns copied into another session (resume, fork)', () => {
+  it('a copied turn that the original session already has a unit for is not recovered again', async () => {
+    const parent = file('parent');
+    const child = file('child');
+    const k1 = turn('k1', 60);
+    const { store, deps } = setup(parseFrom({ [parent]: parsed([k1]), [child]: parsed([k1, turn('k3', 30)]) }));
+    store.save(unit('u1', atMs(Date.parse(k1.end) + 3_000), { sessionId: 'parent', reply: { id: 'r', kind: 'reply', content: 'reply k1', blocks: [] } }));
+
+    await reconcile([candidate('parent', [parent]), candidate('child', [child])], deps);
+
+    expect(recovered(store, 'parent')).toEqual([]);
+    expect(recovered(store, 'child').map((u) => u.reply.content)).toEqual(['reply k3']);
+  });
+
+  it('a copied turn that no session has a unit for is recovered once, in the session that started first', async () => {
+    const parent = file('parent');
+    const child = file('child');
+    const [k1, k2] = [turn('k1', 60), turn('k2', 50)];
+    // The child's copy starts at k2 (a resume after compaction copies only the recent history).
+    const { store, deps } = setup(parseFrom({ [parent]: parsed([k1, k2]), [child]: parsed([k2, turn('k3', 30)]) }));
+
+    // The child is listed first: the choice does not depend on the order of the candidates.
+    await reconcile([candidate('child', [child]), candidate('parent', [parent])], deps);
+
+    expect(recovered(store, 'parent').map((u) => u.reply.content)).toEqual(['reply k1', 'reply k2']);
+    expect(recovered(store, 'child').map((u) => u.reply.content)).toEqual(['reply k3']);
+  });
+
+  it('the same key in sessions of different agents is not treated as a copy', async () => {
+    const a = file('a');
+    const b = file('b');
+    const { store, deps } = setup(parseFrom({ [a]: parsed([turn('k1', 60)]), [b]: parsed([turn('k1', 50)]) }));
+
+    await reconcile([candidate('a', [a], 'claude'), candidate('b', [b], 'codex')], deps);
+
+    expect(recovered(store, 'a')).toHaveLength(1);
+    expect(recovered(store, 'b')).toHaveLength(1);
+  });
+});
+
+describe('reconcile: matching by reply', () => {
+  it('matches a unit saved a few seconds before the transcript end of its turn', async () => {
+    const f = file('s1');
+    // Codex can date a turn's end by a record written after its Stop arrived.
+    const [a, b] = [turn('a', 60), turn('b', 50)];
+    const { store, deps } = setup(parseFrom({ [f]: parsed([a, b]) }));
+    store.save(unit('ub', atMs(Date.parse(b.end) - 5_000), { reply: { id: 'r', kind: 'reply', content: 'reply b', blocks: [] } }));
+
+    await reconcile([candidate('s1', [f])], deps);
+
+    expect(recovered(store).map((u) => u.reply.content)).toEqual(['reply a']);
   });
 });

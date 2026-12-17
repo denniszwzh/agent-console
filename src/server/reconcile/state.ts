@@ -4,6 +4,12 @@ import { dataDir } from '../paths.js';
 import { writeFileAtomic } from '../remote/fs-atomic.js';
 
 export const FIRST_RUN_DAYS = 30;
+/**
+ * Written by the heartbeat. A state without it (or with an older one) came from a version that took a session's
+ * latest unit as the point its history was complete; the next run looks back FIRST_RUN_DAYS once, so turns that
+ * version skipped are checked one by one.
+ */
+export const STATE_VERSION = 2;
 export const WINDOW_SLACK_MS = 5 * 60_000;
 export const HEARTBEAT_MS = 60_000;
 /** A file that fails this many reads in a row is given up. */
@@ -13,16 +19,12 @@ export interface RetryEntry {
   path: string;
   /** ISO window start of the run that failed. */
   since: string;
-  /**
-   * ISO cutoff of the run that failed (its start, or an earlier unfinished run's): units created at or after
-   * it are live units, so the retry does not mistake them for the point the session was already handled to.
-   */
-  until?: string;
   /** Failed reads of this file so far; the entry is dropped when it reaches MAX_RETRY_ATTEMPTS. */
   attempts?: number;
 }
 
 export interface ReconcileState {
+  version?: number;
   lastSeenAt?: string;
   retry: RetryEntry[];
   /** Set before reconcile starts and cleared when it finishes: a run that never finished left it behind. */
@@ -40,16 +42,16 @@ export function readReconcileState(): ReconcileState {
   try {
     const raw = JSON.parse(fs.readFileSync(stateFile(), 'utf8')) as unknown;
     if (!raw || typeof raw !== 'object') return { retry: [] };
-    const o = raw as { lastSeenAt?: unknown; retry?: unknown; pending?: unknown };
+    const o = raw as { version?: unknown; lastSeenAt?: unknown; retry?: unknown; pending?: unknown };
     const retry: RetryEntry[] = [];
     if (Array.isArray(o.retry)) {
       for (const e of o.retry) {
-        const r = e as { path?: unknown; since?: unknown; until?: unknown; attempts?: unknown } | null;
+        // An older version also wrote `until`; it is no longer needed and is left out.
+        const r = e as { path?: unknown; since?: unknown; attempts?: unknown } | null;
         if (r && typeof r === 'object' && typeof r.path === 'string' && validIso(r.since)) {
           retry.push({
             path: r.path,
             since: r.since,
-            ...(validIso(r.until) ? { until: r.until } : {}),
             ...(Number.isInteger(r.attempts) && (r.attempts as number) >= 0 ? { attempts: r.attempts as number } : {}),
           });
         }
@@ -57,6 +59,7 @@ export function readReconcileState(): ReconcileState {
     }
     const p = o.pending as { startedAt?: unknown } | null | undefined;
     return {
+      ...(Number.isInteger(o.version) ? { version: o.version as number } : {}),
       ...(validIso(o.lastSeenAt) ? { lastSeenAt: o.lastSeenAt } : {}),
       retry,
       ...(p && typeof p === 'object' && validIso(p.startedAt) ? { pending: { startedAt: p.startedAt } } : {}),
@@ -70,10 +73,13 @@ export function writeReconcileState(s: ReconcileState): void {
   writeFileAtomic(stateFile(), JSON.stringify(s, null, 2));
 }
 
-/** Start of the reconcile window: first run looks back 30 days; later runs resume from lastSeenAt (clamped to now). */
+/**
+ * Start of the reconcile window: the first run, and the first after an upgrade from an older state version, look
+ * back 30 days; later runs resume from lastSeenAt (clamped to now).
+ */
 export function windowStartMs(s: ReconcileState, nowMs: number): number {
   const seen = s.lastSeenAt ? Date.parse(s.lastSeenAt) : NaN;
-  if (!Number.isFinite(seen)) return nowMs - FIRST_RUN_DAYS * 86_400_000;
+  if (!Number.isFinite(seen) || s.version !== STATE_VERSION) return nowMs - FIRST_RUN_DAYS * 86_400_000;
   return Math.min(seen, nowMs) - WINDOW_SLACK_MS;
 }
 
@@ -84,7 +90,7 @@ export function windowStartMs(s: ReconcileState, nowMs: number): number {
 export function startHeartbeat(retry: RetryEntry[], intervalMs = HEARTBEAT_MS, now: () => number = Date.now): () => void {
   const beat = () => {
     try {
-      writeReconcileState({ lastSeenAt: new Date(now()).toISOString(), retry });
+      writeReconcileState({ version: STATE_VERSION, lastSeenAt: new Date(now()).toISOString(), retry });
     } catch (e) {
       console.warn(`[reconcile] heartbeat write failed: ${(e as Error).message}`);
     }

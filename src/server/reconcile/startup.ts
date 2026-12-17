@@ -33,8 +33,7 @@ const warn = (step: string, e: unknown) => console.warn(`[startup] ${step} faile
  * mid-turn, turns finished while down, sessions mid-turn that have no unit yet, and missing prompts.
  * Each step is isolated; the heartbeat starts only when reconcile ran to the end, so a failed run is
  * repeated from the same window next time. Before reconcile starts, `pending` records this run's start;
- * the heartbeat's first write clears it. Left behind, it tells the next start that units created since
- * then are live units, not the point the sessions were handled to.
+ * the heartbeat's first write clears it. Left behind, it widens the next start's window to cover this run's.
  */
 export async function runStartupRecovery(deps: StartupDeps): Promise<{ stopHeartbeat: () => void }> {
   const { store, bus, queue, activity, forks, locate } = deps;
@@ -55,7 +54,7 @@ export async function runStartupRecovery(deps: StartupDeps): Promise<{ stopHeart
     const state = readReconcileState();
     const nowMs = now();
     sinceMs = windowStartMs(state, nowMs);
-    // An earlier run that never finished: cover its whole window again, and keep its start as the cutoff.
+    // An earlier run that never finished: cover its whole window again, and keep its start as the mark.
     const unfinishedMs = state.pending ? Date.parse(state.pending.startedAt) : undefined;
     if (unfinishedMs !== undefined) sinceMs = Math.min(sinceMs, unfinishedMs - WINDOW_SLACK_MS);
     try {
@@ -64,13 +63,7 @@ export async function runStartupRecovery(deps: StartupDeps): Promise<{ stopHeart
     } catch (e) {
       warn('reconcile state write', e);
     }
-    const candidates = await findCandidates({
-      claudeHome: deps.claudeHome,
-      codexHome: deps.codexHome,
-      sinceMs,
-      retry: state.retry,
-      ...(unfinishedMs !== undefined ? { untilMs: unfinishedMs } : {}),
-    });
+    const candidates = await findCandidates({ claudeHome: deps.claudeHome, codexHome: deps.codexHome, sinceMs, retry: state.retry });
     result = await run(candidates, { store, bus, queue, forks, startedAtMs: deps.startedAtMs, nowMs });
   } catch (e) {
     warn('transcript reconcile', e);

@@ -5,6 +5,7 @@ import { dataDir } from '../../src/server/paths.js';
 import {
   FIRST_RUN_DAYS,
   HEARTBEAT_MS,
+  STATE_VERSION,
   WINDOW_SLACK_MS,
   readReconcileState,
   startHeartbeat,
@@ -26,12 +27,24 @@ describe('reconcile state', () => {
   it('uses lastSeenAt minus 5 minutes', () => {
     const now = Date.parse('2026-12-16T00:00:00Z');
     const last = '2026-12-15T10:00:00.000Z';
-    expect(windowStartMs({ lastSeenAt: last, retry: [] }, now)).toBe(Date.parse(last) - WINDOW_SLACK_MS);
+    expect(windowStartMs({ version: STATE_VERSION, lastSeenAt: last, retry: [] }, now)).toBe(Date.parse(last) - WINDOW_SLACK_MS);
+  });
+
+  it('a state from before the per-turn check looks back 30 days once', () => {
+    const now = Date.parse('2026-12-16T00:00:00Z');
+    expect(windowStartMs({ lastSeenAt: '2026-12-15T10:00:00.000Z', retry: [] }, now)).toBe(now - FIRST_RUN_DAYS * 86_400_000);
+  });
+
+  it('round-trips the version and drops an invalid one', () => {
+    writeReconcileState({ version: STATE_VERSION, lastSeenAt: '2026-12-15T10:00:00.000Z', retry: [] });
+    expect(readReconcileState()).toEqual({ version: STATE_VERSION, lastSeenAt: '2026-12-15T10:00:00.000Z', retry: [] });
+    fs.writeFileSync(file(), JSON.stringify({ version: 'two', retry: [] }));
+    expect(readReconcileState()).toEqual({ retry: [] });
   });
 
   it('a lastSeenAt in the future is clamped to now', () => {
     const now = Date.parse('2026-12-16T00:00:00Z');
-    expect(windowStartMs({ lastSeenAt: '2027-01-01T00:00:00Z', retry: [] }, now)).toBe(now - WINDOW_SLACK_MS);
+    expect(windowStartMs({ version: STATE_VERSION, lastSeenAt: '2027-01-01T00:00:00Z', retry: [] }, now)).toBe(now - WINDOW_SLACK_MS);
   });
 
   it('round-trips through the file', () => {
@@ -49,21 +62,21 @@ describe('reconcile state', () => {
     expect(readReconcileState()).toEqual({ lastSeenAt: '2026-12-15T10:00:00.000Z', retry: [] });
   });
 
-  it('round-trips until, attempts and pending', () => {
+  it('round-trips attempts and pending', () => {
     const s = {
       lastSeenAt: '2026-12-15T10:00:00.000Z',
-      retry: [{ path: '/a.jsonl', since: '2026-12-01T00:00:00.000Z', until: '2026-12-14T00:00:00.000Z', attempts: 3 }],
+      retry: [{ path: '/a.jsonl', since: '2026-12-01T00:00:00.000Z', attempts: 3 }],
       pending: { startedAt: '2026-12-15T09:00:00.000Z' },
     };
     writeReconcileState(s);
     expect(readReconcileState()).toEqual(s);
   });
 
-  it('drops an invalid until, attempts or pending', () => {
+  it('drops an invalid attempts or pending, and the until an older version wrote', () => {
     fs.writeFileSync(
       file(),
       JSON.stringify({
-        retry: [{ path: '/a.jsonl', since: '2026-12-01T00:00:00.000Z', until: 'soon', attempts: -1 }],
+        retry: [{ path: '/a.jsonl', since: '2026-12-01T00:00:00.000Z', until: '2026-12-14T00:00:00.000Z', attempts: -1 }],
         pending: { startedAt: 42 },
       }),
     );
@@ -85,7 +98,7 @@ describe('reconcile state', () => {
     let t = Date.parse('2026-12-16T00:00:00Z');
     const retry = [{ path: '/a.jsonl', since: '2026-12-01T00:00:00.000Z' }];
     const stop = startHeartbeat(retry, HEARTBEAT_MS, () => t);
-    expect(readReconcileState()).toEqual({ lastSeenAt: new Date(t).toISOString(), retry });
+    expect(readReconcileState()).toEqual({ version: STATE_VERSION, lastSeenAt: new Date(t).toISOString(), retry });
     t += HEARTBEAT_MS;
     vi.advanceTimersByTime(HEARTBEAT_MS);
     expect(readReconcileState().lastSeenAt).toBe(new Date(t).toISOString());
