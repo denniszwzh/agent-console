@@ -594,7 +594,15 @@ recreates the missing units. The panel and the hook endpoints are available at o
 When it ends, the server logs `Recovered N turns in M sessions from transcripts (since ...).`
 
 - Window: the first run looks back 30 days. Later runs start from the last time the server was seen running (it
-  records that every 60 seconds), minus 5 minutes of slack.
+  records that every 60 seconds), minus 5 minutes of slack. The first start after upgrading from a version that
+  judged a session by its latest unit also looks back 30 days, once.
+- Matching: every turn in the window is compared with the session's existing units one by one, so a session whose
+  later turns were captured still gets its earlier missing turns, and a gap between captured turns is filled. A unit
+  stands for the last turn that ended before it was created; one that cannot be placed by time is matched by its
+  reply. Turns that only fill in older history are added as stale units and never replace the session's open one.
+- Copies: a resumed or forked session copies its parent's history into its own transcript. A turn found in several
+  sessions is recovered once: not at all when one of them already has a unit for it, otherwise in the session that
+  started first.
 - Skipped: non-interactive sessions (`claude -p` and Agent SDK sessions, whose entrypoint starts with `sdk-`; Codex
   sessions whose source is not `cli` or `vscode`, such as `codex exec`) and forked sessions. The log counts the
   skipped Codex sessions by source (for example `exec=1`). A turn with no known working directory is skipped too.
