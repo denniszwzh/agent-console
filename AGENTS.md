@@ -13,7 +13,12 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
 - Two entries share one server process:
   - local: `http://127.0.0.1:4317`, signed in with the token.
   - remote (optional): `https://<host>:4318`, signed in with a user name and password.
-- User-facing documentation lives in `README.md` ("Remote access" section). Keep it in sync when behaviour changes.
+- User-facing documentation: `README.md` is the overview and quick start; the reference lives in `docs/`
+  (`install.md`, `panel.md`, `configuration.md`, `remote-access.md`, `security.md`, `how-it-works.md`). Keep them in
+  sync when behaviour changes.
+- The README's pictures are in `docs/images/`. The screenshots and the demo animation are made by
+  `node scripts/readme-media.mjs` from made-up sessions (see the header of that script); run it again after a
+  visible change to the panel. `banner.svg` and `how-it-works.svg` are written by hand.
 
 ## Installing Agent Console for a user
 
