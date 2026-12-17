@@ -196,3 +196,196 @@ describe('UnitStore transcript paths', () => {
     expect(new UnitStore().transcriptPathFor('s1')).toBe('C:\b.jsonl');
   });
 });
+
+describe('UnitStore persisted index (fast start)', () => {
+  const unitsDir = () => path.join(home, 'units');
+  const indexFile = () => path.join(home, 'units-index.json');
+  /**
+   * Moves every unit file's mtime well into the past, so the persisted index does not treat it as racy, and
+   * lets a fresh store record the new stamps (to the store that saved them, the changed mtimes look like an
+   * outside edit).
+   */
+  const age = () => {
+    const old = new Date(Date.now() - 60_000);
+    for (const n of fs.readdirSync(unitsDir())) fs.utimesSync(path.join(unitsDir(), n), old, old);
+    new UnitStore();
+  };
+  /** Unit file reads made while `fn` runs. */
+  const unitReads = <T>(fn: () => T): { value: T; reads: string[] } => {
+    const real = fs.readFileSync;
+    const reads: string[] = [];
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(((...args: Parameters<typeof fs.readFileSync>) => {
+      const p = String(args[0]);
+      if (path.dirname(p) === unitsDir()) reads.push(path.basename(p));
+      return real(...args);
+    }) as typeof fs.readFileSync);
+    try {
+      return { value: fn(), reads };
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  const snapshot = (s: UnitStore) => ({
+    sessions: s.listSessions(),
+    units: s.listSessions().map((x) => s.listBySession(x.sessionId).map((u) => u.id)),
+    transcripts: s.listSessions().map((x) => s.transcriptPathFor(x.sessionId)),
+    needs: s.listSessions().map((x) => s.needsPrompts(x.sessionId)),
+  });
+
+  it('a later start reads no unchanged unit file', () => {
+    const a = new UnitStore();
+    a.save(makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'));
+    a.save({ ...makeUnit('u2', 's2', '2026-01-02T00:00:00.000Z'), transcriptPath: 'C:/t.jsonl', prompts: [] });
+    age();
+    expect(fs.existsSync(indexFile())).toBe(true);
+    const { value: b, reads } = unitReads(() => new UnitStore());
+    expect(reads).toEqual([]);
+    expect(snapshot(b)).toEqual(snapshot(a));
+  });
+
+  it('picks up unit files changed, added or removed while the server was down', () => {
+    const a = new UnitStore();
+    a.save(makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'));
+    a.save(makeUnit('u2', 's1', '2026-01-02T00:00:00.000Z'));
+    a.save(makeUnit('u3', 's2', '2026-01-03T00:00:00.000Z'));
+    age();
+    // Changed (moved to another session), removed, added.
+    fs.writeFileSync(path.join(unitsDir(), 'u2.json'), JSON.stringify({ ...makeUnit('u2', 's9', '2026-01-05T00:00:00.000Z'), prompts: [] }));
+    fs.rmSync(path.join(unitsDir(), 'u3.json'));
+    fs.writeFileSync(path.join(unitsDir(), 'u4.json'), JSON.stringify(makeUnit('u4', 's1', '2026-01-04T00:00:00.000Z')));
+    const { value: b, reads } = unitReads(() => new UnitStore());
+    expect(reads.sort()).toEqual(['u2.json', 'u4.json']);
+    expect(b.listSessions().map((s) => s.sessionId)).toEqual(['s9', 's1']);
+    expect(b.listBySession('s1').map((u) => u.id)).toEqual(['u1', 'u4']);
+    expect(b.listBySession('s2')).toEqual([]);
+    expect(b.needsPrompts('s9')).toBe(false);
+  });
+
+  it('re-reads a file whose mtime is too close to the index write to be trusted', () => {
+    const a = new UnitStore();
+    a.save(makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'));
+    a.flushIndex();
+    const { reads } = unitReads(() => new UnitStore());
+    expect(reads).toEqual(['u1.json']);
+  });
+
+  it('lists the same units in the same order as a full scan, ties included', () => {
+    const a = new UnitStore();
+    // Equal createdAt across sessions and within one: the order then depends on the index's insertion order.
+    for (let i = 0; i < 30; i++) a.save(makeUnit(`u${(i * 7) % 30}`, `s${i % 6}`, `2026-01-0${1 + (i % 3)}T00:00:00.000Z`));
+    age();
+    fs.rmSync(indexFile(), { force: true });
+    const cold = new UnitStore();
+    cold.flushIndex();
+    const warm = unitReads(() => new UnitStore());
+    expect(warm.reads).toEqual([]);
+    expect(snapshot(warm.value)).toEqual(snapshot(cold));
+  });
+
+  it('keeps directory order even when the index file lists the units in another order', () => {
+    const a = new UnitStore();
+    // Saved out of name order, so a store's own insertion order differs from the directory's.
+    for (const [id, sid] of [['m', 's1'], ['c', 's2'], ['x', 's1'], ['a', 's3'], ['q', 's2']]) a.save(makeUnit(id, sid, '2026-01-01T00:00:00.000Z'));
+    age();
+    const data = JSON.parse(fs.readFileSync(indexFile(), 'utf8')) as { entries: Record<string, unknown> };
+    data.entries = Object.fromEntries(Object.entries(data.entries).reverse());
+    fs.writeFileSync(indexFile(), JSON.stringify(data));
+    fs.renameSync(indexFile(), `${indexFile()}.keep`);
+    const cold = new UnitStore();
+    fs.renameSync(`${indexFile()}.keep`, indexFile());
+    const warm = unitReads(() => new UnitStore());
+    expect(warm.reads).toEqual([]);
+    expect(snapshot(warm.value)).toEqual(snapshot(cold));
+  });
+
+  it('does not trust the stamp of a file that holds another unit\'s id', () => {
+    const a = new UnitStore();
+    a.save(makeUnit('b', 's1', '2026-01-01T00:00:00.000Z'));
+    fs.writeFileSync(path.join(unitsDir(), 'a.json'), JSON.stringify(makeUnit('b', 's2', '2026-01-02T00:00:00.000Z')));
+    age();
+    new UnitStore();
+    fs.rmSync(path.join(unitsDir(), 'a.json'));
+    const store = new UnitStore();
+    expect(store.listSessions().map((s) => s.sessionId)).toEqual(['s1']);
+    expect(store.get('b')?.sessionId).toBe('s1');
+  });
+
+  it('save indexes a unit whose threads hold malformed entries', () => {
+    const store = new UnitStore();
+    const threads = [null, { id: 't1', status: 'awaiting' }] as unknown as ReviewUnit['threads'];
+    store.save({ ...makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'), threads });
+    expect(store.listSessions().map((s) => s.sessionId)).toEqual(['s1']);
+    expect(store.threadIndex()).toEqual([{ unitId: 'u1', threadIds: ['t1'], forkSessionIds: [], interrupted: false }]);
+  });
+
+  it('falls back to a full scan when the index file is corrupt or from another version', () => {
+    const a = new UnitStore();
+    a.save(makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'));
+    age();
+    for (const content of ['{not json', JSON.stringify({ version: -1, entries: {} }), JSON.stringify({ version: 1 }), JSON.stringify({ version: 1, entries: { u1: { mtimeMs: 1, size: 1 } } }), 'null']) {
+      fs.writeFileSync(indexFile(), content);
+      const { value: b, reads } = unitReads(() => new UnitStore());
+      expect(reads).toEqual(['u1.json']);
+      expect(b.listBySession('s1').map((u) => u.id)).toEqual(['u1']);
+    }
+  });
+
+  it('writes the index shortly after a save', () => {
+    vi.useFakeTimers();
+    try {
+      const a = new UnitStore();
+      fs.rmSync(indexFile(), { force: true });
+      a.save(makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'));
+      expect(fs.existsSync(indexFile())).toBe(false);
+      vi.advanceTimersByTime(5_000);
+      expect(fs.existsSync(indexFile())).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a failed index write does not break the store', () => {
+    const a = new UnitStore();
+    a.save(makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'));
+    fs.rmSync(indexFile(), { force: true });
+    fs.mkdirSync(indexFile()); // a directory in the way: the write fails
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(() => a.flushIndex()).not.toThrow();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('units-index.json'));
+      expect(new UnitStore().listBySession('s1').map((u) => u.id)).toEqual(['u1']);
+      expect(fs.readdirSync(home).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('creates the units directory once, not on every read or write', () => {
+    const store = new UnitStore();
+    const mkdir = vi.spyOn(fs, 'mkdirSync');
+    try {
+      store.save(makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'));
+      store.get('u1');
+      store.listBySession('s1');
+      expect(mkdir).not.toHaveBeenCalled();
+    } finally {
+      mkdir.mockRestore();
+    }
+  });
+
+  it('threadIndex lists each unit with its threads and whether a run was cut off, in listing order', () => {
+    const a = new UnitStore();
+    const thread = (id: string, status: string, sessionId?: string) => ({ id, status, sessionId }) as unknown as ReviewUnit['threads'][number];
+    a.save({ ...makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'), threads: [thread('t1', 'answering', 'f1'), thread('t2', 'awaiting')] });
+    a.save({ ...makeUnit('u2', 's1', '2026-01-02T00:00:00.000Z'), status: 'stale', threads: [thread('t3', 'answering', 'f3')] });
+    a.save({ ...makeUnit('u3', 's2', '2026-01-03T00:00:00.000Z'), threads: [] });
+    age();
+    for (const s of [a, new UnitStore()]) {
+      expect(s.threadIndex()).toEqual([
+        { unitId: 'u3', threadIds: [], forkSessionIds: [], interrupted: false },
+        { unitId: 'u1', threadIds: ['t1', 't2'], forkSessionIds: ['f1'], interrupted: true },
+        { unitId: 'u2', threadIds: ['t3'], forkSessionIds: ['f3'], interrupted: false },
+      ]);
+    }
+  });
+});

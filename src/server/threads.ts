@@ -67,21 +67,23 @@ export class ThreadEngine {
       typeof concurrency === 'number' && Number.isFinite(concurrency) ? Math.max(1, Math.floor(concurrency)) : 3;
     const t = opts.runTimeoutMs;
     this.runTimeoutMs = typeof t === 'number' && Number.isFinite(t) && t > 0 ? t : DEFAULT_RUN_TIMEOUT_MS;
-    for (const s of store.listSessions()) {
-      for (const u of store.listBySession(s.sessionId)) {
-        let dirty = false;
-        for (const t of u.threads) {
-          this.threadUnit.set(t.id, u.id);
-          if (t.sessionId) this.forkSessions.add(t.sessionId);
-          // Runs do not survive a restart; unstick threads that were mid-run.
-          if (u.status === 'open' && t.status === 'answering') {
-            t.status = 'error';
-            t.error = 'Interrupted by server restart';
-            dirty = true;
-          }
+    // From the store's index: only units with a cut-off run are read.
+    for (const entry of store.threadIndex()) {
+      for (const id of entry.threadIds) this.threadUnit.set(id, entry.unitId);
+      for (const sid of entry.forkSessionIds) this.forkSessions.add(sid);
+      if (!entry.interrupted) continue;
+      const u = store.readForList(entry.unitId);
+      if (!u) continue;
+      let dirty = false;
+      for (const t of u.threads) {
+        // Runs do not survive a restart; unstick threads that were mid-run.
+        if (u.status === 'open' && t.status === 'answering') {
+          t.status = 'error';
+          t.error = 'Interrupted by server restart';
+          dirty = true;
         }
-        if (dirty) this.persist(u);
       }
+      if (dirty) this.persist(u);
     }
   }
 
