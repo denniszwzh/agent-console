@@ -105,7 +105,8 @@ agent-console install
 - Codex: adds `Stop`, `UserPromptSubmit` and `Interrupt` hooks to `~/.codex/hooks.json` (`$CODEX_HOME` is honoured;
   skipped if the directory does not exist, so run Codex once first). The last two drive the "responding" status.
 - Both `UserPromptSubmit` hooks also add the panel's drawing rules to a prompt that mentions drawing (see
-  [Charts and diagrams](panel.md#charts-and-diagrams)).
+  [Charts and diagrams](panel.md#charts-and-diagrams)); `drawingHints` in `config.json` turns this off for Claude
+  Desktop sessions or for all of them.
 
 Each file is shown as a before/after dump of its `hooks` section and only written after you confirm; a backup
 (`<file>.agent-console-backup-<timestamp>`) is made first. Existing hooks of other tools are kept. Every command

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { dataDir, readServerInfo } from '../server/paths.js';
+import { dataDir, readConfig, readServerInfo } from '../server/paths.js';
+import { drawingHintsApply, resolveDrawingHints } from '../shared/drawing.js';
 
 const TIMEOUT_MS = 2000;
 
@@ -53,4 +54,16 @@ export function readStdin(ms = 1500): Promise<string> {
     process.stdin.on('end', done);
     process.stdin.on('error', done);
   });
+}
+
+/**
+ * True when this hook should add the drawing rules for a session of `agent`, per config.json `drawingHints`.
+ * Read on every run, so a change applies to the next prompt without a restart. Never throws.
+ */
+export function wantsDrawingHints(agent: 'claude' | 'codex', env: Record<string, string | undefined> = process.env): boolean {
+  try {
+    return drawingHintsApply(resolveDrawingHints(readConfig().drawingHints), agent, env);
+  } catch {
+    return true;
+  }
 }

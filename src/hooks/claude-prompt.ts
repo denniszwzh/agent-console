@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { drawingHookOutput } from '../shared/drawing.js';
-import { callServer, readStdin } from './client.js';
+import { callServer, readStdin, wantsDrawingHints } from './client.js';
 
 /** Maps the prompt endpoint's answer to the hook's stdout text ('' means no output). */
 export function promptOutput(res: unknown): string {
@@ -35,7 +35,7 @@ function writeStdout(s: string): Promise<void> {
 
 /**
  * Reports the prompt to the server (for "responding"), and blocks it when the server says so.
- * Otherwise, when the prompt asks for a picture, adds the panel's drawing rules to the context.
+ * Otherwise, when the prompt asks for a picture and `drawingHints` allows it, adds the panel's drawing rules to the context.
  * Stdout takes one answer, so the rules wait for the server's block decision, but only `drawingWaitMs`:
  * a slower server is treated as "no block", so the hook's 3 s budget cannot cut the rules off.
  */
@@ -44,11 +44,13 @@ export async function runPromptHook(
   call: Call = callServer,
   write = writeStdout,
   drawingWaitMs = DRAWING_WAIT_MS,
+  drawingHints: () => boolean = () => wantsDrawingHints('claude'),
 ): Promise<void> {
   const input = JSON.parse(stdin) as { session_id?: unknown; cwd?: unknown; transcript_path?: unknown; prompt?: unknown };
   if (typeof input?.session_id !== 'string' || !input.session_id) return;
   const request = call('GET', `/api/hooks/claude/prompt?${promptQuery(input.session_id, input)}`);
-  const drawing = drawingHookOutput(input.prompt);
+  const rules = drawingHookOutput(input.prompt);
+  const drawing = rules && drawingHints() ? rules : ''; // config.json is read only for a drawing prompt
   let timer: NodeJS.Timeout | undefined;
   const res = drawing
     ? await Promise.race([request, new Promise<null>((r) => (timer = setTimeout(() => r(null), drawingWaitMs)))])

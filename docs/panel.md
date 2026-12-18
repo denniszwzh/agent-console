@@ -224,3 +224,8 @@ directive) are not shown. So that agents draw in a form the panel can show, the 
 SVG with precomputed coordinates, no script, kept small) are given to every read-only fork, and the
 `UserPromptSubmit` hooks add them to a main session's context whenever a prompt mentions drawing (for example
 "畫", "圖", "svg", "chart", "plot", "diagram", "draw"). Other prompts get nothing extra.
+
+The rules tell the agent to draw for the panel, which works against an app that shows pictures itself, such as
+Claude Desktop. Set `drawingHints` in `config.json` to `"skip-claude-desktop"` to leave out sessions Claude Desktop
+started, or to `"off"` to leave out every main session (see [Configuration](configuration.md)). Read-only forks
+always get the rules, because their answers are only read in the panel.

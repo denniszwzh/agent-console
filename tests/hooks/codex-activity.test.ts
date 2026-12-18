@@ -65,6 +65,21 @@ describe('forwardCodexActivity', () => {
     ]);
   });
 
+  it('prints no drawing context when drawingHints turns it off, and still posts the turn start', async () => {
+    const { calls, post } = record();
+    const written: string[] = [];
+    await forwardCodexActivity(
+      JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's', prompt: 'draw it' }),
+      post,
+      async (s) => {
+        written.push(s);
+      },
+      () => false,
+    );
+    expect(written).toEqual([]);
+    expect(calls.map((c) => c[1])).toEqual(['/api/hooks/codex/prompt']);
+  });
+
   it('prints nothing for other prompts and for Interrupt', async () => {
     const written: string[] = [];
     const write = async (s: string) => {
@@ -125,6 +140,23 @@ describe.skipIf(!fs.existsSync(script))('built codex-activity.js (needs npm run 
     const r = run(JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's', cwd: '.', prompt: 'draw the waves' }));
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout).hookSpecificOutput.additionalContext).toBe(panelDrawingContext());
+  });
+
+  it('prints nothing for a drawing prompt when config.json sets drawingHints to off', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cxa-'));
+    try {
+      fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ drawingHints: 'off' }));
+      const r = spawnSync(process.execPath, [script], {
+        input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's', cwd: '.', prompt: 'draw the waves' }),
+        encoding: 'utf8',
+        timeout: 8000,
+        env: { ...process.env, AGENT_CONSOLE_HOME: home },
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe('');
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('prints nothing inside a fork and for garbage stdin', () => {

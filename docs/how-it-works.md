@@ -12,7 +12,8 @@ session. The details:
 The hooks never break the CLI. If the server is not running they exit silently. Each hook has a hard budget of
 about 3 seconds (stdin read up to 1.5 s, each server call times out after 2 s, the process exits at 3 s no matter
 what). Forked sessions (`AGENT_CONSOLE_FORK=1`) are ignored by the hooks. The `UserPromptSubmit` hooks print nothing
-except the drawing rules for a prompt that mentions drawing (see [Charts and diagrams](panel.md#charts-and-diagrams)). The Codex hook prints them
+except the drawing rules for a prompt that mentions drawing, unless `drawingHints` in `config.json` leaves that
+session out (see [Charts and diagrams](panel.md#charts-and-diagrams)). The Codex hook prints them
 before it calls the server; the Claude hook waits at most 1 second for the server's answer (which can block the
 prompt) and then prints them anyway, so a slow or stopped server cannot cut them off.
 
