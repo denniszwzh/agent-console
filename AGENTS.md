@@ -12,6 +12,12 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
   `auth.json`, `sessions.json`, `ui-settings.json`, `reconcile.json`, `tls/`, `units/` (one JSON file per review
   unit) and `units-index.json` (a cache of the unit list, checked against each file's size and mtime at start;
   safe to delete, the next start reads every unit file again).
+- The `UserPromptSubmit` hooks (`src/hooks/claude-prompt.ts`, `src/hooks/codex-activity.ts`) add the panel's drawing
+  rules (`src/shared/drawing.ts`) to a main session's context when a prompt mentions drawing. `config.json`
+  `drawingHints` limits that: `"on"` (default), `"off"`, or `"skip-claude-desktop"` (leaves out sessions with
+  `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, which show pictures in the app itself). The hooks read it at each drawing
+  prompt, so no restart is needed; an unknown value means `"on"`. If a user says the hook pushes SVG or Mermaid code
+  blocks into an app that renders pictures on its own, point them to this setting (see `docs/configuration.md`).
 - Two entries share one server process:
   - local: `http://127.0.0.1:4317`, signed in with the token.
   - remote (optional): `https://<host>:4318`, signed in with a user name and password.
