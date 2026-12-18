@@ -60,3 +60,28 @@ export function drawingHookOutput(prompt: unknown): string {
   if (typeof prompt !== 'string' || !mentionsDrawing(prompt)) return '';
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: panelDrawingContext() } });
 }
+
+/**
+ * Which main sessions the UserPromptSubmit hooks give the drawing rules to (config.json `drawingHints`):
+ * - 'on': every session (the default).
+ * - 'off': none; the agent draws the way its own app expects.
+ * - 'skip-claude-desktop': every session except those Claude Desktop started, which show pictures in the app itself.
+ */
+export type DrawingHints = 'on' | 'off' | 'skip-claude-desktop';
+export const DRAWING_HINTS: readonly DrawingHints[] = Object.freeze(['on', 'off', 'skip-claude-desktop'] as const);
+
+/** The configured mode; a missing or unknown value means 'on', the behaviour before the setting existed. */
+export function resolveDrawingHints(v: unknown): DrawingHints {
+  return typeof v === 'string' && (DRAWING_HINTS as readonly string[]).includes(v) ? (v as DrawingHints) : 'on';
+}
+
+/**
+ * True when a session of `agent` gets the drawing rules under `mode`. `env` is the hook's environment, which it
+ * inherits from the agent: Claude Code sets CLAUDE_CODE_ENTRYPOINT=claude-desktop in sessions Claude Desktop starts.
+ * Codex sessions are never treated as Claude Desktop ones, even when the variable leaked into their environment.
+ */
+export function drawingHintsApply(mode: DrawingHints, agent: 'claude' | 'codex', env: Record<string, string | undefined>): boolean {
+  if (mode === 'off') return false;
+  if (mode === 'skip-claude-desktop') return !(agent === 'claude' && env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop');
+  return true;
+}

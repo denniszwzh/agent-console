@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { drawingHookOutput } from '../shared/drawing.js';
-import { callServer, readStdin } from './client.js';
+import { callServer, readStdin, wantsDrawingHints } from './client.js';
 
 /** Characters of the prompt sent to the panel (it only shows the first line, shortened). */
 const PROMPT_CHARS = 200;
@@ -12,14 +12,15 @@ function writeStdout(s: string): Promise<void> {
 /**
  * Tells the panel that a Codex turn started (UserPromptSubmit) or was interrupted (Interrupt).
  * Stdout of a UserPromptSubmit hook is added to the model's context, so the only thing ever printed
- * is the drawing rules, as JSON, for a prompt that asks for a picture; it is written before the
- * server call so the hook's time budget cannot cut it off. Interrupt prints nothing (plain text is
+ * is the drawing rules, as JSON, for a prompt that asks for a picture (unless config.json `drawingHints` is
+ * 'off'); it is written before the server call so the hook's time budget cannot cut it off. Interrupt prints nothing (plain text is
  * invalid there). Never throws.
  */
 export async function forwardCodexActivity(
   raw: string,
   post: typeof callServer = callServer,
   write: (s: string) => Promise<void> = writeStdout,
+  drawingHints: () => boolean = () => wantsDrawingHints('codex'),
 ): Promise<void> {
   try {
     const input = JSON.parse(raw) as {
@@ -33,7 +34,8 @@ export async function forwardCodexActivity(
     const sessionId = input?.session_id;
     if (typeof sessionId !== 'string' || !sessionId) return;
     if (input?.hook_event_name === 'UserPromptSubmit') {
-      const context = drawingHookOutput(input.prompt);
+      const rules = drawingHookOutput(input.prompt);
+      const context = rules && drawingHints() ? rules : ''; // config.json is read only for a drawing prompt
       if (context) await write(context);
       await post('POST', '/api/hooks/codex/prompt', {
         session_id: sessionId,

@@ -1,5 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import { DRAWING_RULES, mentionsDrawing, panelDrawingContext } from '../../src/shared/drawing.js';
+import {
+  DRAWING_RULES,
+  drawingHintsApply,
+  mentionsDrawing,
+  panelDrawingContext,
+  resolveDrawingHints,
+} from '../../src/shared/drawing.js';
+
+describe('drawingHints', () => {
+  it('resolves the configured mode, defaulting to on', () => {
+    expect(resolveDrawingHints('off')).toBe('off');
+    expect(resolveDrawingHints('skip-claude-desktop')).toBe('skip-claude-desktop');
+    expect(resolveDrawingHints('on')).toBe('on');
+    for (const v of [undefined, null, false, true, 'OFF', 'desktop', 0]) expect(resolveDrawingHints(v), String(v)).toBe('on');
+  });
+
+  it('applies the mode per agent and entrypoint', () => {
+    const desktop = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' };
+    const cli = { CLAUDE_CODE_ENTRYPOINT: 'cli' };
+    expect(drawingHintsApply('on', 'claude', desktop)).toBe(true);
+    expect(drawingHintsApply('on', 'codex', {})).toBe(true);
+    expect(drawingHintsApply('off', 'claude', cli)).toBe(false);
+    expect(drawingHintsApply('off', 'codex', {})).toBe(false);
+    expect(drawingHintsApply('skip-claude-desktop', 'claude', desktop)).toBe(false);
+    expect(drawingHintsApply('skip-claude-desktop', 'claude', cli)).toBe(true);
+    expect(drawingHintsApply('skip-claude-desktop', 'claude', {})).toBe(true);
+    // A Codex session started from a Claude Desktop shell inherits the variable but is not a Claude Desktop session.
+    expect(drawingHintsApply('skip-claude-desktop', 'codex', desktop)).toBe(true);
+  });
+});
 
 describe('mentionsDrawing', () => {
   it('matches drawing requests in Chinese and English', () => {

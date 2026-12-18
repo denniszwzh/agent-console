@@ -5,7 +5,7 @@ import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { callServer } from '../../src/hooks/client.js';
+import { callServer, wantsDrawingHints } from '../../src/hooks/client.js';
 import { promptOutput, runPromptHook } from '../../src/hooks/claude-prompt.js';
 import { panelDrawingContext } from '../../src/shared/drawing.js';
 
@@ -107,6 +107,27 @@ describe('hook scripts', () => {
   });
 });
 
+describe('wantsDrawingHints', () => {
+  const configFile = () => path.join(dir, 'config.json');
+  const desktop = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' };
+
+  it('is on without a config.json and with an unreadable one', () => {
+    expect(wantsDrawingHints('claude', desktop)).toBe(true);
+    fs.writeFileSync(configFile(), '{ not json');
+    expect(wantsDrawingHints('claude', desktop)).toBe(true);
+  });
+
+  it('follows config.json drawingHints', () => {
+    fs.writeFileSync(configFile(), JSON.stringify({ drawingHints: 'off' }));
+    expect(wantsDrawingHints('claude', {})).toBe(false);
+    expect(wantsDrawingHints('codex', {})).toBe(false);
+    fs.writeFileSync(configFile(), JSON.stringify({ drawingHints: 'skip-claude-desktop' }));
+    expect(wantsDrawingHints('claude', desktop)).toBe(false);
+    expect(wantsDrawingHints('claude', {})).toBe(true);
+    expect(wantsDrawingHints('codex', desktop)).toBe(true);
+  });
+});
+
 describe('runPromptHook', () => {
   it('asks the prompt endpoint for the session and writes a block answer', async () => {
     const calls: [string, string, unknown][] = [];
@@ -151,6 +172,31 @@ describe('runPromptHook', () => {
     );
     expect(Date.now() - started).toBeLessThan(1000);
     expect(JSON.parse(written[0]).hookSpecificOutput.additionalContext).toBe(panelDrawingContext());
+  });
+
+  it('adds no drawing context when drawingHints turns it off, and still reports the prompt', async () => {
+    const calls: string[] = [];
+    const written: string[] = [];
+    await runPromptHook(
+      JSON.stringify({ session_id: 's', prompt: 'draw it' }),
+      async (_m, u) => (calls.push(u), { action: 'none' }),
+      async (s) => {
+        written.push(s);
+      },
+      1000,
+      () => false,
+    );
+    expect(calls).toHaveLength(1);
+    expect(written).toEqual([]);
+  });
+
+  it('reads drawingHints only for a drawing prompt', async () => {
+    let asked = 0;
+    const hints = () => (asked++, true);
+    await runPromptHook(JSON.stringify({ session_id: 's', prompt: 'fix it' }), async () => null, async () => {}, 1000, hints);
+    expect(asked).toBe(0);
+    await runPromptHook(JSON.stringify({ session_id: 's', prompt: 'draw it' }), async () => null, async () => {}, 1000, hints);
+    expect(asked).toBe(1);
   });
 
   it('a block answer wins over the drawing context', async () => {

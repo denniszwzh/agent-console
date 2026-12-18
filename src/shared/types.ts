@@ -113,6 +113,8 @@ export interface Config {
   remote?: unknown;
   /** File preview guard mode; validated by resolveFilePreviewMode. */
   filePreview?: unknown;
+  /** Which main sessions get the drawing rules; validated by resolveDrawingHints. */
+  drawingHints?: unknown;
 }
 
 /** One row of the session list (GET /api/sessions). */
