@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { ReadingWidth } from '../../src/web/reading-width.js';
 import { ConversationView } from '../../src/web/components/ConversationView.js';
 import { splitBlocks } from '../../src/shared/blocks.js';
-import type { FilePreview, ReviewUnit, SessionActivity, SessionSummary } from '../../src/shared/types.js';
+import type { FilePreview, PreviewPage, ReviewUnit, SessionActivity, SessionSummary } from '../../src/shared/types.js';
 import { ApiError } from '../../src/web/api.js';
 import { anchorOn, assistant, fakeActions, makeThread, makeUnit } from './fixtures.js';
 
@@ -680,6 +680,7 @@ describe('ConversationView file previews', () => {
     absolutePath,
     key: absolutePath.toLowerCase(),
     content: CONTENT,
+    startLine: 1,
     lineCount: 6,
     ...over,
   });
@@ -703,6 +704,66 @@ describe('ConversationView file previews', () => {
     expect(stream().hidden).toBe(true);
     expect(document.querySelector('.file-preview')).not.toBeNull();
     expect(document.querySelector('.line.hl .ln')!.textContent).toBe('2');
+  });
+
+  it('pages a partial preview through its tab', async () => {
+    const pages: Array<(p: FilePreview) => void> = [];
+    const loadPreview = vi.fn((_u: string, _s: string, _h: string, page?: PreviewPage) =>
+      page ? new Promise<FilePreview>((resolve) => pages.push(resolve)) : Promise.resolve(previewOf('C:/work/big.log', { truncated: true })),
+    );
+    view([linked('See [log](big.log)')], { loadPreview });
+    await clickLink();
+    const later = () => screen.getAllByRole('button', { name: 'Later lines' })[0]!;
+    fireEvent.click(later());
+    expect(loadPreview).toHaveBeenLastCalledWith('u0', 'reply-1', 'big.log', { from: 7 });
+    expect((later() as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      pages[0]!(previewOf('C:/work/big.log', { content: 'seven', startLine: 7, lineCount: 1, truncated: true }));
+    });
+    expect(document.querySelector('.line .ln')!.textContent).toBe('7');
+    fireEvent.click(later());
+    await act(async () => {
+      pages[1]!(previewOf('C:/work/big.log', { content: 'eight\nnine', startLine: 8, lineCount: 2, totalLines: 9 }));
+    });
+    expect(Array.from(document.querySelectorAll('.line .ln')).map((l) => l.textContent)).toEqual(['8', '9']);
+    expect(screen.queryByRole('button', { name: 'Later lines' })).toBeNull();
+    expect(screen.getAllByText('Lines 8–9 of 9')).toHaveLength(2);
+  });
+
+  it('keeps the window when the next lines are past the search limit', async () => {
+    const loadPreview = vi.fn((_u: string, _s: string, _h: string, page?: PreviewPage) =>
+      Promise.resolve(
+        page
+          ? previewOf('C:/work/big.log', { truncated: true, missedLine: { line: 7, reason: 'too-far' } })
+          : previewOf('C:/work/big.log', { truncated: true }),
+      ),
+    );
+    view([linked('See [log](big.log)')], { loadPreview });
+    await clickLink();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Later lines' })[0]!);
+    });
+    expect(screen.getByRole('alert').textContent).toBe('Could not load those lines: they are too far into the file; only its first 256 MB are searched');
+    expect(document.querySelector('.line .ln')!.textContent).toBe('1');
+  });
+
+  it('drops a page that lands after another link to the same file', async () => {
+    let resolvePage: (p: FilePreview) => void = () => {};
+    const loadPreview = vi.fn((_u: string, _s: string, href: string, page?: PreviewPage) =>
+      page
+        ? new Promise<FilePreview>((resolve) => (resolvePage = resolve))
+        : Promise.resolve(previewOf('C:/work/big.log', { truncated: true, ...(href.endsWith(':3') ? { content: 'linked', lineCount: 1, startLine: 3 } : {}) })),
+    );
+    view([linked('See [log](big.log) and [line](big.log:3)')], { loadPreview });
+    await clickLink(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Later lines' })[0]!);
+    fireEvent.click(conversationTab());
+    await clickLink(1);
+    await act(async () => {
+      resolvePage(previewOf('C:/work/big.log', { content: 'stale', startLine: 7, lineCount: 1, truncated: true }));
+    });
+    expect(document.querySelector('.line .ln')!.textContent).toBe('3');
+    expect(document.querySelector('.line.hl')!.textContent).toContain('linked');
   });
 
   it('the same file reuses its tab', async () => {

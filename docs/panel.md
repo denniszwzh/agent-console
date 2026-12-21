@@ -194,9 +194,12 @@ such a path in a reply or message (link or image) is then looked up once more fr
 against that file's folder only. A `.md` link without a line shows the rendered document; with a line it shows
 the source. Ordinary web links still open in a new browser tab.
 
-- The preview shows the file as it is on disk now, not as it was when the reply was written. Only the first 1 MB of a
-  larger file is shown, files over 5000 lines are shown without syntax colouring, and binary files are not shown,
-  except an image that a reply or message links to, which the preview shows as the picture.
+- The preview shows the file as it is on disk now, not as it was when the reply was written. It shows at most 1 MB and
+  20,000 lines at a time. In a larger file, a link to a line opens the lines around it, keeping their line numbers;
+  a link without a line opens at the start. **Earlier lines** and **Later lines** load the next part. A line past
+  the end of the file is reported with the file's line count, and the end of the file is shown. Lines are searched
+  for in the first 256 MB of a file only, and of a line longer than 1 MB only the start is shown. Files over 5000 lines are shown without syntax colouring, and binary files
+  are not shown, except an image that a reply or message links to, which the preview shows as the picture.
 - Links to the same file written in different ways reuse one tab. Links inside a preview are not clickable.
 - **Add to review** adds the previewed file to the latest turn's review and switches to its tab. It appears only while
   the latest turn is open. If the file is already in the review, clicking it just switches to that tab; afterwards

@@ -274,6 +274,58 @@ describe('GET /api/units/:id/file', () => {
     expect(res.statusCode).toBe(404);
   });
 
+  describe('large files (issue #45)', () => {
+    const logLine = (n: number) => ('line ' + n).padEnd(255, 'x');
+    const logReply = 'See [build log](large-preview.log:7533), [past](large-preview.log:9000) and [log](large-preview.log).';
+    const lines = (body: FilePreview) => body.content.replace(/\n$/, '').split('\n');
+    beforeEach(() => {
+      writeFileSync(join(work, 'large-preview.log'), Array.from({ length: 8000 }, (_, i) => logLine(i + 1)).join('\n') + '\n');
+    });
+    const logApp = () => setup({ reply: { id: 'reply-1', kind: 'reply', content: logReply, blocks: [] } });
+
+    it('serves the lines around a linked line beyond the first 1 MiB with their numbers', async () => {
+      const res = await logApp().inject({ method: 'GET', url: url('large-preview.log:7533'), headers });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as FilePreview;
+      expect(body.startLine).toBeGreaterThan(1);
+      expect(lines(body)[7533 - body.startLine]).toBe(logLine(7533));
+      expect(body.missedLine).toBeUndefined();
+      expect(body.totalLines).toBe(8000);
+    });
+
+    it('reports a line past the end of the file', async () => {
+      const body = (await logApp().inject({ method: 'GET', url: url('large-preview.log:9000'), headers })).json() as FilePreview;
+      expect(body.missedLine).toEqual({ line: 9000, reason: 'past-end' });
+      expect(body.totalLines).toBe(8000);
+      expect(lines(body).at(-1)).toBe(logLine(8000));
+    });
+
+    it('opens a link without a line at the start and pages with from and until', async () => {
+      const app = logApp();
+      const head = (await app.inject({ method: 'GET', url: url('large-preview.log'), headers })).json() as FilePreview;
+      expect(head).toMatchObject({ startLine: 1, lineCount: 4096, truncated: true });
+      const next = (await app.inject({ method: 'GET', url: `${url('large-preview.log')}&from=4097`, headers })).json() as FilePreview;
+      expect(next.startLine).toBe(4097);
+      expect(lines(next)[0]).toBe(logLine(4097));
+      expect(next.truncated).toBeUndefined();
+      const back = (await app.inject({ method: 'GET', url: `${url('large-preview.log')}&until=4096`, headers })).json() as FilePreview;
+      expect(back.startLine + back.lineCount - 1).toBe(4096);
+    });
+
+    it('rejects a bad line range', async () => {
+      const app = logApp();
+      for (const q of ['from=0', 'from=-1', 'until=1.5', 'from=x', 'from=1&until=2', 'until=99999999999999999']) {
+        const res = await app.inject({ method: 'GET', url: `${url('large-preview.log')}&${q}`, headers });
+        expect(res.statusCode, q).toBe(400);
+      }
+    });
+
+    it('still refuses an unlinked file when paging', async () => {
+      const res = await logApp().inject({ method: 'GET', url: `${url('src/c.ts')}&from=2`, headers });
+      expect(res.statusCode).toBe(403);
+    });
+  });
+
   it('works for units that are no longer open', async () => {
     const app = setup({ status: 'stale' });
     const res = await app.inject({ method: 'GET', url: url('src/a.ts:2'), headers });

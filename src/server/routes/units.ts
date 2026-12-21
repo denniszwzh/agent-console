@@ -146,13 +146,19 @@ export function registerUnitRoutes(
   app.get('/api/units/:id/file', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = req.params as { id: string };
-    const { source, href } = req.query as { source?: unknown; href?: unknown };
+    const { source, href, from, until } = req.query as { source?: unknown; href?: unknown; from?: unknown; until?: unknown };
     const unit = store.get(id);
     const scope = unit && typeof source === 'string' ? fileLinkScope(unit, source) : null;
     if (!unit || !scope || typeof href !== 'string') return reply.code(404).send({ error: 'Not found' });
     if (!scope.hrefs.includes(href)) return reply.code(403).send({ error: 'Not a file link in this source' });
     const parsed = parseFileHref(href);
     if (!parsed) return reply.code(400).send({ error: 'Not a file path' });
+    // Paging: `from` or `until` picks another window of the same file, in place of the link's line.
+    const fromLine = lineParam(from);
+    const untilLine = lineParam(until);
+    if (fromLine === null || untilLine === null || (fromLine !== undefined && untilLine !== undefined)) {
+      return reply.code(400).send({ error: 'Bad line range' });
+    }
     // Only the agent's own text gets the work tree fallback; a Markdown file's links follow CommonMark.
     const result = scope.agentText
       ? resolveLinkedFile(unit.cwd, scope.baseDir, parsed.path, guard)
@@ -162,7 +168,8 @@ export function registerUnitRoutes(
       if (result.reason === 'invalid') return reply.code(400).send({ error: 'Not a file path' });
       return reply.code(404).send({ error: 'File not found or not readable' });
     }
-    const data = await readFilePreview(result.file);
+    const request = fromLine !== undefined ? { from: fromLine } : untilLine !== undefined ? { until: untilLine } : { line: parsed.line };
+    const data = await readFilePreview(result.file, request);
     if (!data) return reply.code(404).send({ error: 'File not found or not readable' });
     const language = fileLanguage(result.file);
     const preview: FilePreview = {
@@ -171,10 +178,21 @@ export function registerUnitRoutes(
       key: pathKey(result.file),
       ...(language ? { language } : {}),
       content: data.content,
+      startLine: data.startLine,
       lineCount: data.lineCount,
       ...(data.truncated ? { truncated: true } : {}),
       ...(data.binary ? { binary: true } : {}),
+      ...(data.totalLines !== undefined ? { totalLines: data.totalLines } : {}),
+      ...(data.missedLine ? { missedLine: data.missedLine } : {}),
     };
     return preview;
   });
+}
+
+/** A line number query parameter: undefined when absent, null when it is not a positive whole number. */
+function lineParam(v: unknown): number | undefined | null {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'string' || !/^[1-9]\d{0,15}$/.test(v)) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) ? n : null;
 }

@@ -168,8 +168,20 @@ export interface FilePreview {
   /** pathKey(absolutePath) on the server: case-insensitive on a Windows server; the client dedupes tabs on it. */
   key: string;
   language?: string;
+  /** The window of the file that was read: at most 1 MiB and 20,000 lines. */
   content: string;
+  /** Number of the window's first line in the file (1-based). */
+  startLine: number;
+  /** Lines in `content`. */
   lineCount: number;
+  /** The file goes on after the window. */
   truncated?: boolean;
   binary?: boolean;
+  /** Lines in the whole file, when the read reached its end. */
+  totalLines?: number;
+  /** The requested line is not in the window: past the end of the file, or too far in to search. */
+  missedLine?: { line: number; reason: 'past-end' | 'too-far' };
 }
+
+/** Another window of a previewed file: from a line on, or up to a line. */
+export type PreviewPage = { from: number } | { until: number };

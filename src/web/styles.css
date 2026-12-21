@@ -1431,6 +1431,22 @@ body.sidebar-resizing {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
+/* Where a partial preview's window sits in the file, with the paging buttons; shown above and below the lines. */
+.file-preview-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0.5rem 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.file-preview-error {
+  color: var(--danger);
+}
+.file-preview-error:empty {
+  display: none;
+}
 .source-file {
   padding: 0.6rem 0;
   background: var(--code-bg);
