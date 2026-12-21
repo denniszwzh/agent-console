@@ -248,8 +248,27 @@ interface CodexTurn {
   cwd?: string;
   records: Rec[];
   last?: { at: string; text: string };
+  /** The latest assistant text marked `phase: 'final_answer'`. */
+  final?: { at: string; text: string };
+  /** An assistant message of the turn has a `phase`: its commentary can be told from its answer. */
+  phased?: true;
   /** Time of the turn's latest record before task_complete. */
   lastAt?: string;
+}
+
+/**
+ * The reply of a Codex turn that completed. A turn that ended with an error is a reply only through a final answer
+ * it wrote (in a transcript without phases: through task_complete's message); its progress commentary is not one.
+ */
+function codexReplyOf(cur: CodexTurn, p: Rec): { at?: string; text: string } | undefined {
+  const message = typeof p.last_agent_message === 'string' && p.last_agent_message ? p.last_agent_message : undefined;
+  const failed = p.error !== undefined && p.error !== null;
+  if (failed) {
+    if (cur.final) return cur.final;
+    return !cur.phased && message !== undefined ? { at: cur.last?.at, text: message } : undefined;
+  }
+  if (message !== undefined) return { at: cur.last?.at, text: message };
+  return cur.final ?? cur.last;
 }
 
 function codexParser(sessionId: string): Parser {
@@ -296,10 +315,11 @@ function codexParser(sessionId: string): Parser {
         return;
       }
       if (rec.type === 'event_msg' && p.type === 'task_complete') {
-        const finalText = typeof p.last_agent_message === 'string' && p.last_agent_message ? p.last_agent_message : cur.last?.text;
+        const picked = codexReplyOf(cur, p);
+        const finalText = picked?.text;
         // Never task_complete's own time: it is written after the Stop hook, so a live unit for this turn
         // is older than it, and a restart would recover the turn again.
-        const end = cur.last?.at ?? cur.lastAt ?? cur.start;
+        const end = picked?.at ?? cur.lastAt ?? cur.start;
         if (finalText !== undefined && end) {
           const turnId = cur.turnId ?? (typeof p.turn_id === 'string' && p.turn_id ? p.turn_id : undefined);
           turns.push({
@@ -330,7 +350,10 @@ function codexParser(sessionId: string): Parser {
         .filter((c: Rec) => c?.type === 'output_text' && typeof c.text === 'string')
         .map((c: Rec) => c.text as string)
         .join('\n\n');
-      if (text.trim()) cur.last = { at, text };
+      if (typeof p.phase === 'string') cur.phased = true;
+      if (!text.trim()) return;
+      cur.last = { at, text };
+      if (p.phase === 'final_answer') cur.final = { at, text };
     },
 
     finish() {
