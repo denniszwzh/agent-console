@@ -65,13 +65,22 @@ export function registerHookRoutes(
   const queue = deps.queue ?? new SessionQueue();
   const inOrder = <T>(sessionId: string, fn: () => Promise<T>): Promise<T> => queue.run(sessionId, fn);
 
-  /** Adds the prompts that led to a reply, read from the agent's transcript; leaves it unset when unreadable. */
-  const fillPrompts = async (agent: AgentKind, unitId: string, transcriptPath: string, after: string | undefined) => {
+  /**
+   * Adds the prompts that led to a reply, read from the agent's transcript; leaves it unset when unreadable. The
+   * previous reply bounds them, taken when this runs: startup recovery may have added units before this one since
+   * the Stop arrived.
+   */
+  const fillPrompts = async (agent: AgentKind, unitId: string, transcriptPath: string) => {
     const all = await readUserPrompts(agent, transcriptPath);
     if (all === null) return;
     // Synchronous from here: thread runs save the same unit, and their changes must not be lost.
     const unit = store.get(unitId);
     if (!unit || unit.prompts !== undefined) return;
+    const ms = Date.parse(unit.createdAt);
+    const after = store
+      .listBySession(unit.sessionId)
+      .filter((u) => u.id !== unitId && Date.parse(u.createdAt) < ms)
+      .at(-1)?.createdAt;
     const { prompts, omitted } = promptsInWindow(all, after, unit.createdAt);
     unit.prompts = prompts;
     if (omitted > 0) unit.promptsOmitted = omitted;
@@ -139,9 +148,6 @@ export function registerHookRoutes(
         ...(acceptableTranscriptPath(transcriptPath) ? { transcriptPath } : {}),
       };
 
-      // The previous reply bounds this turn's prompts; read before the new unit exists.
-      const previous = store.latestForSession(sessionId);
-
       // Supersede earlier open units of this session before the new one exists.
       // Answers stay readable as they were; only unsent and unfinished threads end.
       const staled = supersedeOpenUnits(store, sessionId);
@@ -154,7 +160,7 @@ export function registerHookRoutes(
       // Reading the transcript can take a while: the reply is already shown, and the hook is not kept waiting.
       if (unit.transcriptPath) {
         const file = unit.transcriptPath;
-        inOrder(sessionId, () => fillPrompts(agent, unit.id, file, previous?.createdAt)).catch((e: unknown) =>
+        inOrder(sessionId, () => fillPrompts(agent, unit.id, file)).catch((e: unknown) =>
           console.warn(`[hooks] could not read prompts for ${unit.id}: ${(e as Error).message}`),
         );
       }

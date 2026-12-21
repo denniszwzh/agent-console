@@ -856,6 +856,22 @@ describe('reconcile: prompts of turns filled in between captured ones (#41)', ()
     expect(store.listBySession('s1')).toEqual(before);
   });
 
+  it('recounts the left-out prompts when only they belonged to the recovered turns', async () => {
+    const f = file('s1');
+    const [a, b] = [turn('a', 60), turn('b', 50, { start: ago(58) })];
+    // b's own turn has six prompts: five are kept, one is left out; a's question was counted as left out too.
+    const own = [57, 56, 55, 54, 53, 52].map((m, i) => ({ text: `b${i}`, at: ago(m) }));
+    const prompts = [{ text: 'pa', at: ago(61) }, ...own];
+    const { store, deps } = setup(parseFrom({ [f]: parsed([a, b], { prompts }) }));
+    const ub = hookUnit('ub', b, { status: 'open', prompts: own.slice(1), promptsOmitted: 2 });
+    store.save(ub);
+
+    await reconcile([candidate('s1', [f])], deps);
+
+    expect(recovered(store).map((u) => u.prompts)).toEqual([[prompts[0]]]);
+    expect(store.get('ub')).toEqual({ ...ub, promptsOmitted: 1 });
+  });
+
   it('a captured unit whose prompts are all its own is left alone, and one without prompts is left to the backfill', async () => {
     const f = file('s1');
     const { store, deps } = setup(parseFrom({ [f]: parsed(turns.slice(0, 3), { prompts: prompts.slice(0, 3) }) }));

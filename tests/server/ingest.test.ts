@@ -7,6 +7,7 @@ import { buildApp } from '../../src/server/app.js';
 import { UnitStore } from '../../src/server/store.js';
 import { EventBus } from '../../src/server/events.js';
 import { ActivityTracker } from '../../src/server/activity.js';
+import { SessionQueue } from '../../src/server/session-queue.js';
 import type { ServerEvent, Thread } from '../../src/shared/types.js';
 
 const TOKEN = 'secret-token';
@@ -326,6 +327,35 @@ describe('stop hook prompts', () => {
     appendFileSync(t, userLine('C', '2026-11-16T10:00:20.000Z') + userLine('D', '2026-11-16T10:00:40.000Z'));
     const second = (await stopWith(app, t)).json().unitId as string;
     expect(await promptsOf(store, second)).toEqual(['C', 'D']);
+  });
+
+  it('bounds the prompts by units recovered after the Stop arrived', async () => {
+    // Startup recovery saves the turns before this one while the Stop's prompt read waits in the session queue.
+    const t = join(work, 'race.jsonl');
+    writeFileSync(
+      t,
+      userLine('A', '2026-11-16T09:00:00.000Z') + userLine('B', '2026-11-16T09:20:00.000Z') + userLine('C', '2026-11-16T09:50:00.000Z'),
+    );
+    const store = new UnitStore();
+    const bus = new EventBus();
+    const queue = new SessionQueue();
+    const app = buildApp({ store, token: TOKEN, port: PORT, bus, queue });
+    store.save({
+      id: 'u-a', agent: 'claude', sessionId: 'sess-p', cwd: work, createdAt: '2026-11-16T09:10:00.000Z',
+      reply: { id: 'r-a', kind: 'reply', content: 'a', blocks: [] }, files: [], threads: [], status: 'stale', warnings: [], prompts: [],
+    });
+    bus.subscribe((e) => {
+      if (e.type !== 'unit.created' || e.unitId === 'u-b') return;
+      void queue.run('sess-p', async () => {
+        store.save({
+          id: 'u-b', agent: 'claude', sessionId: 'sess-p', cwd: work, createdAt: '2026-11-16T09:30:00.000Z',
+          reply: { id: 'r-b', kind: 'reply', content: 'b', blocks: [] }, files: [], threads: [], status: 'stale', warnings: [], prompts: [],
+          origin: 'recovered',
+        });
+      });
+    });
+    const { unitId } = (await stopWith(app, t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['C']);
   });
 
   it('creates the unit before reading prompts', async () => {

@@ -385,6 +385,16 @@ describe('parseTranscript', () => {
       expect(p.turns.map(pick)).toEqual([{ key: 't1', start: T(1), end: T(4), reply: 'The answer.' }]);
     });
 
+    it('a failed turn with phases never replies with its completion message alone', async () => {
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 't1' }),
+        phased('Checking the logs.', T(2), 'commentary'),
+        codexEvent('task_complete', T(3), { turn_id: 't1', last_agent_message: 'Checking the logs.', error: rateLimit }),
+      ]);
+      expect((await parseTranscript('codex', f, SID)).turns).toEqual([]);
+    });
+
     it('a failed turn of a transcript without phases keeps its completion message', async () => {
       const f = write([
         codexMeta(SID, 'cli', T(0)),

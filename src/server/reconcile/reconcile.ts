@@ -124,6 +124,18 @@ function merge(files: ReadFile[]): MergedSession {
  */
 const REPLY_MATCH_SLACK_MS = 60_000;
 
+/** Number of sorted values that are < x. */
+function countBelow(sorted: number[], x: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** Number of sorted values that are <= x. */
 function countAtOrBelow(sorted: number[], x: number): number {
   let lo = 0;
@@ -350,28 +362,38 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
 
         // An existing unit saved while the turns before it had no unit was given their prompts too. Now that a
         // recovered unit sits between, the prompts from before its own window are taken off it (they are the
-        // recovered turns'). Nothing is added and nothing else is changed; a unit without prompts yet is left to
-        // the prompt backfill, which reads its window from the units as they are now.
-        const turnOf = new Map([...covered].map(([t, u]) => [u.id, t]));
-        const existingTimes = units.map((u) => u.createdAt);
-        for (const u of units) {
-          const ms = Date.parse(u.createdAt);
-          const before = latestBefore(times, ms);
-          if (before === latestBefore(existingTimes, ms)) continue;
-          const t = turnOf.get(u.id);
-          const bound = laterOf(before, t ? previousTurnEnd(t) : undefined);
-          if (bound === undefined) continue;
-          const boundMs = Date.parse(bound);
-          // Synchronous from here: thread runs save the same unit, and their changes must not be lost.
-          const fresh = store.get(u.id);
-          if (!fresh?.prompts) continue;
-          const kept = fresh.prompts.filter((p) => !(Date.parse(p.at) <= boundMs));
-          if (kept.length === fresh.prompts.length) continue;
-          fresh.prompts = kept;
-          // Left-out prompts are older than every kept one, so they are before the window too.
-          delete fresh.promptsOmitted;
-          store.save(fresh);
-          bus.emit({ type: 'unit.updated', unitId: fresh.id, sessionId: c.sessionId });
+        // recovered turns'), and the count of left-out ones is taken again. Nothing is added and nothing else is
+        // changed; a unit without prompts yet is left to the prompt backfill, which reads its window from the
+        // units as they are now.
+        if (created.length > 0) {
+          const turnOf = new Map([...covered].map(([t, u]) => [u.id, t]));
+          const existingMs = units.map((u) => Date.parse(u.createdAt)).sort((a, b) => a - b);
+          const createdMs = created.map((u) => Date.parse(u.createdAt)).sort((a, b) => a - b);
+          const promptMs = session.prompts.map((p) => Date.parse(p.at)).sort((a, b) => a - b);
+          for (const u of units) {
+            const ms = Date.parse(u.createdAt);
+            const nc = countBelow(createdMs, ms);
+            if (nc === 0) continue;
+            const ne = countBelow(existingMs, ms);
+            // Only where the latest unit before it is a recovered one.
+            if (ne > 0 && existingMs[ne - 1] >= createdMs[nc - 1]) continue;
+            const t = turnOf.get(u.id);
+            const turnEnd = t ? previousTurnEnd(t) : undefined;
+            const boundMs = Math.max(createdMs[nc - 1], turnEnd !== undefined ? Date.parse(turnEnd) : -Infinity);
+            // Synchronous from here: thread runs save the same unit, and their changes must not be lost.
+            const fresh = store.get(u.id);
+            if (!fresh?.prompts) continue;
+            const kept = fresh.prompts.filter((p) => !(Date.parse(p.at) <= boundMs));
+            const omitted = fresh.promptsOmitted
+              ? Math.max(0, countAtOrBelow(promptMs, Date.parse(fresh.createdAt)) - countAtOrBelow(promptMs, boundMs) - kept.length)
+              : 0;
+            if (kept.length === fresh.prompts.length && omitted === (fresh.promptsOmitted ?? 0)) continue;
+            fresh.prompts = kept;
+            if (omitted > 0) fresh.promptsOmitted = omitted;
+            else delete fresh.promptsOmitted;
+            store.save(fresh);
+            bus.emit({ type: 'unit.updated', unitId: fresh.id, sessionId: c.sessionId });
+          }
         }
       } finally {
         // Announced even when a save failed part-way, so the panel shows what was changed.
