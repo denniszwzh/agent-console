@@ -41,7 +41,7 @@ function turn(key: string, endMin: number, extra: Partial<ParsedTurn> = {}): Par
 }
 
 function parsed(turns: ParsedTurn[], extra: Partial<ParsedTranscript> = {}): ParsedTranscript {
-  return { interactive: true, cwd: '/work', turns, prompts: [], ...extra };
+  return { interactive: true, cwd: '/work', turns, prompts: [], starts: turns.map((t) => t.start), ...extra };
 }
 
 function candidate(sessionId: string, files: (string | CandidateFile)[], agent: AgentKind = 'claude'): Candidate {
@@ -885,6 +885,119 @@ describe('reconcile: prompts of turns filled in between captured ones (#41)', ()
     expect(recovered(store).map((u) => u.prompts)).toEqual([[prompts[1]]]);
     expect(store.get('uc')).toEqual(uc);
     expect(store.get('ua')).toEqual(ua);
+  });
+
+  it('puts right a unit an earlier version left with the recovered turns\u2019 prompts, with nothing to recover', async () => {
+    // b-e were recovered by a version that did not take their prompts off f.
+    const f = file('s1');
+    const { store, events, deps } = setup(parseFrom({ [f]: parsed(turns, { prompts }) }));
+    store.save(hookUnit('ua', turns[0], { prompts: [prompts[0]] }));
+    for (const i of [1, 2, 3, 4]) {
+      store.save(unit(`r${i}`, turns[i].end, { origin: 'recovered', prompts: [prompts[i]], reply: { id: `r${i}-r`, kind: 'reply', content: turns[i].reply, blocks: [] } }));
+    }
+    const uf = hookUnit('uf', turns[5], { status: 'open', prompts: prompts.slice(1), promptsOmitted: 1 });
+    store.save(uf);
+
+    for (const agent of ['claude', 'codex'] as const) {
+      const result = await reconcile([candidate('s1', [f], agent)], deps);
+      expect(result.turns).toBe(0);
+      expect(store.get('uf')).toEqual({ ...uf, prompts: [prompts[5]], promptsOmitted: undefined });
+    }
+    expect(events.filter((e) => e.type === 'unit.updated')).toEqual([{ type: 'unit.updated', unitId: 'uf', sessionId: 's1' }]);
+  });
+
+  it('a run that failed before taking the prompts off is finished by the next one', async () => {
+    const f = file('s1');
+    const { store, deps } = setup(parseFrom({ [f]: parsed(turns, { prompts }) }));
+    store.save(hookUnit('ua', turns[0], { prompts: [prompts[0]] }));
+    store.save(hookUnit('uf', turns[5], { status: 'open', prompts: prompts.slice(1) }));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const save = store.save.bind(store);
+    let fail = true;
+    vi.spyOn(store, 'save').mockImplementation((u: ReviewUnit) => {
+      if (u.id === 'uf' && fail) {
+        fail = false;
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      }
+      save(u);
+    });
+
+    const first = await reconcile([candidate('s1', [f])], deps);
+    expect(first.turns).toBe(4);
+    expect(first.failed.map((r) => r.path)).toEqual([f]);
+    expect(store.get('uf')!.prompts).toEqual(prompts.slice(1));
+
+    const second = await reconcile([candidate('s1', [f])], deps);
+    expect(second.turns).toBe(0);
+    expect(second.failed).toEqual([]);
+    expect(store.get('uf')!.prompts).toEqual([prompts[5]]);
+  });
+
+  it('fills several gaps at once and trims each captured unit after one', async () => {
+    // a, c and f captured; b, d and e missed.
+    const f = file('s1');
+    const { store, deps } = setup(parseFrom({ [f]: parsed(turns, { prompts }) }));
+    store.save(hookUnit('ua', turns[0], { prompts: [prompts[0]] }));
+    store.save(hookUnit('uc', turns[2], { prompts: prompts.slice(1, 3) }));
+    store.save(hookUnit('uf', turns[5], { status: 'open', prompts: prompts.slice(3) }));
+
+    const result = await reconcile([candidate('s1', [f], 'codex')], deps);
+
+    expect(result.turns).toBe(3);
+    expect(store.listBySession('s1').map((u) => [u.reply.content, u.prompts?.map((p) => p.text)])).toEqual(
+      names.map((n) => [`reply ${n}`, [`Question ${n}`]]),
+    );
+  });
+
+  it('a gap at the start of the session: the first captured unit keeps only its own question', async () => {
+    const f = file('s1');
+    const { store, deps } = setup(parseFrom({ [f]: parsed(turns.slice(0, 2), { prompts: prompts.slice(0, 2) }) }));
+    // Saved when the session had no unit: its window had no start.
+    store.save(hookUnit('ub', turns[1], { status: 'open', prompts: prompts.slice(0, 2) }));
+
+    await reconcile([candidate('s1', [f])], deps);
+
+    expect(store.listBySession('s1').map((u) => [u.id === 'ub' ? 'ub' : 'recovered', u.prompts?.map((p) => p.text)])).toEqual([
+      ['recovered', ['Question a']],
+      ['ub', ['Question b']],
+    ]);
+  });
+
+  it('a prompt at the very end of the turn before belongs to that turn; one a millisecond later is kept', async () => {
+    const f = file('s1');
+    const [a, b] = [turn('a', 60), turn('b', 50)];
+    const atEnd = { text: 'typed as a ended', at: a.end };
+    const justAfter = { text: 'typed just after', at: atMs(Date.parse(a.end) + 1) };
+    const own = { text: 'b own', at: ago(51) };
+    const { store, deps } = setup(parseFrom({ [f]: parsed([a, b], { prompts: [atEnd, justAfter, own] }) }));
+    // a has no unit and ended before the window, so only its end bounds b's window.
+    store.save(unit('ub', atMs(Date.parse(b.end) + 3_000), { status: 'open', prompts: [atEnd, justAfter, own], reply: { id: 'rb', kind: 'reply', content: 'reply b', blocks: [] } }));
+
+    const result = await reconcile([candidate('s1', [{ path: f, sinceMs: Date.parse(a.end) + 1 }])], deps);
+
+    expect(result.turns).toBe(0);
+    expect(store.get('ub')!.prompts).toEqual([justAfter, own]);
+  });
+
+  it('a resumed session\u2019s first unit drops the questions of the turns it copied from the parent', async () => {
+    const parentFile = file('parent');
+    const childFile = file('child');
+    const k1 = turn('k1', 60);
+    const k2 = turn('k2', 30);
+    const q1 = { text: 'parent question', at: ago(61) };
+    const q2 = { text: 'child question', at: ago(31) };
+    const { store, deps } = setup(
+      parseFrom({ [parentFile]: parsed([k1], { prompts: [q1] }), [childFile]: parsed([k1, k2], { prompts: [q1, q2] }) }),
+    );
+    store.save(unit('p1', atMs(Date.parse(k1.end) + 3_000), { sessionId: 'parent', prompts: [q1], reply: { id: 'r', kind: 'reply', content: 'reply k1', blocks: [] } }));
+    // The resumed session's first Stop had no unit before it: every prompt of the file was in its window.
+    store.save(unit('c2', atMs(Date.parse(k2.end) + 3_000), { sessionId: 'child', status: 'open', prompts: [q1, q2], reply: { id: 'r2', kind: 'reply', content: 'reply k2', blocks: [] } }));
+
+    const result = await reconcile([candidate('parent', [parentFile]), candidate('child', [childFile])], deps);
+
+    expect(result.turns).toBe(0);
+    expect(store.get('c2')!.prompts).toEqual([q2]);
+    expect(store.get('p1')!.prompts).toEqual([q1]);
   });
 
   it('a recovered turn never gets the prompts of an earlier turn that has no unit', async () => {

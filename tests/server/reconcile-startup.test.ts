@@ -222,6 +222,107 @@ describe('runStartupRecovery', () => {
     next.activity.close();
   });
 
+  it('#40, #41 and #42 together: failed, missed and captured turns of a Claude and a Codex session', async () => {
+    // The last finished run started 3 hours ago and the server ran until 5 minutes ago. Turns ended 2 hours ago,
+    // more than the heartbeat slack before the server was last seen.
+    const at = (min: number) => ago(120 - min);
+    const sid = '88888888-8888-4888-8888-888888888888';
+    const cid = '99999999-9999-4999-8999-999999999999';
+    const prompt = (name: string, min: number) => ({ text: `${name} question`, at: at(min) });
+
+    // Claude: A captured; B failed with an API error after commentary; C missed; D captured (took B-D);
+    // E missed; F captured (took E-F).
+    const claudeLines: string[] = [];
+    const cTurn = (name: string, min: number, failed = false) => {
+      claudeLines.push(userRec(sid, `${name} question`, at(min)), assistantRec(sid, `${name} commentary`, at(min + 0.2), 'tool_use'));
+      if (failed) {
+        claudeLines.push(line({ ...base(sid, at(min + 0.4)), type: 'assistant', isApiErrorMessage: true, message: { role: 'assistant', stop_reason: 'stop_sequence', content: [{ type: 'text', text: 'API Error: 529' }] } }));
+        return;
+      }
+      claudeLines.push(assistantRec(sid, `${name} answer`, at(min + 0.4), 'end_turn'), stopRec(sid, at(min + 0.5)));
+    };
+    cTurn('A', 0);
+    cTurn('B', 1, true);
+    cTurn('C', 2);
+    cTurn('D', 3);
+    cTurn('E', 4);
+    cTurn('F', 5);
+    const f = writeTranscript('proj', sid, claudeLines);
+
+    // Codex: A captured; B failed with an error; C failed on an error Codex left out of task_complete;
+    // D missed; E captured (took B-E).
+    const ev = (t: string, payload: Record<string, unknown>) => line({ timestamp: t, type: 'event_msg', payload });
+    const item = (t: string, payload: Record<string, unknown>) => line({ timestamp: t, type: 'response_item', payload });
+    const say = (t: string, text: string, phase: string) =>
+      item(t, { type: 'message', role: 'assistant', phase, content: [{ type: 'output_text', text }] });
+    const codexLines = [line({ timestamp: at(-1), type: 'session_meta', payload: { id: cid, source: 'cli', cwd: '/codex' } })];
+    const xTurn = (name: string, min: number, end: 'ok' | 'error' | 'no-error-field') => {
+      codexLines.push(
+        ev(at(min - 0.1), { type: 'task_started', turn_id: `t-${name}` }),
+        item(at(min), { type: 'message', role: 'user', content: [{ type: 'input_text', text: `${name} question` }] }),
+        say(at(min + 0.2), `${name} commentary`, 'commentary'),
+      );
+      if (end === 'ok') {
+        codexLines.push(say(at(min + 0.4), `${name} answer`, 'final_answer'), ev(at(min + 0.5), { type: 'task_complete', turn_id: `t-${name}`, last_agent_message: `${name} answer` }));
+      } else {
+        const error = end === 'error' ? { error: { message: 'Usage limit reached', codex_error_info: 'usage_limit_exceeded' } } : {};
+        codexLines.push(ev(at(min + 0.5), { type: 'task_complete', turn_id: `t-${name}`, last_agent_message: null, ...error }));
+      }
+    };
+    xTurn('A', 0, 'ok');
+    xTurn('B', 1, 'error');
+    xTurn('C', 2, 'no-error-field');
+    xTurn('D', 3, 'ok');
+    xTurn('E', 4, 'ok');
+    const dir = path.join(codexHome, 'sessions', '2026', '12', '20');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `rollout-2026-12-20T00-00-00-${cid}.jsonl`), codexLines.join('\n') + '\n');
+    // The files were last written when the session ended, not now.
+    fs.utimesSync(f, new Date(at(6)), new Date(at(6)));
+
+    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(5), checkedUntil: ago(180), retry: [] });
+    const { store, activity, files, deps } = setup();
+    files.set(sid, f);
+    const live = (id: string, s: string, agent: 'claude' | 'codex', name: string, min: number, prompts: ReturnType<typeof prompt>[], status: 'open' | 'stale') =>
+      unitAt(id, s, at(min + 0.45), { agent, status, prompts, reply: { id: `${id}-r`, kind: 'reply', content: `${name} answer`, blocks: [] } });
+    store.save(live('ca', sid, 'claude', 'A', 0, [prompt('A', 0)], 'stale'));
+    store.save(live('cd', sid, 'claude', 'D', 3, [prompt('B', 1), prompt('C', 2), prompt('D', 3)], 'stale'));
+    store.save(live('cf', sid, 'claude', 'F', 5, [prompt('E', 4), prompt('F', 5)], 'open'));
+    store.save(live('xa', cid, 'codex', 'A', 0, [prompt('A', 0)], 'stale'));
+    store.save(live('xe', cid, 'codex', 'E', 4, ['B', 'C', 'D', 'E'].map((n, i) => prompt(n, i + 1)), 'open'));
+
+    stops.push((await runStartupRecovery(deps)).stopHeartbeat);
+
+    const cards = (s: string) => store.listBySession(s).map((u) => [u.reply.content, u.prompts?.map((p) => p.text)]);
+    // #40: the missed turns are back; #42: no card for a failed turn; #41: every card keeps its own question.
+    // A failed turn's question stays with the next card, as a live Stop would have put it.
+    expect(cards(sid)).toEqual([
+      ['A answer', ['A question']],
+      ['C answer', ['B question', 'C question']],
+      ['D answer', ['D question']],
+      ['E answer', ['E question']],
+      ['F answer', ['F question']],
+    ]);
+    expect(cards(cid)).toEqual([
+      ['A answer', ['A question']],
+      ['D answer', ['B question', 'C question', 'D question']],
+      ['E answer', ['E question']],
+    ]);
+    expect(store.listBySession(sid).filter((u) => u.status === 'open').map((u) => u.id)).toEqual(['cf']);
+    expect(store.listBySession(cid).filter((u) => u.status === 'open').map((u) => u.id)).toEqual(['xe']);
+
+    // The next start finds nothing new and changes nothing.
+    const before = [cards(sid), cards(cid)];
+    const next = setup();
+    next.files.set(sid, f);
+    for (const u of [...store.listBySession(sid), ...store.listBySession(cid)]) next.store.save(u);
+    stops.push((await runStartupRecovery(next.deps)).stopHeartbeat);
+    expect(next.logs[0]).toMatch(/^Recovered 0 turns/);
+    expect([sid, cid].map((s) => next.store.listBySession(s).map((u) => [u.reply.content, u.prompts?.map((p) => p.text)]))).toEqual(before);
+    activity.close();
+    next.activity.close();
+  });
+
   it('a retried file recovers its turns without duplicating a live unit', async () => {
     // The earlier run started 120 min ago and could not read this file; a live Stop created a unit 60 min ago.
     const sid = '33333333-3333-4333-8333-333333333333';

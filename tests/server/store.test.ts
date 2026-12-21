@@ -63,6 +63,23 @@ describe('UnitStore', () => {
     expect(store.latestForSession('s1')?.id).toBe('new');
   });
 
+  it('createdAtBefore answers from the index, without reading any unit file', () => {
+    const seed = new UnitStore();
+    seed.save(makeUnit('a', 's1', '2026-01-01T00:00:00.000Z'));
+    seed.save(makeUnit('c', 's1', '2026-01-03T00:00:00.000Z'));
+    seed.save(makeUnit('b', 's1', '2026-01-02T00:00:00.000Z'));
+    seed.save(makeUnit('x', 's2', '2026-01-02T12:00:00.000Z'));
+    const store = new UnitStore();
+    const read = vi.spyOn(fs, 'readFileSync');
+    expect(store.createdAtBefore('s1', '2026-01-03T00:00:00.000Z', 'c')).toBe('2026-01-02T00:00:00.000Z');
+    expect(store.createdAtBefore('s1', '2026-01-02T00:00:00.000Z')).toBe('2026-01-01T00:00:00.000Z');
+    expect(store.createdAtBefore('s1', '2026-01-04T00:00:00.000Z', 'c')).toBe('2026-01-02T00:00:00.000Z');
+    expect(store.createdAtBefore('s1', '2026-01-01T00:00:00.000Z')).toBeUndefined();
+    expect(store.createdAtBefore('none', '2026-01-04T00:00:00.000Z')).toBeUndefined();
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
   it('listSessions aggregates per session, newest first', () => {
     const store = new UnitStore();
     store.save(makeUnit('a1', 'sa', '2026-01-01T00:00:00.000Z'));

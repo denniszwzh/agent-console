@@ -15,6 +15,7 @@ import { pathKey } from '../paths.js';
 import { acceptableTranscriptPath, type ActivityTracker } from '../activity.js';
 import { MAX_SCAN_FILES, scanTurnFiles, type TurnScan } from '../turn-files.js';
 import { promptsInWindow, readUserPrompts } from '../turn-prompts.js';
+import { promptsBetween, readTurnSpans, windowStart } from '../turn-bounds.js';
 import { SessionQueue } from '../session-queue.js';
 import { announceSuperseded, supersedeOpenUnits } from '../supersede.js';
 
@@ -68,19 +69,21 @@ export function registerHookRoutes(
   /**
    * Adds the prompts that led to a reply, read from the agent's transcript; leaves it unset when unreadable. The
    * previous reply bounds them, taken when this runs: startup recovery may have added units before this one since
-   * the Stop arrived.
+   * the Stop arrived. So does the end of the transcript's turn before this one, when a missed Stop left that turn
+   * without a unit (read only when more than one prompt is in the window).
    */
   const fillPrompts = async (agent: AgentKind, unitId: string, transcriptPath: string) => {
     const all = await readUserPrompts(agent, transcriptPath);
     if (all === null) return;
+    const first = store.get(unitId);
+    if (!first || first.prompts !== undefined) return;
+    const several = promptsBetween(all, store.createdAtBefore(first.sessionId, first.createdAt, unitId), first.createdAt).length > 1;
+    const spans = several ? await readTurnSpans(agent, transcriptPath, first.sessionId) : null;
     // Synchronous from here: thread runs save the same unit, and their changes must not be lost.
     const unit = store.get(unitId);
     if (!unit || unit.prompts !== undefined) return;
-    const ms = Date.parse(unit.createdAt);
-    const after = store
-      .listBySession(unit.sessionId)
-      .filter((u) => u.id !== unitId && Date.parse(u.createdAt) < ms)
-      .at(-1)?.createdAt;
+    const previous = store.createdAtBefore(unit.sessionId, unit.createdAt, unitId);
+    const after = windowStart(all, previous, unit.createdAt, spans);
     const { prompts, omitted } = promptsInWindow(all, after, unit.createdAt);
     unit.prompts = prompts;
     if (omitted > 0) unit.promptsOmitted = omitted;

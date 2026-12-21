@@ -38,6 +38,8 @@ export interface ParsedTranscript {
   turns: ParsedTurn[];
   /** Every user prompt of this session, in file order. */
   prompts: TurnPrompt[];
+  /** Start of every turn the file shows, also failed, interrupted and running ones, in file order. */
+  starts: string[];
   /** The turn still running at the end of the file, if any. */
   open?: OpenParsedTurn;
   /**
@@ -72,8 +74,14 @@ interface Parser {
  * Only the session's own records are used. Malformed lines are skipped; I/O errors (ENOENT included)
  * reject. Only the running turn's records are buffered.
  */
-export async function parseTranscript(agent: AgentKind, file: string, sessionId: string, opts: { nowMs?: number } = {}): Promise<ParsedTranscript> {
-  const parser = agent === 'claude' ? claudeParser(sessionId) : codexParser(sessionId);
+export async function parseTranscript(
+  agent: AgentKind,
+  file: string,
+  sessionId: string,
+  opts: { nowMs?: number; /** Leave every turn's editedPaths empty (cheaper, for callers that only need times). */ skipEdits?: boolean } = {},
+): Promise<ParsedTranscript> {
+  const edits = !opts.skipEdits;
+  const parser = agent === 'claude' ? claudeParser(sessionId, edits) : codexParser(sessionId, edits);
   // Opening first makes a missing or unreadable file reject here rather than inside the stream.
   const fh = await fs.promises.open(file, 'r');
   const stream = fh.createReadStream({ encoding: 'utf8' });
@@ -128,7 +136,7 @@ function claudeText(rec: Rec): string | undefined {
   return text.trim() ? text : undefined;
 }
 
-function claudeParser(sessionId: string): Parser {
+function claudeParser(sessionId: string, edits: boolean): Parser {
   const turns: ParsedTurn[] = [];
   const prompts: TurnPrompt[] = [];
   let entrypoint: string | undefined;
@@ -144,10 +152,14 @@ function claudeParser(sessionId: string): Parser {
       end: t.last.at,
       reply: t.last.text,
       ...(t.cwd ? { cwd: t.cwd } : {}),
-      editedPaths: editedPathsClaude(t.records, sessionId),
+      editedPaths: edits ? editedPathsClaude(t.records, sessionId) : [],
     });
   };
-  const begin = (start: string): ClaudeTurn => ({ start, records: [], sawEndTurn: false, apiError: false });
+  const starts: string[] = [];
+  const begin = (start: string): ClaudeTurn => {
+    starts.push(start);
+    return { start, records: [], sawEndTurn: false, apiError: false };
+  };
 
   const consume = (rec: Rec, line: string) => {
     if (entrypoint === undefined && typeof rec.entrypoint === 'string') entrypoint = rec.entrypoint;
@@ -190,7 +202,7 @@ function claudeParser(sessionId: string): Parser {
       if (typeof rec.timestamp !== 'string') return;
       cur = begin(rec.timestamp);
     }
-    cur.records.push(rec);
+    if (edits) cur.records.push(rec);
     if (typeof rec.cwd === 'string' && rec.cwd) cur.cwd = rec.cwd;
     if (rec.isApiErrorMessage === true) {
       cur.apiError = true;
@@ -234,6 +246,7 @@ function claudeParser(sessionId: string): Parser {
         ...(cwd ? { cwd } : {}),
         turns,
         prompts,
+        starts,
         ...(open ? { open } : {}),
         ...(pendingEnd ? { pendingEnd: true as const } : {}),
       };
@@ -259,6 +272,12 @@ interface CodexTurn {
 /**
  * The reply of a Codex turn that completed. A turn that ended with an error is a reply only through a final answer
  * it wrote (in a transcript without phases: through task_complete's message); its progress commentary is not one.
+ *
+ * Codex takes `last_agent_message` from the turn's last model response (its trailing commentary when there is no final
+ * answer). It is missing when the turn stopped on an error, also on errors that leave `error` unset (an unexpected
+ * task error, an error without a `codex_error_info`), and when the last response wrote no text; the live Stop then
+ * has no reply text either. So in a transcript with phases, a turn without that message is a reply only through its
+ * final answer.
  */
 function codexReplyOf(cur: CodexTurn, p: Rec): { at?: string; text: string } | undefined {
   const message = typeof p.last_agent_message === 'string' && p.last_agent_message ? p.last_agent_message : undefined;
@@ -268,16 +287,17 @@ function codexReplyOf(cur: CodexTurn, p: Rec): { at?: string; text: string } | u
     return !cur.phased && message !== undefined ? { at: cur.last?.at, text: message } : undefined;
   }
   if (message !== undefined) return { at: cur.last?.at, text: message };
-  return cur.final ?? cur.last;
+  return cur.phased ? cur.final : cur.last;
 }
 
-function codexParser(sessionId: string): Parser {
+function codexParser(sessionId: string, edits: boolean): Parser {
   const turns: ParsedTurn[] = [];
   const prompts: TurnPrompt[] = [];
   let source: string | undefined;
   let interactive = false;
   let cwd: string | undefined;
   let cur: CodexTurn | undefined;
+  const starts: string[] = [];
 
   return {
     feed(rec) {
@@ -306,6 +326,7 @@ function codexParser(sessionId: string): Parser {
 
       if (rec.type === 'event_msg' && p.type === 'task_started') {
         // An earlier turn that never completed is dropped.
+        if (at) starts.push(at);
         cur = at ? { start: at, records: [], ...(typeof p.turn_id === 'string' ? { turnId: p.turn_id } : {}), ...(cwd ? { cwd } : {}) } : undefined;
         return;
       }
@@ -328,14 +349,14 @@ function codexParser(sessionId: string): Parser {
             end,
             reply: finalText,
             ...(cur.cwd ? { cwd: cur.cwd } : {}),
-            editedPaths: editedPathsCodex(cur.records),
+            editedPaths: edits ? editedPathsCodex(cur.records) : [],
           });
         }
         cur = undefined;
         return;
       }
 
-      cur.records.push(rec);
+      if (edits) cur.records.push(rec);
       if (at) cur.lastAt = at;
       if (rec.type !== 'response_item' || p.type !== 'message') return;
       if (p.role === 'user') {
@@ -371,6 +392,7 @@ function codexParser(sessionId: string): Parser {
         ...(cwd ? { cwd } : {}),
         turns,
         prompts,
+        starts,
         ...(open ? { open } : {}),
       };
     },

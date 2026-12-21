@@ -308,6 +308,22 @@ export class UnitStore {
     return false;
   }
 
+  /** createdAt of the session's newest unit, other than `exceptId`, created before `createdAt`; from the index. */
+  createdAtBefore(sessionId: string, createdAt: string, exceptId?: string): string | undefined {
+    const ms = Date.parse(createdAt);
+    let found: string | undefined;
+    let foundMs = -Infinity;
+    for (const id of this.bySession.get(sessionId) ?? []) {
+      const at = id === exceptId ? undefined : this.index.get(id)?.createdAt;
+      const t = at === undefined ? NaN : Date.parse(at);
+      if (t < ms && t > foundMs) {
+        found = at;
+        foundMs = t;
+      }
+    }
+    return found;
+  }
+
   latestForSession(sessionId: string): ReviewUnit | null {
     const ids = this.sessionIdsByAge(sessionId);
     for (let i = ids.length - 1; i >= 0; i--) {

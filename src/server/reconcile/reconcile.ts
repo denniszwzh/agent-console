@@ -301,14 +301,66 @@ function recoveredUnit(
  * Recreates units for turns in the window that no existing unit stands for, one candidate session at a time.
  * Files are parsed outside the session queue; deciding and saving run inside it, after any live Stop
  * that arrived first, so the two never make a unit for the same turn. Existing units are never
- * rewritten, except that an open one becomes stale when a recovered turn is newer, and that one a recovered unit
- * now precedes has its prompts read again.
+ * rewritten, except that an open one becomes stale when a recovered turn is newer, and that prompts of earlier
+ * turns are taken off them (see trimBorrowedPrompts).
  */
 export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): Promise<ReconcileResult> {
   const { store, bus, queue, forks, startedAtMs } = deps;
   const parse = deps.parse ?? parseTranscript;
   const nowMs = deps.nowMs ?? Date.now();
   const result: ReconcileResult = { turns: 0, sessions: 0, failed: [], excludedSources: {}, open: [] };
+
+  /**
+   * Takes the prompts of earlier turns off the session's existing units. A unit saved while the turns before it had
+   * no unit (a missed Stop, or a version that bounded the window by the previous unit only) was given their prompts
+   * too. Its window really starts at the later of the latest unit before it, recovered now or earlier, and the end of
+   * the transcript's turn before its own; prompts at or before that are dropped and the count of left-out ones is
+   * taken again. Decided from the units as they are, so a run that stopped before this step, or data saved by an
+   * earlier version, is put right on a later run. Nothing is added and nothing else is changed; a unit without
+   * prompts yet is left to the prompt backfill, which reads its window from the units as they are now.
+   */
+  const trimBorrowedPrompts = (
+    units: ReviewUnit[],
+    created: ReviewUnit[],
+    covered: Map<MergedTurn, ReviewUnit>,
+    session: MergedSession,
+    previousTurnEnd: (t: MergedTurn) => string | undefined,
+    sessionId: string,
+  ) => {
+    const turnOf = new Map([...covered].map(([t, u]) => [u.id, t]));
+    const unitMs = [...units, ...created].map((u) => Date.parse(u.createdAt)).sort((a, b) => a - b);
+    const promptMs = session.prompts.map((p) => Date.parse(p.at)).sort((a, b) => a - b);
+    const boundOf = (u: ReviewUnit) => {
+      const n = countBelow(unitMs, Date.parse(u.createdAt));
+      const t = turnOf.get(u.id);
+      const turnEnd = t ? previousTurnEnd(t) : undefined;
+      return Math.max(n > 0 ? unitMs[n - 1] : -Infinity, turnEnd !== undefined ? Date.parse(turnEnd) : -Infinity);
+    };
+    const trimmed = (u: ReviewUnit, boundMs: number) => {
+      const kept = (u.prompts ?? []).filter((p) => !(Date.parse(p.at) <= boundMs));
+      // Never more than before: the count only drops by the prompts that turned out to be other turns'.
+      const omitted = u.promptsOmitted
+        ? Math.min(u.promptsOmitted, Math.max(0, countAtOrBelow(promptMs, Date.parse(u.createdAt)) - countAtOrBelow(promptMs, boundMs) - kept.length))
+        : 0;
+      const changed = kept.length !== (u.prompts ?? []).length || omitted !== (u.promptsOmitted ?? 0);
+      return { kept, omitted, changed };
+    };
+    for (const u of units) {
+      if (!u.prompts) continue;
+      const boundMs = boundOf(u);
+      if (boundMs === -Infinity || !trimmed(u, boundMs).changed) continue;
+      // Synchronous from here: thread runs save the same unit, and their changes must not be lost.
+      const fresh = store.get(u.id);
+      if (!fresh?.prompts) continue;
+      const { kept, omitted, changed } = trimmed(fresh, boundMs);
+      if (!changed) continue;
+      fresh.prompts = kept;
+      if (omitted > 0) fresh.promptsOmitted = omitted;
+      else delete fresh.promptsOmitted;
+      store.save(fresh);
+      bus.emit({ type: 'unit.updated', unitId: fresh.id, sessionId });
+    }
+  };
 
   /** Runs in the session's queue: decides which turns are missing and saves them. */
   const apply = async (c: Candidate, session: MergedSession, skip: Set<string> | undefined) => {
@@ -331,6 +383,14 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
       plan.push({ t, cwd });
     }
 
+    // Prompt windows run from the previous unit, existing or recovered, and never reach back past the end of the
+    // transcript's previous turn: prompts before it led to that turn, even when it has no unit.
+    const index = new Map(session.turns.map((t, i) => [t, i]));
+    const previousTurnEnd = (t: MergedTurn) => {
+      const i = index.get(t) ?? 0;
+      return i > 0 ? session.turns[i - 1].turn.end : undefined;
+    };
+
     const created: ReviewUnit[] = [];
     if (plan.length > 0) {
       const lastEndMs = plan[plan.length - 1].t.endMs;
@@ -339,13 +399,6 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
       const existingIsNewest = units.some((u) => Date.parse(u.createdAt) > lastEndMs);
       const staled = existingIsNewest ? [] : supersedeOpenUnits(store, c.sessionId);
 
-      // Prompt windows run from the previous unit, existing or recovered, and never reach back past the end of
-      // the transcript's previous turn: prompts before it led to that turn, even when it has no unit.
-      const index = new Map(session.turns.map((t, i) => [t, i]));
-      const previousTurnEnd = (t: MergedTurn) => {
-        const i = index.get(t) ?? 0;
-        return i > 0 ? session.turns[i - 1].turn.end : undefined;
-      };
       const times = units.map((u) => u.createdAt);
       try {
         for (const [i, { t, cwd }] of plan.entries()) {
@@ -359,42 +412,6 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
           // Each save is a synchronous file write: a session with many turns must not hold the event loop.
           if (i % SAVES_PER_TICK === SAVES_PER_TICK - 1) await new Promise((resolve) => setImmediate(resolve));
         }
-
-        // An existing unit saved while the turns before it had no unit was given their prompts too. Now that a
-        // recovered unit sits between, the prompts from before its own window are taken off it (they are the
-        // recovered turns'), and the count of left-out ones is taken again. Nothing is added and nothing else is
-        // changed; a unit without prompts yet is left to the prompt backfill, which reads its window from the
-        // units as they are now.
-        if (created.length > 0) {
-          const turnOf = new Map([...covered].map(([t, u]) => [u.id, t]));
-          const existingMs = units.map((u) => Date.parse(u.createdAt)).sort((a, b) => a - b);
-          const createdMs = created.map((u) => Date.parse(u.createdAt)).sort((a, b) => a - b);
-          const promptMs = session.prompts.map((p) => Date.parse(p.at)).sort((a, b) => a - b);
-          for (const u of units) {
-            const ms = Date.parse(u.createdAt);
-            const nc = countBelow(createdMs, ms);
-            if (nc === 0) continue;
-            const ne = countBelow(existingMs, ms);
-            // Only where the latest unit before it is a recovered one.
-            if (ne > 0 && existingMs[ne - 1] >= createdMs[nc - 1]) continue;
-            const t = turnOf.get(u.id);
-            const turnEnd = t ? previousTurnEnd(t) : undefined;
-            const boundMs = Math.max(createdMs[nc - 1], turnEnd !== undefined ? Date.parse(turnEnd) : -Infinity);
-            // Synchronous from here: thread runs save the same unit, and their changes must not be lost.
-            const fresh = store.get(u.id);
-            if (!fresh?.prompts) continue;
-            const kept = fresh.prompts.filter((p) => !(Date.parse(p.at) <= boundMs));
-            const omitted = fresh.promptsOmitted
-              ? Math.max(0, countAtOrBelow(promptMs, Date.parse(fresh.createdAt)) - countAtOrBelow(promptMs, boundMs) - kept.length)
-              : 0;
-            if (kept.length === fresh.prompts.length && omitted === (fresh.promptsOmitted ?? 0)) continue;
-            fresh.prompts = kept;
-            if (omitted > 0) fresh.promptsOmitted = omitted;
-            else delete fresh.promptsOmitted;
-            store.save(fresh);
-            bus.emit({ type: 'unit.updated', unitId: fresh.id, sessionId: c.sessionId });
-          }
-        }
       } finally {
         // Announced even when a save failed part-way, so the panel shows what was changed.
         announceSuperseded(staled, bus, forks);
@@ -403,6 +420,8 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
         if (created.length > 0) result.sessions += 1;
       }
     }
+
+    trimBorrowedPrompts(units, created, covered, session, previousTurnEnd, c.sessionId);
 
     // Independent of the recovered turns: a running turn newer than every unit shows as responding.
     const open = session.open;

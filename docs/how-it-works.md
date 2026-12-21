@@ -53,8 +53,12 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
   later turns were captured still gets its earlier missing turns, and a gap between captured turns is filled. A unit
   stands for the last turn that ended before it was created; one that cannot be placed by time is matched by its
   reply. Turns that only fill in older history are added as stale units and never replace the session's open one.
-- Prompts: a recovered turn shows the prompts typed after the previous turn of the transcript ended. When recovered
-  turns fill a gap, a captured unit after the gap that had been given the gap's prompts too keeps only its own.
+- Prompts: a unit shows the prompts typed after the previous unit and after the previous finished turn of the
+  transcript ended, so a turn whose `Stop` was missed keeps its prompts off the next unit, also while the server
+  runs. Prompts typed while a turn runs stay with that turn. A failed or interrupted turn is not a finished turn: its
+  prompts show with the next unit. Every start also takes the prompts of earlier turns off the existing units of the
+  sessions it checks (only removing, never adding), which puts right units saved by earlier versions (the first start
+  after upgrading checks the last 30 days) and a run that stopped part-way.
 - Copies: a resumed or forked session copies its parent's history into its own transcript. A turn found in several
   sessions is recovered once: not at all when one of them already has a unit for it, otherwise in the session that
   started first.
@@ -62,7 +66,9 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
   sessions whose source is not `cli` or `vscode`, such as `codex exec`) and forked sessions. The log counts the
   skipped Codex sessions by source (for example `exec=1`). A turn with no known working directory is skipped too, and
   so is a Codex turn that ended with an error (a rate limit, say) without writing a final answer: its progress
-  messages are not a reply.
+  messages are not a reply. Codex also ends some failed turns without an `error` on `task_complete`; in a rollout
+  that marks its messages as commentary or final answer, a completion without a message counts as failed too.
+  Claude turns that end in an API error or are interrupted are never recovered.
 - Files: only the newest recovered turn of a session gets a file snapshot, and only when the session has no newer
   live turn. The snapshot shows the file contents as they are at start-up, not as they were at the end of that turn.
   Other recovered turns show the reply and the prompts, and the panel says "Contents were not saved for this
@@ -94,3 +100,7 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
 - CommonMark treats `\` in a link target as an escape, so a Windows path such as `C:\repo\_build\x` can lose a
   backslash and fail to open. Write the path with `/`, or wrap the target in `<...>`.
 - No CLI version check at startup.
+- A turn whose live `Stop` failed while the server was running gets its unit only at the next start, not at once.
+  Until then, a following Claude turn that has no typed prompt of its own (one started by a background task's
+  notification) shows the missed turn's prompt; the next start takes it off.
+  A server that runs for more than 30 days without a restart looks back only 30 days at that start.
