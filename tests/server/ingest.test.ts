@@ -7,6 +7,7 @@ import { buildApp } from '../../src/server/app.js';
 import { UnitStore } from '../../src/server/store.js';
 import { EventBus } from '../../src/server/events.js';
 import { ActivityTracker } from '../../src/server/activity.js';
+import { SessionQueue } from '../../src/server/session-queue.js';
 import type { ServerEvent, Thread } from '../../src/shared/types.js';
 
 const TOKEN = 'secret-token';
@@ -328,6 +329,35 @@ describe('stop hook prompts', () => {
     expect(await promptsOf(store, second)).toEqual(['C', 'D']);
   });
 
+  it('bounds the prompts by units recovered after the Stop arrived', async () => {
+    // Startup recovery saves the turns before this one while the Stop's prompt read waits in the session queue.
+    const t = join(work, 'race.jsonl');
+    writeFileSync(
+      t,
+      userLine('A', '2026-11-16T09:00:00.000Z') + userLine('B', '2026-11-16T09:20:00.000Z') + userLine('C', '2026-11-16T09:50:00.000Z'),
+    );
+    const store = new UnitStore();
+    const bus = new EventBus();
+    const queue = new SessionQueue();
+    const app = buildApp({ store, token: TOKEN, port: PORT, bus, queue });
+    store.save({
+      id: 'u-a', agent: 'claude', sessionId: 'sess-p', cwd: work, createdAt: '2026-11-16T09:10:00.000Z',
+      reply: { id: 'r-a', kind: 'reply', content: 'a', blocks: [] }, files: [], threads: [], status: 'stale', warnings: [], prompts: [],
+    });
+    bus.subscribe((e) => {
+      if (e.type !== 'unit.created' || e.unitId === 'u-b') return;
+      void queue.run('sess-p', async () => {
+        store.save({
+          id: 'u-b', agent: 'claude', sessionId: 'sess-p', cwd: work, createdAt: '2026-11-16T09:30:00.000Z',
+          reply: { id: 'r-b', kind: 'reply', content: 'b', blocks: [] }, files: [], threads: [], status: 'stale', warnings: [], prompts: [],
+          origin: 'recovered',
+        });
+      });
+    });
+    const { unitId } = (await stopWith(app, t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['C']);
+  });
+
   it('creates the unit before reading prompts', async () => {
     const t = join(work, 'later.jsonl');
     const store = new UnitStore();
@@ -346,5 +376,135 @@ describe('stop hook prompts', () => {
     const { unitId } = (await stopWith(buildApp({ store, token: TOKEN, port: PORT }), undefined)).json();
     await new Promise((r) => setTimeout(r, 50));
     expect(store.get(unitId)!.prompts).toBeUndefined();
+  });
+});
+
+describe('stop hook prompts bounded by the transcript\u2019s turns (#41)', () => {
+  const T0 = Date.parse('2026-11-16T10:00:00.000Z');
+  const at = (min: number) => new Date(T0 - (60 - min) * 60_000).toISOString();
+  const promptsOf = async (store: UnitStore, unitId: string) => {
+    await vi.waitFor(() => expect(store.get(unitId)!.prompts).toBeDefined());
+    return store.get(unitId)!.prompts!.map((p) => p.text);
+  };
+  const unitBefore = (sessionId: string, agent: 'claude' | 'codex', createdAt: string) => ({
+    id: `before-${sessionId}`, agent, sessionId, cwd: work, createdAt,
+    reply: { id: 'r', kind: 'reply' as const, content: 'A answer', blocks: [] }, files: [], threads: [], status: 'stale' as const, warnings: [], prompts: [],
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Claude: A has a unit; B is the turn under test; C's Stop arrives now.
+  const sid = 'sess-c';
+  const c = (o: Record<string, unknown>) => `${JSON.stringify({ sessionId: sid, cwd: work, ...o })}\n`;
+  const cUser = (text: string, min: number) => c({ type: 'user', timestamp: at(min), message: { role: 'user', content: text } });
+  const cSay = (text: string, min: number, stop: string, extra: Record<string, unknown> = {}) =>
+    c({ type: 'assistant', uuid: `u-${min}`, timestamp: at(min), message: { role: 'assistant', stop_reason: stop, content: [{ type: 'text', text }] }, ...extra });
+  const cEnd = (min: number) => c({ type: 'system', subtype: 'stop_hook_summary', timestamp: at(min) });
+  const claudeStop = (app: ReturnType<typeof buildApp>, t: string) =>
+    app.inject({ method: 'POST', url: '/api/hooks/claude/stop', headers, payload: { session_id: sid, cwd: work, transcript_path: t, last_assistant_message: 'C answer' } });
+
+  it('Claude: a turn whose Stop was missed keeps its question off the next unit', async () => {
+    const t = join(work, 'claude-missed.jsonl');
+    writeFileSync(t, cUser('A', 0) + cSay('A answer', 1, 'end_turn') + cEnd(1.1)
+      + cUser('B', 10) + cSay('B answer', 11, 'end_turn') + cEnd(11.1)
+      + cUser('C', 20) + cSay('C answer', 21, 'end_turn'));
+    const store = new UnitStore();
+    store.save(unitBefore(sid, 'claude', at(1.05)));
+    const { unitId } = (await claudeStop(buildApp({ store, token: TOKEN, port: PORT }), t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['C']);
+  });
+
+  it('Claude: a failed or interrupted turn\u2019s question stays with the next unit', async () => {
+    const t = join(work, 'claude-failed.jsonl');
+    writeFileSync(t, cUser('A', 0) + cSay('A answer', 1, 'end_turn') + cEnd(1.1)
+      + cUser('B', 10) + cSay('B commentary', 10.5, 'tool_use') + cSay('API Error: 529', 11, 'stop_sequence', { isApiErrorMessage: true })
+      + cUser('C', 20) + cSay('C answer', 21, 'end_turn'));
+    const store = new UnitStore();
+    store.save(unitBefore(sid, 'claude', at(1.05)));
+    const { unitId } = (await claudeStop(buildApp({ store, token: TOKEN, port: PORT }), t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['B', 'C']);
+  });
+
+  it('Claude: several prompts of the turn itself are all kept', async () => {
+    const t = join(work, 'claude-several.jsonl');
+    writeFileSync(t, cUser('A', 0) + cSay('A answer', 1, 'end_turn') + cEnd(1.1)
+      + cUser('C1', 20) + cSay('working', 20.5, 'tool_use') + cUser('C2', 21) + cSay('C answer', 22, 'end_turn'));
+    const store = new UnitStore();
+    store.save(unitBefore(sid, 'claude', at(1.05)));
+    const { unitId } = (await claudeStop(buildApp({ store, token: TOKEN, port: PORT }), t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['C1', 'C2']);
+  });
+
+  // Codex: the same, from a rollout.
+  const xid = 'sess-x';
+  const x = (type: string, min: number, payload: Record<string, unknown>) => `${JSON.stringify({ timestamp: at(min), type, payload })}\n`;
+  const xTurn = (name: string, min: number, end: 'ok' | 'error' | 'running') =>
+    x('event_msg', min, { type: 'task_started', turn_id: `t-${name}` })
+    + x('response_item', min + 0.1, { type: 'message', role: 'user', content: [{ type: 'input_text', text: name }] })
+    + x('response_item', min + 0.5, { type: 'message', role: 'assistant', phase: 'commentary', content: [{ type: 'output_text', text: `${name} commentary` }] })
+    + (end === 'error'
+      ? x('event_msg', min + 1, { type: 'task_complete', turn_id: `t-${name}`, last_agent_message: null, error: { message: 'Usage limit reached' } })
+      : x('response_item', min + 0.9, { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: `${name} answer` }] })
+        + (end === 'ok' ? x('event_msg', min + 1, { type: 'task_complete', turn_id: `t-${name}`, last_agent_message: `${name} answer` }) : ''));
+  const codexStop = (app: ReturnType<typeof buildApp>, t: string) =>
+    app.inject({ method: 'POST', url: '/api/hooks/codex/stop', headers, payload: { session_id: xid, turn_id: 't-C', cwd: work, transcript_path: t, last_assistant_message: 'C answer' } });
+  const meta = x('session_meta', -1, { id: xid, source: 'cli', cwd: work });
+
+  it('Codex: a turn whose Stop was missed keeps its question off the next unit', async () => {
+    const t = join(work, 'codex-missed.jsonl');
+    writeFileSync(t, meta + xTurn('A', 0, 'ok') + xTurn('B', 10, 'ok') + xTurn('C', 20, 'running'));
+    const store = new UnitStore();
+    store.save(unitBefore(xid, 'codex', at(1.05)));
+    const { unitId } = (await codexStop(buildApp({ store, token: TOKEN, port: PORT }), t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['C']);
+  });
+
+  it('Codex: a failed turn\u2019s question stays with the next unit', async () => {
+    const t = join(work, 'codex-failed.jsonl');
+    writeFileSync(t, meta + xTurn('A', 0, 'ok') + xTurn('B', 10, 'error') + xTurn('C', 20, 'running'));
+    const store = new UnitStore();
+    store.save(unitBefore(xid, 'codex', at(1.05)));
+    const { unitId } = (await codexStop(buildApp({ store, token: TOKEN, port: PORT }), t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['B', 'C']);
+  });
+  it('Claude: a prompt typed while the turn ran stays with it, also after an empty last reply', async () => {
+    const t = join(work, 'claude-steer.jsonl');
+    const toolResult = c({ type: 'user', timestamp: at(10.6), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'x', content: 'ok' }] } });
+    const emptyEnd = c({ type: 'assistant', uuid: 'u-empty', timestamp: at(12), message: { role: 'assistant', stop_reason: 'end_turn', content: [] } });
+    writeFileSync(t, cUser('A', 0) + cSay('A answer', 1, 'end_turn') + cEnd(1.1)
+      + cUser('B1', 10) + cSay('looking', 10.5, 'tool_use') + toolResult + cUser('B2', 11) + emptyEnd + cEnd(12.1));
+    const store = new UnitStore();
+    store.save(unitBefore(sid, 'claude', at(1.05)));
+    const { unitId } = (await claudeStop(buildApp({ store, token: TOKEN, port: PORT }), t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['B1', 'B2']);
+  });
+
+  it('Codex: a steer after the final answer stays with the turn, with task_complete already written', async () => {
+    const t = join(work, 'codex-steer.jsonl');
+    writeFileSync(t, meta + xTurn('A', 0, 'ok')
+      + x('event_msg', 10, { type: 'task_started', turn_id: 't-C' })
+      + x('response_item', 10.1, { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'C1' }] })
+      + x('response_item', 10.9, { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'C answer' }] })
+      + x('response_item', 11, { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'C2 steer' }] })
+      + x('event_msg', 12, { type: 'task_complete', turn_id: 't-C', last_agent_message: null }));
+    const store = new UnitStore();
+    store.save(unitBefore(xid, 'codex', at(1.05)));
+    const { unitId } = (await codexStop(buildApp({ store, token: TOKEN, port: PORT }), t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['C1', 'C2 steer']);
+  });
+
+  it('Codex: the current turn already completed in the file still gets only its own question', async () => {
+    const t = join(work, 'codex-done.jsonl');
+    writeFileSync(t, meta + xTurn('A', 0, 'ok') + xTurn('B', 10, 'ok') + xTurn('C', 20, 'ok'));
+    const store = new UnitStore();
+    store.save(unitBefore(xid, 'codex', at(1.05)));
+    const { unitId } = (await codexStop(buildApp({ store, token: TOKEN, port: PORT }), t)).json();
+    expect(await promptsOf(store, unitId)).toEqual(['C']);
   });
 });

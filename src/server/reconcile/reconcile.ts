@@ -124,6 +124,18 @@ function merge(files: ReadFile[]): MergedSession {
  */
 const REPLY_MATCH_SLACK_MS = 60_000;
 
+/** Number of sorted values that are < x. */
+function countBelow(sorted: number[], x: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** Number of sorted values that are <= x. */
 function countAtOrBelow(sorted: number[], x: number): number {
   let lo = 0;
@@ -145,7 +157,7 @@ function countAtOrBelow(sorted: number[], x: number): number {
  * turn as still running). A unit time cannot place stands for the latest turn not yet matched that ended before
  * it (with some slack) with the same reply.
  */
-function coveredTurns(units: ReviewUnit[], s: MergedSession): Set<MergedTurn> {
+function coveredTurns(units: ReviewUnit[], s: MergedSession): Map<MergedTurn, ReviewUnit> {
   const ends = s.turns.map((t) => t.endMs); // s.turns is sorted by end
   const starts = [...s.turns.map((t) => t.turn.start), ...s.prompts.map((p) => p.at), ...(s.open ? [s.open.turn.since] : [])]
     .map((v) => Date.parse(v))
@@ -159,12 +171,13 @@ function coveredTurns(units: ReviewUnit[], s: MergedSession): Set<MergedTurn> {
     return startedBetween ? undefined : last;
   };
 
-  const covered = new Set<MergedTurn>();
+  const covered = new Map<MergedTurn, ReviewUnit>();
   const unplaced: ReviewUnit[] = [];
   for (const u of units) {
     const t = placed(Date.parse(u.createdAt));
-    if (t) covered.add(t);
-    else unplaced.push(u);
+    if (t) {
+      if (!covered.has(t)) covered.set(t, u);
+    } else unplaced.push(u);
   }
   for (const u of unplaced) {
     const reply = u.reply.content.trim();
@@ -173,7 +186,7 @@ function coveredTurns(units: ReviewUnit[], s: MergedSession): Set<MergedTurn> {
     for (let i = s.turns.length - 1; i >= 0; i--) {
       const t = s.turns[i];
       if (t.endMs <= createdMs + REPLY_MATCH_SLACK_MS && !covered.has(t) && t.turn.reply.trim() === reply) {
-        covered.add(t);
+        covered.set(t, u);
         break;
       }
     }
@@ -210,7 +223,7 @@ function copiedTurnsToSkip(ready: ReadySession[], store: UnitStore): Map<ReadySe
   const keysCoveredIn = (r: ReadySession) => {
     let keys = coveredKeys.get(r);
     if (!keys) {
-      keys = new Set([...coveredTurns(store.listBySession(r.c.sessionId), r.session)].map((t) => t.turn.key));
+      keys = new Set([...coveredTurns(store.listBySession(r.c.sessionId), r.session).keys()].map((t) => t.turn.key));
       coveredKeys.set(r, keys);
     }
     return keys;
@@ -239,6 +252,18 @@ function copiedTurnsToSkip(ready: ReadySession[], store: UnitStore): Map<ReadySe
   }
   return skip;
 }
+
+/** The latest of `times` before `ms`, if any. */
+function latestBefore(times: string[], ms: number): string | undefined {
+  let found: string | undefined;
+  for (const at of times) {
+    if (Date.parse(at) < ms && (found === undefined || Date.parse(at) > Date.parse(found))) found = at;
+  }
+  return found;
+}
+
+const laterOf = (a: string | undefined, b: string | undefined) =>
+  a === undefined ? b : b === undefined ? a : Date.parse(b) > Date.parse(a) ? b : a;
 
 function recoveredUnit(
   agent: AgentKind,
@@ -276,13 +301,66 @@ function recoveredUnit(
  * Recreates units for turns in the window that no existing unit stands for, one candidate session at a time.
  * Files are parsed outside the session queue; deciding and saving run inside it, after any live Stop
  * that arrived first, so the two never make a unit for the same turn. Existing units are never
- * rewritten, except that an open one becomes stale when a recovered turn is newer.
+ * rewritten, except that an open one becomes stale when a recovered turn is newer, and that prompts of earlier
+ * turns are taken off them (see trimBorrowedPrompts).
  */
 export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): Promise<ReconcileResult> {
   const { store, bus, queue, forks, startedAtMs } = deps;
   const parse = deps.parse ?? parseTranscript;
   const nowMs = deps.nowMs ?? Date.now();
   const result: ReconcileResult = { turns: 0, sessions: 0, failed: [], excludedSources: {}, open: [] };
+
+  /**
+   * Takes the prompts of earlier turns off the session's existing units. A unit saved while the turns before it had
+   * no unit (a missed Stop, or a version that bounded the window by the previous unit only) was given their prompts
+   * too. Its window really starts at the later of the latest unit before it, recovered now or earlier, and the end of
+   * the transcript's turn before its own; prompts at or before that are dropped and the count of left-out ones is
+   * taken again. Decided from the units as they are, so a run that stopped before this step, or data saved by an
+   * earlier version, is put right on a later run. Nothing is added and nothing else is changed; a unit without
+   * prompts yet is left to the prompt backfill, which reads its window from the units as they are now.
+   */
+  const trimBorrowedPrompts = (
+    units: ReviewUnit[],
+    created: ReviewUnit[],
+    covered: Map<MergedTurn, ReviewUnit>,
+    session: MergedSession,
+    previousTurnEnd: (t: MergedTurn) => string | undefined,
+    sessionId: string,
+  ) => {
+    const turnOf = new Map([...covered].map(([t, u]) => [u.id, t]));
+    const unitMs = [...units, ...created].map((u) => Date.parse(u.createdAt)).sort((a, b) => a - b);
+    const promptMs = session.prompts.map((p) => Date.parse(p.at)).sort((a, b) => a - b);
+    const boundOf = (u: ReviewUnit) => {
+      const n = countBelow(unitMs, Date.parse(u.createdAt));
+      const t = turnOf.get(u.id);
+      const turnEnd = t ? previousTurnEnd(t) : undefined;
+      return Math.max(n > 0 ? unitMs[n - 1] : -Infinity, turnEnd !== undefined ? Date.parse(turnEnd) : -Infinity);
+    };
+    const trimmed = (u: ReviewUnit, boundMs: number) => {
+      const kept = (u.prompts ?? []).filter((p) => !(Date.parse(p.at) <= boundMs));
+      // Never more than before: the count only drops by the prompts that turned out to be other turns'.
+      const omitted = u.promptsOmitted
+        ? Math.min(u.promptsOmitted, Math.max(0, countAtOrBelow(promptMs, Date.parse(u.createdAt)) - countAtOrBelow(promptMs, boundMs) - kept.length))
+        : 0;
+      const changed = kept.length !== (u.prompts ?? []).length || omitted !== (u.promptsOmitted ?? 0);
+      return { kept, omitted, changed };
+    };
+    for (const u of units) {
+      if (!u.prompts) continue;
+      const boundMs = boundOf(u);
+      if (boundMs === -Infinity || !trimmed(u, boundMs).changed) continue;
+      // Synchronous from here: thread runs save the same unit, and their changes must not be lost.
+      const fresh = store.get(u.id);
+      if (!fresh?.prompts) continue;
+      const { kept, omitted, changed } = trimmed(fresh, boundMs);
+      if (!changed) continue;
+      fresh.prompts = kept;
+      if (omitted > 0) fresh.promptsOmitted = omitted;
+      else delete fresh.promptsOmitted;
+      store.save(fresh);
+      bus.emit({ type: 'unit.updated', unitId: fresh.id, sessionId });
+    }
+  };
 
   /** Runs in the session's queue: decides which turns are missing and saves them. */
   const apply = async (c: Candidate, session: MergedSession, skip: Set<string> | undefined) => {
@@ -305,6 +383,14 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
       plan.push({ t, cwd });
     }
 
+    // Prompt windows run from the previous unit, existing or recovered, and never reach back past the end of the
+    // transcript's previous turn: prompts before it led to that turn, even when it has no unit.
+    const index = new Map(session.turns.map((t, i) => [t, i]));
+    const previousTurnEnd = (t: MergedTurn) => {
+      const i = index.get(t) ?? 0;
+      return i > 0 ? session.turns[i - 1].turn.end : undefined;
+    };
+
     const created: ReviewUnit[] = [];
     if (plan.length > 0) {
       const lastEndMs = plan[plan.length - 1].t.endMs;
@@ -313,16 +399,12 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
       const existingIsNewest = units.some((u) => Date.parse(u.createdAt) > lastEndMs);
       const staled = existingIsNewest ? [] : supersedeOpenUnits(store, c.sessionId);
 
-      // Prompt windows run from the previous unit, existing or recovered.
       const times = units.map((u) => u.createdAt);
       try {
         for (const [i, { t, cwd }] of plan.entries()) {
           const newest = i === plan.length - 1 && !existingIsNewest;
-          let previous: string | undefined;
-          for (const at of times) {
-            if (Date.parse(at) < t.endMs && (previous === undefined || Date.parse(at) > Date.parse(previous))) previous = at;
-          }
-          const unit = recoveredUnit(c.agent, c.sessionId, t, cwd, promptsInWindow(session.prompts, previous, t.turn.end), newest);
+          const after = laterOf(latestBefore(times, t.endMs), previousTurnEnd(t));
+          const unit = recoveredUnit(c.agent, c.sessionId, t, cwd, promptsInWindow(session.prompts, after, t.turn.end), newest);
           if (newest) unit.status = 'open';
           store.save(unit);
           created.push(unit);
@@ -338,6 +420,8 @@ export async function reconcile(candidates: Candidate[], deps: ReconcileDeps): P
         if (created.length > 0) result.sessions += 1;
       }
     }
+
+    trimBorrowedPrompts(units, created, covered, session, previousTurnEnd, c.sessionId);
 
     // Independent of the recovered turns: a running turn newer than every unit shows as responding.
     const open = session.open;

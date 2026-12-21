@@ -342,6 +342,154 @@ describe('parseTranscript', () => {
     expect(p.source).toBe('vscode');
   });
 
+  describe('Codex: failed turns and reply phases', () => {
+    const phased = (text: string, at: string, phase: string) =>
+      codex('response_item', at, { type: 'message', role: 'assistant', phase, content: [{ type: 'output_text', text }] });
+    const rateLimit = { codex_error_info: 'rate_limit_exceeded', message: 'Rate limit reached' };
+
+    it('a failed turn with only commentary is not a reply', async () => {
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 'failed' }),
+        codexUser('Investigate this problem', T(2)),
+        phased('I will investigate the problem.', T(3), 'commentary'),
+        codexEvent('task_complete', T(4), { turn_id: 'failed', last_agent_message: '', error: rateLimit }),
+      ]);
+      const p = await parseTranscript('codex', f, SID);
+      expect(p.turns).toEqual([]);
+      expect(p.open).toBeUndefined();
+      expect(p.prompts.map((x) => x.text)).toEqual(['Investigate this problem']);
+    });
+
+    it('a failed turn without any text is not a reply', async () => {
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 'failed' }),
+        codexUser('go', T(2)),
+        codexEvent('task_complete', T(4), { turn_id: 'failed', last_agent_message: null, error: rateLimit }),
+      ]);
+      expect((await parseTranscript('codex', f, SID)).turns).toEqual([]);
+    });
+
+    it('a failed turn keeps a final answer it wrote, never its commentary', async () => {
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 't1' }),
+        codexUser('go', T(2)),
+        phased('Looking.', T(3), 'commentary'),
+        phased('The answer.', T(4), 'final_answer'),
+        phased('One more check.', T(5), 'commentary'),
+        codexEvent('task_complete', T(6), { turn_id: 't1', last_agent_message: 'One more check.', error: rateLimit }),
+      ]);
+      const p = await parseTranscript('codex', f, SID);
+      expect(p.turns.map(pick)).toEqual([{ key: 't1', start: T(1), end: T(4), reply: 'The answer.' }]);
+    });
+
+    it('a failed turn with phases never replies with its completion message alone', async () => {
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 't1' }),
+        phased('Checking the logs.', T(2), 'commentary'),
+        codexEvent('task_complete', T(3), { turn_id: 't1', last_agent_message: 'Checking the logs.', error: rateLimit }),
+      ]);
+      expect((await parseTranscript('codex', f, SID)).turns).toEqual([]);
+    });
+
+    it('a failed turn of a transcript without phases keeps its completion message', async () => {
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 't1' }),
+        codexReply('partial', T(2)),
+        codexEvent('task_complete', T(3), { turn_id: 't1', last_agent_message: 'partial', error: rateLimit }),
+        codexEvent('task_started', T(10), { turn_id: 't2' }),
+        codexReply('only progress', T(11)),
+        codexEvent('task_complete', T(12), { turn_id: 't2', last_agent_message: '', error: rateLimit }),
+      ]);
+      const p = await parseTranscript('codex', f, SID);
+      expect(p.turns.map(pick)).toEqual([{ key: 't1', start: T(1), end: T(2), reply: 'partial' }]);
+    });
+
+    it('a successful turn with commentary then a final answer replies with the final answer', async () => {
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 't1' }),
+        codexUser('go', T(2)),
+        phased('Looking.', T(3), 'commentary'),
+        phased('Done.', T(4), 'final_answer'),
+        codexEvent('task_complete', T(5), { turn_id: 't1', last_agent_message: '' }),
+        codexEvent('task_started', T(10), { turn_id: 't2' }),
+        phased('Still looking.', T(11), 'commentary'),
+      ]);
+      const p = await parseTranscript('codex', f, SID);
+      expect(p.turns.map(pick)).toEqual([{ key: 't1', start: T(1), end: T(4), reply: 'Done.' }]);
+      expect(p.open).toMatchObject({ since: T(10), turnId: 't2' });
+    });
+
+    it('a successful turn with only commentary replies with the message Codex completed it with', async () => {
+      // Codex reports the trailing commentary as the turn's message when a normal completion has no final answer.
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 't1' }),
+        phased('Nothing to change.', T(3), 'commentary'),
+        codexEvent('task_complete', T(5), { turn_id: 't1', last_agent_message: 'Nothing to change.' }),
+      ]);
+      const p = await parseTranscript('codex', f, SID);
+      expect(p.turns.map(pick)).toEqual([{ key: 't1', start: T(1), end: T(3), reply: 'Nothing to change.' }]);
+    });
+
+    it('a turn that stopped on an error left without an error field never replies with its commentary', async () => {
+      // An unexpected task error, or one without a codex_error_info, completes the turn with neither an error nor a
+      // message; only the transient (unsaved) error event told the user.
+      for (const last of [null, '', undefined]) {
+        const f = write([
+          codexMeta(SID, 'cli', T(0)),
+          codexEvent('task_started', T(1), { turn_id: 't1' }),
+          codexUser('go', T(2)),
+          phased('Let me run the tests first.', T(3), 'commentary'),
+          codexEvent('task_complete', T(5), { turn_id: 't1', ...(last === undefined ? {} : { last_agent_message: last }) }),
+        ]);
+        const p = await parseTranscript('codex', f, SID);
+        expect(p.turns).toEqual([]);
+        expect(p.open).toBeUndefined();
+      }
+    });
+
+    it('a turn that stopped on an error left without an error field keeps a final answer it wrote', async () => {
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 't1' }),
+        phased('Done: the fix is in.', T(3), 'final_answer'),
+        phased('Also checking the docs.', T(4), 'commentary'),
+        codexEvent('task_complete', T(5), { turn_id: 't1', last_agent_message: null }),
+      ]);
+      const p = await parseTranscript('codex', f, SID);
+      expect(p.turns.map(pick)).toEqual([{ key: 't1', start: T(1), end: T(3), reply: 'Done: the fix is in.' }]);
+    });
+
+    it('a failed turn whose text is only a partial answer is not a reply', async () => {
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 't1' }),
+        phased('The first half of the answer', T(3), 'partial_answer'),
+        codexEvent('task_complete', T(5), { turn_id: 't1', last_agent_message: null, error: rateLimit }),
+      ]);
+      const p = await parseTranscript('codex', f, SID);
+      expect(p.turns).toEqual([]);
+    });
+
+    it('a transcript without phases keeps its last text when the completion has no message', async () => {
+      // Without phases commentary cannot be told from an answer, so the earlier behaviour stays.
+      const f = write([
+        codexMeta(SID, 'cli', T(0)),
+        codexEvent('task_started', T(1), { turn_id: 't1' }),
+        codexReply('All done.', T(3)),
+        codexEvent('task_complete', T(5), { turn_id: 't1', last_agent_message: null }),
+      ]);
+      const p = await parseTranscript('codex', f, SID);
+      expect(p.turns.map(pick)).toEqual([{ key: 't1', start: T(1), end: T(3), reply: 'All done.' }]);
+    });
+  });
+
   it('Codex: a turn completed without a turn_id is keyed by its end time', async () => {
     const f = write([codexMeta(SID, 'cli', T(0)), codexEvent('task_started', T(1)), codexReply('r', T(2)), codexEvent('task_complete', T(3))]);
     const p = await parseTranscript('codex', f, SID);

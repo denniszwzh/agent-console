@@ -24,27 +24,48 @@ describe('reconcile state', () => {
     expect(windowStartMs(readReconcileState(), now)).toBe(now - FIRST_RUN_DAYS * 86_400_000);
   });
 
-  it('uses lastSeenAt minus 5 minutes', () => {
-    const now = Date.parse('2026-12-16T00:00:00Z');
-    const last = '2026-12-15T10:00:00.000Z';
-    expect(windowStartMs({ version: STATE_VERSION, lastSeenAt: last, retry: [] }, now)).toBe(Date.parse(last) - WINDOW_SLACK_MS);
+  const DAY = 86_400_000;
+  const now = Date.parse('2026-12-16T00:00:00Z');
+  const state = (lastSeenAt: string, checkedUntil: string | undefined, version: number | undefined = STATE_VERSION) => ({
+    ...(version !== undefined ? { version } : {}),
+    lastSeenAt,
+    ...(checkedUntil !== undefined ? { checkedUntil } : {}),
+    retry: [],
   });
 
-  it('a state from before the per-turn check looks back 30 days once', () => {
-    const now = Date.parse('2026-12-16T00:00:00Z');
-    expect(windowStartMs({ lastSeenAt: '2026-12-15T10:00:00.000Z', retry: [] }, now)).toBe(now - FIRST_RUN_DAYS * 86_400_000);
+  it('resumes from the last finished run, not from when the server was last seen', () => {
+    // The server ran on after that run; a live hook may have failed meanwhile.
+    const checked = '2026-12-15T08:00:00.000Z';
+    expect(windowStartMs(state('2026-12-15T23:59:00.000Z', checked), now)).toBe(Date.parse(checked) - WINDOW_SLACK_MS);
   });
 
-  it('round-trips the version and drops an invalid one', () => {
-    writeReconcileState({ version: STATE_VERSION, lastSeenAt: '2026-12-15T10:00:00.000Z', retry: [] });
-    expect(readReconcileState()).toEqual({ version: STATE_VERSION, lastSeenAt: '2026-12-15T10:00:00.000Z', retry: [] });
-    fs.writeFileSync(file(), JSON.stringify({ version: 'two', retry: [] }));
+  it('checks the time the server was running at most 30 days back', () => {
+    expect(windowStartMs(state('2026-12-15T23:59:00.000Z', '2026-10-01T00:00:00.000Z'), now)).toBe(now - FIRST_RUN_DAYS * DAY);
+  });
+
+  it('covers the whole time the server was down, even past 30 days', () => {
+    const seen = '2026-10-01T00:00:00.000Z';
+    expect(windowStartMs(state(seen, '2026-09-30T00:00:00.000Z'), now)).toBe(Date.parse(seen) - WINDOW_SLACK_MS);
+  });
+
+  it('a state from before the per-turn check, or from before checkedUntil, looks back 30 days once', () => {
+    expect(windowStartMs(state('2026-12-15T10:00:00.000Z', undefined, undefined), now)).toBe(now - FIRST_RUN_DAYS * DAY);
+    // Version 2: the heartbeat moved the window on past turns a failed live hook left out.
+    expect(windowStartMs(state('2026-12-15T10:00:00.000Z', undefined, 2), now)).toBe(now - FIRST_RUN_DAYS * DAY);
+    expect(windowStartMs(state('2026-12-15T10:00:00.000Z', '2026-12-15T09:00:00.000Z', 2), now)).toBe(now - FIRST_RUN_DAYS * DAY);
+    expect(windowStartMs(state('2026-12-15T10:00:00.000Z', undefined), now)).toBe(now - FIRST_RUN_DAYS * DAY);
+  });
+
+  it('round-trips the version and checkedUntil and drops invalid ones', () => {
+    const s = state('2026-12-15T10:00:00.000Z', '2026-12-15T09:00:00.000Z');
+    writeReconcileState(s);
+    expect(readReconcileState()).toEqual(s);
+    fs.writeFileSync(file(), JSON.stringify({ version: 'two', checkedUntil: 'soon', retry: [] }));
     expect(readReconcileState()).toEqual({ retry: [] });
   });
 
-  it('a lastSeenAt in the future is clamped to now', () => {
-    const now = Date.parse('2026-12-16T00:00:00Z');
-    expect(windowStartMs({ version: STATE_VERSION, lastSeenAt: '2027-01-01T00:00:00Z', retry: [] }, now)).toBe(now - WINDOW_SLACK_MS);
+  it('times in the future are clamped to now', () => {
+    expect(windowStartMs(state('2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z'), now)).toBe(now - WINDOW_SLACK_MS);
   });
 
   it('round-trips through the file', () => {
@@ -86,19 +107,20 @@ describe('reconcile state', () => {
   it('the heartbeat clears pending', () => {
     vi.useFakeTimers();
     writeReconcileState({ retry: [], pending: { startedAt: '2026-12-15T09:00:00.000Z' } });
-    const stop = startHeartbeat([], HEARTBEAT_MS, () => Date.parse('2026-12-16T00:00:00Z'));
+    const stop = startHeartbeat([], '2026-12-15T23:00:00.000Z', HEARTBEAT_MS, () => Date.parse('2026-12-16T00:00:00Z'));
     expect(readReconcileState().pending).toBeUndefined();
     vi.advanceTimersByTime(HEARTBEAT_MS);
     expect(readReconcileState().pending).toBeUndefined();
     stop();
   });
 
-  it('heartbeat writes lastSeenAt and keeps retry', () => {
+  it('heartbeat writes lastSeenAt and keeps checkedUntil and retry', () => {
     vi.useFakeTimers();
     let t = Date.parse('2026-12-16T00:00:00Z');
     const retry = [{ path: '/a.jsonl', since: '2026-12-01T00:00:00.000Z' }];
-    const stop = startHeartbeat(retry, HEARTBEAT_MS, () => t);
-    expect(readReconcileState()).toEqual({ version: STATE_VERSION, lastSeenAt: new Date(t).toISOString(), retry });
+    const checkedUntil = '2026-12-15T23:00:00.000Z';
+    const stop = startHeartbeat(retry, checkedUntil, HEARTBEAT_MS, () => t);
+    expect(readReconcileState()).toEqual({ version: STATE_VERSION, lastSeenAt: new Date(t).toISOString(), checkedUntil, retry });
     t += HEARTBEAT_MS;
     vi.advanceTimersByTime(HEARTBEAT_MS);
     expect(readReconcileState().lastSeenAt).toBe(new Date(t).toISOString());
@@ -107,5 +129,6 @@ describe('reconcile state', () => {
     vi.advanceTimersByTime(HEARTBEAT_MS);
     expect(readReconcileState().lastSeenAt).toBe(new Date(t - HEARTBEAT_MS).toISOString());
     expect(readReconcileState().retry).toEqual(retry);
+    expect(readReconcileState().checkedUntil).toBe(checkedUntil);
   });
 });

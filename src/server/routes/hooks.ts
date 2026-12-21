@@ -15,6 +15,7 @@ import { pathKey } from '../paths.js';
 import { acceptableTranscriptPath, type ActivityTracker } from '../activity.js';
 import { MAX_SCAN_FILES, scanTurnFiles, type TurnScan } from '../turn-files.js';
 import { promptsInWindow, readUserPrompts } from '../turn-prompts.js';
+import { promptsBetween, readTurnSpans, windowStart } from '../turn-bounds.js';
 import { SessionQueue } from '../session-queue.js';
 import { announceSuperseded, supersedeOpenUnits } from '../supersede.js';
 
@@ -65,13 +66,24 @@ export function registerHookRoutes(
   const queue = deps.queue ?? new SessionQueue();
   const inOrder = <T>(sessionId: string, fn: () => Promise<T>): Promise<T> => queue.run(sessionId, fn);
 
-  /** Adds the prompts that led to a reply, read from the agent's transcript; leaves it unset when unreadable. */
-  const fillPrompts = async (agent: AgentKind, unitId: string, transcriptPath: string, after: string | undefined) => {
+  /**
+   * Adds the prompts that led to a reply, read from the agent's transcript; leaves it unset when unreadable. The
+   * previous reply bounds them, taken when this runs: startup recovery may have added units before this one since
+   * the Stop arrived. So does the end of the transcript's turn before this one, when a missed Stop left that turn
+   * without a unit (read only when more than one prompt is in the window).
+   */
+  const fillPrompts = async (agent: AgentKind, unitId: string, transcriptPath: string) => {
     const all = await readUserPrompts(agent, transcriptPath);
     if (all === null) return;
+    const first = store.get(unitId);
+    if (!first || first.prompts !== undefined) return;
+    const several = promptsBetween(all, store.createdAtBefore(first.sessionId, first.createdAt, unitId), first.createdAt).length > 1;
+    const spans = several ? await readTurnSpans(agent, transcriptPath, first.sessionId) : null;
     // Synchronous from here: thread runs save the same unit, and their changes must not be lost.
     const unit = store.get(unitId);
     if (!unit || unit.prompts !== undefined) return;
+    const previous = store.createdAtBefore(unit.sessionId, unit.createdAt, unitId);
+    const after = windowStart(all, previous, unit.createdAt, spans);
     const { prompts, omitted } = promptsInWindow(all, after, unit.createdAt);
     unit.prompts = prompts;
     if (omitted > 0) unit.promptsOmitted = omitted;
@@ -139,9 +151,6 @@ export function registerHookRoutes(
         ...(acceptableTranscriptPath(transcriptPath) ? { transcriptPath } : {}),
       };
 
-      // The previous reply bounds this turn's prompts; read before the new unit exists.
-      const previous = store.latestForSession(sessionId);
-
       // Supersede earlier open units of this session before the new one exists.
       // Answers stay readable as they were; only unsent and unfinished threads end.
       const staled = supersedeOpenUnits(store, sessionId);
@@ -154,7 +163,7 @@ export function registerHookRoutes(
       // Reading the transcript can take a while: the reply is already shown, and the hook is not kept waiting.
       if (unit.transcriptPath) {
         const file = unit.transcriptPath;
-        inOrder(sessionId, () => fillPrompts(agent, unit.id, file, previous?.createdAt)).catch((e: unknown) =>
+        inOrder(sessionId, () => fillPrompts(agent, unit.id, file)).catch((e: unknown) =>
           console.warn(`[hooks] could not read prompts for ${unit.id}: ${(e as Error).message}`),
         );
       }

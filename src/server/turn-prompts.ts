@@ -133,7 +133,8 @@ export const readUserPrompts: PromptReader = async (agent, file) => {
 /**
  * The prompts that led to one reply: those after the previous reply (`after`, exclusive) up to this
  * reply (`upTo`, inclusive), compared as times. The first reply of a session (`after` undefined) gets
- * only the last prompt before it, so history from before the console tracked the session stays out.
+ * only the last prompt before it, so history from before the console tracked the session stays out; callers that
+ * know where the transcript's previous turn ended pass that as `after` instead (see turn-bounds.ts).
  * At most MAX_TURN_PROMPTS are kept, the newest; the rest are counted in `omitted`.
  */
 export function promptsInWindow(all: TurnPrompt[], after: string | undefined, upTo: string): { prompts: TurnPrompt[]; omitted: number } {
