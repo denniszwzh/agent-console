@@ -53,12 +53,16 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
   later turns were captured still gets its earlier missing turns, and a gap between captured turns is filled. A unit
   stands for the last turn that ended before it was created; one that cannot be placed by time is matched by its
   reply. Turns that only fill in older history are added as stale units and never replace the session's open one.
+- Prompts: a recovered turn shows the prompts typed after the previous turn of the transcript ended. When recovered
+  turns fill a gap, a captured unit after the gap that had been given the gap's prompts too keeps only its own.
 - Copies: a resumed or forked session copies its parent's history into its own transcript. A turn found in several
   sessions is recovered once: not at all when one of them already has a unit for it, otherwise in the session that
   started first.
 - Skipped: non-interactive sessions (`claude -p` and Agent SDK sessions, whose entrypoint starts with `sdk-`; Codex
   sessions whose source is not `cli` or `vscode`, such as `codex exec`) and forked sessions. The log counts the
-  skipped Codex sessions by source (for example `exec=1`). A turn with no known working directory is skipped too.
+  skipped Codex sessions by source (for example `exec=1`). A turn with no known working directory is skipped too, and
+  so is a Codex turn that ended with an error (a rate limit, say) without writing a final answer: its progress
+  messages are not a reply.
 - Files: only the newest recovered turn of a session gets a file snapshot, and only when the session has no newer
   live turn. The snapshot shows the file contents as they are at start-up, not as they were at the end of that turn.
   Other recovered turns show the reply and the prompts, and the panel says "Contents were not saved for this
