@@ -5,11 +5,12 @@ import { writeFileAtomic } from '../remote/fs-atomic.js';
 
 export const FIRST_RUN_DAYS = 30;
 /**
- * Written by the heartbeat. A state without it (or with an older one) came from a version that took a session's
- * latest unit as the point its history was complete; the next run looks back FIRST_RUN_DAYS once, so turns that
- * version skipped are checked one by one.
+ * Written by the heartbeat. A state without it (or with an older one) came from a version that skipped turns: one
+ * took a session's latest unit as the point its history was complete (version 1), one took the time the server
+ * was last running as the point every turn was captured, though a live hook can fail while it runs (version 2). The
+ * next run looks back FIRST_RUN_DAYS once, so turns those versions skipped are checked one by one.
  */
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 export const WINDOW_SLACK_MS = 5 * 60_000;
 export const HEARTBEAT_MS = 60_000;
 /** A file that fails this many reads in a row is given up. */
@@ -25,7 +26,13 @@ export interface RetryEntry {
 
 export interface ReconcileState {
   version?: number;
+  /** The server was running at this time (written every HEARTBEAT_MS). */
   lastSeenAt?: string;
+  /**
+   * Start of the last reconcile run that finished: every transcript turn that ended before it was checked against
+   * the units. Turns that ended later were left to the live Stop hook, which may have failed.
+   */
+  checkedUntil?: string;
   retry: RetryEntry[];
   /** Set before reconcile starts and cleared when it finishes: a run that never finished left it behind. */
   pending?: { startedAt: string };
@@ -42,7 +49,7 @@ export function readReconcileState(): ReconcileState {
   try {
     const raw = JSON.parse(fs.readFileSync(stateFile(), 'utf8')) as unknown;
     if (!raw || typeof raw !== 'object') return { retry: [] };
-    const o = raw as { version?: unknown; lastSeenAt?: unknown; retry?: unknown; pending?: unknown };
+    const o = raw as { version?: unknown; lastSeenAt?: unknown; checkedUntil?: unknown; retry?: unknown; pending?: unknown };
     const retry: RetryEntry[] = [];
     if (Array.isArray(o.retry)) {
       for (const e of o.retry) {
@@ -61,6 +68,7 @@ export function readReconcileState(): ReconcileState {
     return {
       ...(Number.isInteger(o.version) ? { version: o.version as number } : {}),
       ...(validIso(o.lastSeenAt) ? { lastSeenAt: o.lastSeenAt } : {}),
+      ...(validIso(o.checkedUntil) ? { checkedUntil: o.checkedUntil } : {}),
       retry,
       ...(p && typeof p === 'object' && validIso(p.startedAt) ? { pending: { startedAt: p.startedAt } } : {}),
     };
@@ -75,22 +83,33 @@ export function writeReconcileState(s: ReconcileState): void {
 
 /**
  * Start of the reconcile window: the first run, and the first after an upgrade from an older state version, look
- * back 30 days; later runs resume from lastSeenAt (clamped to now).
+ * back FIRST_RUN_DAYS. Later runs check again every turn since the last finished run (checkedUntil), at most
+ * FIRST_RUN_DAYS back: a live hook can fail while the server runs (a client without Node.js on its PATH, say).
+ * The time the server was down (from lastSeenAt) is always covered whole. Both are clamped to now.
  */
 export function windowStartMs(s: ReconcileState, nowMs: number): number {
+  const firstRun = nowMs - FIRST_RUN_DAYS * 86_400_000;
   const seen = s.lastSeenAt ? Date.parse(s.lastSeenAt) : NaN;
-  if (!Number.isFinite(seen) || s.version !== STATE_VERSION) return nowMs - FIRST_RUN_DAYS * 86_400_000;
-  return Math.min(seen, nowMs) - WINDOW_SLACK_MS;
+  const checked = s.checkedUntil ? Date.parse(s.checkedUntil) : NaN;
+  if (!Number.isFinite(seen) || !Number.isFinite(checked) || s.version !== STATE_VERSION) return firstRun;
+  const down = Math.min(seen, nowMs) - WINDOW_SLACK_MS;
+  const up = Math.max(Math.min(checked, nowMs) - WINDOW_SLACK_MS, firstRun);
+  return Math.min(down, up);
 }
 
 /**
- * Write lastSeenAt at once and then every interval, keeping the retry list. It never writes `pending`, so its
- * first write marks the run as finished. Returns a stop function.
+ * Write lastSeenAt at once and then every interval, keeping the finished run's start (`checkedUntil`) and retry
+ * list. It never writes `pending`, so its first write marks the run as finished. Returns a stop function.
  */
-export function startHeartbeat(retry: RetryEntry[], intervalMs = HEARTBEAT_MS, now: () => number = Date.now): () => void {
+export function startHeartbeat(
+  retry: RetryEntry[],
+  checkedUntil: string,
+  intervalMs = HEARTBEAT_MS,
+  now: () => number = Date.now,
+): () => void {
   const beat = () => {
     try {
-      writeReconcileState({ version: STATE_VERSION, lastSeenAt: new Date(now()).toISOString(), retry });
+      writeReconcileState({ version: STATE_VERSION, lastSeenAt: new Date(now()).toISOString(), checkedUntil, retry });
     } catch (e) {
       console.warn(`[reconcile] heartbeat write failed: ${(e as Error).message}`);
     }

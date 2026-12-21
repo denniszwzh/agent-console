@@ -50,6 +50,8 @@ export async function runStartupRecovery(deps: StartupDeps): Promise<{ stopHeart
 
   let result: ReconcileResult | undefined;
   let sinceMs = 0;
+  // Every turn that ended before this time is checked by this run; later ones are the live hook's.
+  const checkedUntil = new Date(deps.startedAtMs).toISOString();
   try {
     const state = readReconcileState();
     const nowMs = now();
@@ -85,7 +87,7 @@ export async function runStartupRecovery(deps: StartupDeps): Promise<{ stopHeart
 
   if (result) {
     try {
-      stopHeartbeat = startHeartbeat(result.failed);
+      stopHeartbeat = startHeartbeat(result.failed, checkedUntil);
     } catch (e) {
       warn('heartbeat', e);
     }

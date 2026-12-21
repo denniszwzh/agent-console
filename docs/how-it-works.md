@@ -44,9 +44,11 @@ unit. On every start, the server therefore reads the Claude Code and Codex trans
 recreates the missing units. The panel and the hook endpoints are available at once; recovery does not delay them.
 When it ends, the server logs `Recovered N turns in M sessions from transcripts (since ...).`
 
-- Window: the first run looks back 30 days. Later runs start from the last time the server was seen running (it
-  records that every 60 seconds), minus 5 minutes of slack. The first start after upgrading from a version that
-  judged a session by its latest unit also looks back 30 days, once.
+- Window: the first run looks back 30 days. Later runs go over every turn again since the previous run finished
+  (minus 5 minutes of slack), at most 30 days back, because a live hook can also fail while the server is running
+  (for example in a client started before Node.js was on its PATH). The whole time the server was down is always
+  covered, even when it was longer than 30 days. The first start after upgrading from a version that judged a
+  session by its latest unit, or by the time the server was last seen running, also looks back 30 days, once.
 - Matching: every turn in the window is compared with the session's existing units one by one, so a session whose
   later turns were captured still gets its earlier missing turns, and a gap between captured turns is filled. A unit
   stands for the last turn that ended before it was created; one that cannot be placed by time is matched by its
@@ -66,8 +68,8 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
   has already written its final reply but whose `Stop` has not reached the server yet is read again on the next
   start, in case that `Stop` never arrives.
 - Recovered units are marked "Recovered" in the panel. They do not trigger notifications.
-- `~/.agent-console/reconcile.json` holds the last-seen time, a mark while recovery is running, and the transcript
-  files to retry on the next start. If the server stops before recovery finishes, the next start goes over the same
+- `~/.agent-console/reconcile.json` holds the last-seen time (written every 60 seconds), the start of the last
+  finished run, a mark while recovery is running, and the transcript files to retry on the next start. If the server stops before recovery finishes, the next start goes over the same
   period again; units created in the meantime are not recovered twice. A transcript that cannot be read is tried
   again on later starts, five attempts in all; after that its session is recovered from its other copies, if any.
 

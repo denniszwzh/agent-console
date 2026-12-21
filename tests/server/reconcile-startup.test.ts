@@ -82,6 +82,7 @@ describe('runStartupRecovery', () => {
     expect(store.listBySession(sid)[0]).toMatchObject({ origin: 'recovered' });
     expect(activity.list().map((a) => a.sessionId)).toEqual([sid]);
     expect(readReconcileState().lastSeenAt).toBeTruthy();
+    expect(readReconcileState().checkedUntil).toBe(new Date(startedAtMs).toISOString());
     expect(logs[0]).toMatch(/^Recovered 1 turns in 1 sessions from transcripts \(since \d{4}-.*Z\)\.$/);
     activity.close();
   });
@@ -167,11 +168,65 @@ describe('runStartupRecovery', () => {
     next.activity.close();
   });
 
+  it('recovers turns a failed live hook left out while the server ran, Claude and Codex', async () => {
+    // The last finished run started 3 days ago; the server ran until 10 minutes ago. Live hooks captured a and f
+    // but failed for b-e, all of which ended while the server was running.
+    const DAY = 24 * 60;
+    const sid = '66666666-6666-4666-8666-666666666666';
+    const ends = [2 * DAY + 60, 2 * DAY, DAY, 240, 120, 60];
+    const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const f = writeTranscript('proj', sid, names.flatMap((n, i) => turnLines(sid, n, ends[i])));
+
+    const cid = '77777777-7777-4777-8777-777777777777';
+    const ev = (at: string, payload: Record<string, unknown>) => line({ timestamp: at, type: 'event_msg', payload });
+    const item = (at: string, payload: Record<string, unknown>) => line({ timestamp: at, type: 'response_item', payload });
+    const codexLines = [line({ timestamp: ago(3 * DAY), type: 'session_meta', payload: { id: cid, source: 'cli', cwd: '/codex' } })];
+    names.forEach((n, i) => {
+      const end = ends[i];
+      codexLines.push(
+        ev(ago(end + 1), { type: 'task_started', turn_id: `t-${n}` }),
+        item(ago(end + 0.9), { type: 'message', role: 'user', content: [{ type: 'input_text', text: `${n} question` }] }),
+        item(ago(end), { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: `${n} answer` }] }),
+        ev(ago(end - 0.05), { type: 'task_complete', turn_id: `t-${n}`, last_agent_message: `${n} answer` }),
+      );
+    });
+    const dir = path.join(codexHome, 'sessions', '2026', '12', '15');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `rollout-2026-12-15T00-00-00-${cid}.jsonl`), codexLines.join('\n') + '\n');
+
+    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(10), checkedUntil: ago(3 * DAY), retry: [] });
+    const { store, activity, files, deps } = setup();
+    files.set(sid, f);
+    const live = (id: string, s: string, agent: 'claude' | 'codex', n: string, end: number, status: 'open' | 'stale') =>
+      unitAt(id, s, ago(end - 0.02), { agent, status, reply: { id: `${id}-r`, kind: 'reply', content: `${n} answer`, blocks: [] } });
+    store.save(live('ca', sid, 'claude', 'a', ends[0], 'stale'));
+    store.save(live('cf', sid, 'claude', 'f', ends[5], 'open'));
+    store.save(live('xa', cid, 'codex', 'a', ends[0], 'stale'));
+    store.save(live('xf', cid, 'codex', 'f', ends[5], 'open'));
+    stops.push((await runStartupRecovery(deps)).stopHeartbeat);
+
+    for (const s of [sid, cid]) {
+      const units = store.listBySession(s);
+      expect(units.map((u) => u.reply.content)).toEqual(names.map((n) => `${n} answer`));
+      // Filling in older history leaves the latest live unit the open one.
+      expect(units.filter((u) => u.status === 'open').map((u) => u.reply.content)).toEqual(['f answer']);
+    }
+
+    // The next start checks only from this run on and adds nothing.
+    const next = setup();
+    next.files.set(sid, f);
+    stops.push((await runStartupRecovery(next.deps)).stopHeartbeat);
+    expect(next.logs[0]).toMatch(/^Recovered 0 turns/);
+    expect(next.logs[0]).toContain(`(since ${new Date(startedAtMs - 5 * MIN).toISOString()})`);
+    activity.close();
+    next.activity.close();
+  });
+
   it('a retried file recovers its turns without duplicating a live unit', async () => {
     // The earlier run started 120 min ago and could not read this file; a live Stop created a unit 60 min ago.
     const sid = '33333333-3333-4333-8333-333333333333';
     const f = writeTranscript('proj', sid, [...turnLines(sid, 'a', 150), ...turnLines(sid, 'b', 140), ...turnLines(sid, 'c', 61)]);
-    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(30), retry: [{ path: f, since: ago(180), attempts: 1 }] });
+    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(30), checkedUntil: ago(30), retry: [{ path: f, since: ago(180), attempts: 1 }] });
     const { store, activity, deps } = setup();
     store.save(unitAt('live', sid, ago(60)));
     stops.push((await runStartupRecovery(deps)).stopHeartbeat);
@@ -189,7 +244,7 @@ describe('runStartupRecovery', () => {
       ...turnLines(sid, 'd', 10),
     ]);
     // The previous run started 120 min ago and never finished reconcile; the server ran on for a while.
-    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(180), retry: [], pending: { startedAt: ago(120) } });
+    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(180), checkedUntil: ago(180), retry: [], pending: { startedAt: ago(120) } });
     const { store, activity, files, deps } = setup();
     files.set(sid, f);
     store.save(unitAt('live', sid, ago(89.9)));
@@ -202,7 +257,7 @@ describe('runStartupRecovery', () => {
   });
 
   it('an unfinished run keeps the earliest mark and widens the window to it', async () => {
-    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(60), retry: [], pending: { startedAt: ago(120) } });
+    writeReconcileState({ version: STATE_VERSION, lastSeenAt: ago(60), checkedUntil: ago(60), retry: [], pending: { startedAt: ago(120) } });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { activity, logs, deps } = setup({
       reconcileFn: async () => {
