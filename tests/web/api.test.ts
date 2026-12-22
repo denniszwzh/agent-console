@@ -28,3 +28,19 @@ describe('api errors', () => {
     expect(e.data).toBeUndefined();
   });
 });
+
+describe('api.filePreview', () => {
+  it('asks for another window of the file with from or until', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    await api.filePreview('u1', 'reply-1', 'a.log:7533');
+    await api.filePreview('u1', 'reply-1', 'a.log:7533', { from: 4097 });
+    await api.filePreview('u1', 'reply-1', 'a.log:7533', { until: 4096 });
+    const urls = fetchMock.mock.calls.map((c) => String((c as unknown[])[0]));
+    expect(urls).toEqual([
+      '/api/units/u1/file?source=reply-1&href=a.log%3A7533',
+      '/api/units/u1/file?source=reply-1&href=a.log%3A7533&from=4097',
+      '/api/units/u1/file?source=reply-1&href=a.log%3A7533&until=4096',
+    ]);
+  });
+});

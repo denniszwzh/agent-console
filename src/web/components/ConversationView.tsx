@@ -242,7 +242,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     setActive(id);
   }, []);
 
-  const { previews, open: openFileLink, update: updatePreview, remove: removePreview } = usePreviewTabs(loadPreview, select, activeRef);
+  const { previews, open: openFileLink, update: updatePreview, remove: removePreview, page: pagePreview } = usePreviewTabs(loadPreview, select, activeRef);
   /**
    * A file "Add to review" put in a unit's review: its tab is selected once it shows up. `units` is
    * the list seen when it was set; the first newer list decides (shown, or given up).
@@ -667,6 +667,9 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
                 review={review}
                 // A link the agent wrote to an image file: the image endpoint serves it for the same source.
                 imageSrc={isLocalImageFile(activePreview.href) ? imageUrl(activePreview.unitId, activePreview.sourceId, activePreview.href) : undefined}
+                onPage={(p) => pagePreview(activePreview.id, p)}
+                paging={activePreview.paging !== undefined}
+                pageError={activePreview.pageError}
               />
             </div>
           )}

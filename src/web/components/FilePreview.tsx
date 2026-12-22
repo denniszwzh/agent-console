@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FileHref } from '../../shared/file-links.js';
-import type { FilePreview } from '../../shared/types.js';
+import type { FilePreview, PreviewPage } from '../../shared/types.js';
 import { Callout } from './Callout.js';
 import { CodeBlock } from './CodeBlock.js';
 import { CopyButton } from './CopyButton.js';
@@ -37,10 +37,57 @@ export interface FilePreviewProps {
   review?: { label: 'Add to review' | 'Open in review'; onClick(): void; busy?: boolean };
   /** URL of the file as an image; a binary preview shows it in place of the binary note. */
   imageSrc?: string;
+  /** Loads another window of a partial preview; absent hides the paging buttons. */
+  onPage?(page: PreviewPage): void;
+  /** Another window is loading. */
+  paging?: boolean;
+  /** Why the last window asked for could not be loaded. */
+  pageError?: string;
 }
 
-export function FilePreviewView({ preview, error, target, review, imageSrc }: FilePreviewProps) {
+const fmt = (n: number) => n.toLocaleString('en-US');
+
+/** Where a partial preview's window sits in the file, with buttons to the lines before and after it. */
+function PageNav({ preview, first, last, onPage, paging, pageError, where }: {
+  preview: FilePreview;
+  first: number;
+  last: number;
+  onPage?(page: PreviewPage): void;
+  paging?: boolean;
+  pageError?: string;
+  /** Shown above and below the lines; only the top one announces the status and errors. */
+  where: 'top' | 'bottom';
+}) {
+  const of = preview.totalLines !== undefined ? ` of ${fmt(preview.totalLines)}` : '';
+  return (
+    <nav className="file-preview-range" aria-label={where === 'top' ? 'Lines shown' : 'Lines shown, at the end'}>
+      {onPage && first > 1 && (
+        <button type="button" className="btn" disabled={paging} onClick={() => onPage({ until: first - 1 })}>
+          Earlier lines
+        </button>
+      )}
+      <span {...(where === 'top' ? { role: 'status' } : { 'aria-hidden': true })}>
+        {preview.lineCount > 0 ? `Lines ${fmt(first)}–${fmt(last)}${of}` : `No lines${of}`}
+        {preview.truncated && preview.totalLines === undefined ? '; the file goes on' : ''}
+      </span>
+      {onPage && preview.truncated && (
+        <button type="button" className="btn" disabled={paging} onClick={() => onPage({ from: last + 1 })}>
+          Later lines
+        </button>
+      )}
+      {where === 'top' && (
+        <span className="file-preview-error" role="alert">
+          {pageError ? `Could not load those lines: ${pageError}` : ''}
+        </span>
+      )}
+    </nav>
+  );
+}
+
+export function FilePreviewView({ preview, error, target, review, imageSrc, onPage, paging, pageError }: FilePreviewProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
+  // The direction of the last page asked for: the next window lands at the top (later) or bottom (earlier).
+  const pagedRef = useRef<'from' | 'until' | undefined>(undefined);
   // The src that failed, not a flag: a later link to the same file can bring a src that loads.
   const [failedSrc, setFailedSrc] = useState<string>();
 
@@ -51,17 +98,43 @@ export function FilePreviewView({ preview, error, target, review, imageSrc }: Fi
 
   const line = target.line;
   const end = Math.max(target.endLine ?? line ?? 0, line ?? 0);
-  // A binary preview shows no lines, so no line is past its end.
-  const past = line !== undefined && preview !== null && !preview.binary && line > total;
+  // The window's line numbers in the file (an older server sends no startLine: the window starts at 1).
+  const first = preview?.startLine ?? 1;
+  const last = first + total - 1;
+  // A binary preview shows no lines, so no line is missed.
+  const missed = preview && !preview.binary ? preview.missedLine : undefined;
+  const partial = !!preview && !preview.binary && (first > 1 || !!preview.truncated);
+  const shown = line !== undefined && line <= last && end >= first;
   const codeLang = colour ? preview?.language : undefined;
-  const asDocument = !!preview && (preview.language === 'md' || preview.language === 'markdown') && line === undefined;
+  const asDocument = !!preview && (preview.language === 'md' || preview.language === 'markdown') && line === undefined && first === 1;
 
   useLayoutEffect(() => {
     const root = bodyRef.current;
-    if (!root || !preview || line === undefined) return;
-    const el = root.querySelector('.line.hl') ?? Array.from(root.querySelectorAll('.line')).pop();
+    if (!root || !preview) return;
+    const paged = pagedRef.current;
+    pagedRef.current = undefined;
+    if (paged) {
+      // A new window: show it from the side the reader came from.
+      const pane = root.closest('.file-pane');
+      if (pane) pane.scrollTop = paged === 'from' ? 0 : pane.scrollHeight;
+      return;
+    }
+    if (line === undefined) return;
+    const el = root.querySelector('.line.hl') ?? (missed?.reason === 'past-end' ? Array.from(root.querySelectorAll('.line')).pop() : undefined);
     (el as HTMLElement | undefined)?.scrollIntoView?.({ block: 'center' });
   }, [preview, target.path, target.line, target.endLine]);
+
+  const page = onPage
+    ? (p: PreviewPage) => {
+        pagedRef.current = 'from' in p ? 'from' : 'until';
+        onPage(p);
+      }
+    : undefined;
+  const nav = (where: 'top' | 'bottom') =>
+    partial &&
+    preview && <PageNav preview={preview} first={first} last={last} onPage={page} paging={paging} pageError={pageError} where={where} />;
+  // A window cut inside a line over 1 MiB ends without a line end; "Later lines" goes on after that line.
+  const cutLine = !!preview && !preview.binary && !!preview.truncated && preview.content !== '' && !/[\r\n]$/.test(preview.content);
 
   if (error) return <Callout tone="danger">{error}</Callout>;
   if (!preview) return <Skeleton kind="file" />;
@@ -76,7 +149,7 @@ export function FilePreviewView({ preview, error, target, review, imageSrc }: Fi
           <CopyButton
             variant="icon"
             text={preview.content}
-            label={preview.truncated ? 'Copy the part shown (first 1 MB)' : 'Copy file contents'}
+            label={partial ? 'Copy the lines shown' : 'Copy file contents'}
           />
         )}
         {review && (
@@ -85,13 +158,15 @@ export function FilePreviewView({ preview, error, target, review, imageSrc }: Fi
           </button>
         )}
       </div>
-      {past && (
+      {missed && (
         <p className="file-preview-note">
-          {preview.truncated
-            ? `Line ${line} is beyond the first 1 MB shown`
-            : `Line ${line} is past the end of the file (${preview.lineCount} lines)`}
+          {missed.reason === 'past-end'
+            ? `Line ${fmt(missed.line)} is past the end of the file (${fmt(preview.totalLines ?? last)} lines)`
+            : `Line ${fmt(missed.line)} is too far into the file to find; only its first 256 MB are searched`}
         </p>
       )}
+      {cutLine && <p className="file-preview-note">Line {fmt(last)} is longer than 1 MB; only its start is shown.</p>}
+      {nav('top')}
       {preview.binary && imageSrc && imageSrc !== failedSrc ? (
         <figure className="image-source file-preview-image">
           <img src={imageSrc} alt={preview.absolutePath} onError={() => setFailedSrc(imageSrc)} />
@@ -103,16 +178,11 @@ export function FilePreviewView({ preview, error, target, review, imageSrc }: Fi
           {asDocument ? (
             <Markdown content={text} />
           ) : (
-            <CodeBlock
-              code={text}
-              lang={codeLang}
-              startLine={1}
-              highlight={line !== undefined && !past ? { start: line, end } : undefined}
-            />
+            <CodeBlock code={text} lang={codeLang} startLine={first} highlight={line !== undefined && shown ? { start: line, end } : undefined} />
           )}
         </div>
       )}
-      {preview.truncated && !past && !preview.binary && <p className="file-preview-note">Only the first 1 MB is shown.</p>}
+      {nav('bottom')}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { FileHref } from '../shared/file-links.js';
-import type { FilePreview } from '../shared/types.js';
+import type { FilePreview, PreviewPage } from '../shared/types.js';
 import type { FileLinkTarget } from './file-link-context.js';
 import { basename } from './labels.js';
 
@@ -24,9 +24,16 @@ export interface PreviewTab {
   adding?: boolean;
   /** The unit whose review this file was added to from here. */
   reviewedIn?: string;
+  /** Another window of the file is loading: the request's number, so only the latest one lands. */
+  paging?: number;
+  /** Why the last window asked for could not be loaded. */
+  pageError?: string;
 }
 
-export type LoadPreview = (unitId: string, sourceId: string, href: string) => Promise<FilePreview>;
+/** Shown when the lines asked for lie past the part of the file the server searches. */
+export const TOO_FAR_PAGE = 'they are too far into the file; only its first 256 MB are searched';
+
+export type LoadPreview = (unitId: string, sourceId: string, href: string, page?: PreviewPage) => Promise<FilePreview>;
 
 /** `a.ts`, `a.ts:42`, `a.ts:42-50`. */
 export function previewLabel(p: PreviewTab): string {
@@ -48,6 +55,7 @@ export function usePreviewTabs(load: LoadPreview, select: (id: string) => void, 
   const loadRef = useRef(load);
   loadRef.current = load;
   const seq = useRef(0);
+  const pageSeq = useRef(0);
 
   const change = useCallback((fn: (list: PreviewTab[]) => PreviewTab[]) => {
     listRef.current = fn(listRef.current);
@@ -82,7 +90,13 @@ export function usePreviewTabs(load: LoadPreview, select: (id: string) => void, 
           }
           // Already open: show this link in that tab instead.
           change((list) =>
-            list.filter((p) => p.id !== id).map((p) => (p.id === same.id ? { ...p, unitId: t.unitId, sourceId: t.sourceId, href: t.href, target: t.ref, data, error: undefined } : p)),
+            list
+              .filter((p) => p.id !== id)
+              .map((p) =>
+                p.id === same.id
+                  ? { ...p, unitId: t.unitId, sourceId: t.sourceId, href: t.href, target: t.ref, data, error: undefined, paging: undefined, pageError: undefined }
+                  : p,
+              ),
           );
           if (activeRef.current === id) select(same.id);
         },
@@ -92,5 +106,28 @@ export function usePreviewTabs(load: LoadPreview, select: (id: string) => void, 
     [change, update, select, activeRef],
   );
 
-  return { previews, open, update, remove };
+  /** Loads another window of a loaded tab's file in its place; a newer request or link wins over this one. */
+  const page = useCallback(
+    (id: string, want: PreviewPage) => {
+      const tab = listRef.current.find((p) => p.id === id);
+      if (!tab?.data) return;
+      const n = ++pageSeq.current;
+      update(id, { paging: n, pageError: undefined });
+      const current = () => listRef.current.find((p) => p.id === id && p.paging === n);
+      loadRef.current(tab.unitId, tab.sourceId, tab.href, want).then(
+        (data) => {
+          if (!current()) return;
+          // Past the server's search limit it answers with the start of the file: keep the reader's place.
+          if (data.missedLine?.reason === 'too-far') update(id, { paging: undefined, pageError: TOO_FAR_PAGE });
+          else update(id, { data, paging: undefined });
+        },
+        (e: unknown) => {
+          if (current()) update(id, { paging: undefined, pageError: e instanceof Error ? e.message : String(e) });
+        },
+      );
+    },
+    [update],
+  );
+
+  return { previews, open, update, remove, page };
 }

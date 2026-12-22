@@ -12,7 +12,7 @@ const content = 'See [a](src/a.ts:2)';
 const file: Source = { id: 'file-9', kind: 'file', path: 'src/a.ts', content: 'one\ntwo', blocks: [] };
 let unit: ReviewUnit;
 let addFile: (unitId: string, path: string) => Promise<Source>;
-const textPreview: FilePreview = { path: 'src/a.ts', absolutePath: 'C:/work/src/a.ts', key: 'c:/work/src/a.ts', content: 'one\ntwo', lineCount: 2 };
+const textPreview: FilePreview = { path: 'src/a.ts', absolutePath: 'C:/work/src/a.ts', key: 'c:/work/src/a.ts', content: 'one\ntwo', startLine: 1, lineCount: 2 };
 let previewResult: FilePreview = textPreview;
 
 vi.mock('../../src/web/api.js', async (orig) => ({

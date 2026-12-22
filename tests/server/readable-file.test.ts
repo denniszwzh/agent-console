@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   PREVIEW_MAX_BYTES,
+  PREVIEW_MAX_LINES,
   readFilePreview,
   resolveFilePreviewMode,
   resolveLinkedFile,
@@ -600,10 +601,24 @@ describe('readFilePreview', () => {
   };
 
   it('reads content and counts lines', async () => {
-    expect(await readFilePreview(write('a.txt', 'a\nb\n'))).toEqual({ content: 'a\nb\n', truncated: false, binary: false, lineCount: 2 });
+    expect(await readFilePreview(write('a.txt', 'a\nb\n'))).toEqual({
+      content: 'a\nb\n',
+      startLine: 1,
+      truncated: false,
+      binary: false,
+      lineCount: 2,
+      totalLines: 2,
+    });
     expect((await readFilePreview(write('b.txt', 'a\r\nb')))?.lineCount).toBe(2);
     expect((await readFilePreview(write('c.txt', 'a\rb\r')))?.lineCount).toBe(2);
-    expect(await readFilePreview(write('d.txt', ''))).toEqual({ content: '', truncated: false, binary: false, lineCount: 0 });
+    expect(await readFilePreview(write('d.txt', ''))).toEqual({
+      content: '',
+      startLine: 1,
+      truncated: false,
+      binary: false,
+      lineCount: 0,
+      totalLines: 0,
+    });
     expect((await readFilePreview(write('e.txt', '\n')))?.lineCount).toBe(1);
   });
 
@@ -621,6 +636,7 @@ describe('readFilePreview', () => {
   it('flags binary content and raster images', async () => {
     expect(await readFilePreview(write('bin.dat', Buffer.from([0x61, 0x00, 0x62])))).toEqual({
       content: '',
+      startLine: 1,
       truncated: false,
       binary: true,
       lineCount: 0,
@@ -628,12 +644,196 @@ describe('readFilePreview', () => {
     expect((await readFilePreview(write('pic.png', 'not really a png')))?.binary).toBe(true);
     expect((await readFilePreview(write('PIC.JPG', 'x')))?.binary).toBe(true);
     const svg = await readFilePreview(write('pic.svg', '<svg/>'));
-    expect(svg).toEqual({ content: '<svg/>', truncated: false, binary: false, lineCount: 1 });
+    expect(svg).toEqual({ content: '<svg/>', startLine: 1, truncated: false, binary: false, lineCount: 1, totalLines: 1 });
   });
 
   it('returns null for a folder or a missing file', async () => {
     expect(await readFilePreview(repo)).toBeNull();
     expect(await readFilePreview(path.join(dir, 'missing.txt'))).toBeNull();
+  });
+});
+
+describe('readFilePreview: windows into a large file', () => {
+  const write = (name: string, data: string | Buffer) => {
+    const abs = path.join(dir, name);
+    fs.writeFileSync(abs, data);
+    return abs;
+  };
+  // The log from issue #45: 8,000 lines of 256 bytes (2,048,000 bytes), so 4,096 lines fit in 1 MiB.
+  const logLine = (n: number) => ('line ' + n).padEnd(255, 'x');
+  const bigLog = () => write('large-preview.log', Array.from({ length: 8000 }, (_, i) => logLine(i + 1)).join('\n') + '\n');
+  const lines = (content: string) => content.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+  /** The line numbered `n` in a window, by the window's own numbering. */
+  const lineAt = (r: { content: string; startLine: number }, n: number) => lines(r.content)[n - r.startLine];
+
+  it('opens around a linked line beyond the first 1 MiB, keeping its number', async () => {
+    const r = (await readFilePreview(bigLog(), { line: 7533 }))!;
+    expect(r.startLine).toBeGreaterThan(1);
+    expect(r.startLine).toBeLessThan(7533);
+    expect(r.startLine + r.lineCount - 1).toBeGreaterThanOrEqual(7533);
+    expect(lineAt(r, 7533)).toBe(logLine(7533));
+    expect(lineAt(r, r.startLine)).toBe(logLine(r.startLine));
+    expect(r.missedLine).toBeUndefined();
+    expect(Buffer.byteLength(r.content)).toBeLessThanOrEqual(PREVIEW_MAX_BYTES);
+    // This window runs to the end of the file, so the total is known.
+    expect(r.truncated).toBe(false);
+    expect(r.totalLines).toBe(8000);
+  });
+
+  it('keeps a linked range that fits in the first 1 MiB at the start of the file', async () => {
+    const r = (await readFilePreview(bigLog(), { line: 4000 }))!;
+    expect(r.startLine).toBe(1);
+    expect(r.lineCount).toBe(4096);
+    expect(lineAt(r, 4000)).toBe(logLine(4000));
+  });
+
+  it('opens at the start without a line, and says more follows', async () => {
+    const r = (await readFilePreview(bigLog()))!;
+    expect(r.startLine).toBe(1);
+    expect(r.lineCount).toBe(4096);
+    expect(r.truncated).toBe(true);
+    expect(r.totalLines).toBeUndefined();
+    expect(lines(r.content).at(-1)).toBe(logLine(4096));
+  });
+
+  it('pages forward from a line', async () => {
+    const r = (await readFilePreview(bigLog(), { from: 4097 }))!;
+    expect(r.startLine).toBe(4097);
+    expect(lineAt(r, 4097)).toBe(logLine(4097));
+    expect(r.lineCount).toBe(3904);
+    expect(r.truncated).toBe(false);
+    expect(r.totalLines).toBe(8000);
+  });
+
+  it('pages back to a line, ending the window there', async () => {
+    const r = (await readFilePreview(bigLog(), { until: 6000 }))!;
+    expect(r.startLine + r.lineCount - 1).toBe(6000);
+    expect(lines(r.content).at(-1)).toBe(logLine(6000));
+    expect(r.lineCount).toBe(4096);
+    expect(lineAt(r, r.startLine)).toBe(logLine(r.startLine));
+    expect(r.truncated).toBe(true);
+    const last = (await readFilePreview(bigLog(), { until: 8000 }))!;
+    expect(last.startLine + last.lineCount - 1).toBe(8000);
+    expect(last.truncated).toBe(false);
+  });
+
+  it('tells a line past the end of the file from one outside the window, and shows the end', async () => {
+    const r = (await readFilePreview(bigLog(), { line: 9000 }))!;
+    expect(r.missedLine).toEqual({ line: 9000, reason: 'past-end' });
+    expect(r.totalLines).toBe(8000);
+    expect(r.truncated).toBe(false);
+    expect(r.startLine).toBeGreaterThan(4096);
+    expect(lines(r.content).at(-1)).toBe(logLine(8000));
+    expect((await readFilePreview(bigLog(), { from: 8001 }))!.missedLine).toEqual({ line: 8001, reason: 'past-end' });
+    expect((await readFilePreview(bigLog(), { until: 8001 }))!.missedLine).toEqual({ line: 8001, reason: 'past-end' });
+    // One line past the end, and the last line itself.
+    expect((await readFilePreview(bigLog(), { line: 8001 }))!.missedLine?.reason).toBe('past-end');
+    const end = (await readFilePreview(bigLog(), { line: 8000 }))!;
+    expect(end.missedLine).toBeUndefined();
+    expect(lineAt(end, 8000)).toBe(logLine(8000));
+  });
+
+  it('shows a small file whole with a past-end line', async () => {
+    const r = (await readFilePreview(write('s.txt', 'a\nb\n'), { line: 5 }))!;
+    expect(r).toMatchObject({ content: 'a\nb\n', startLine: 1, totalLines: 2, missedLine: { line: 5, reason: 'past-end' } });
+    expect((await readFilePreview(write('e.txt', ''), { line: 1 }))!.missedLine).toEqual({ line: 1, reason: 'past-end' });
+  });
+
+  it('stops searching at the search limit and says so', async () => {
+    const r = (await readFilePreview(bigLog(), { line: 7533 }, { searchBytes: 64 * 1024 }))!;
+    expect(r.missedLine).toEqual({ line: 7533, reason: 'too-far' });
+    expect(r.startLine).toBe(1);
+    expect(r.totalLines).toBeUndefined();
+  });
+
+  // Several full reads of a file over 1 MiB: slow when the whole suite runs in parallel.
+  it('numbers CR, LF and CRLF line ends like the client, across read chunks', { timeout: 30_000 }, async () => {
+    // Deterministic mix of line ends and lengths, larger than 1 MiB so windows start past line 1.
+    let seed = 7;
+    const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+    const parts: string[] = [];
+    let size = 0;
+    for (let i = 1; size < 1.5 * PREVIEW_MAX_BYTES; i++) {
+      const text = `L${i}-` + 'y'.repeat(rand(300));
+      const end = ['\n', '\r\n', '\r'][rand(3)];
+      parts.push(text + end);
+      size += text.length + end.length;
+    }
+    const file = write('mixed.txt', parts.join(''));
+    const ref = lines(parts.join(''));
+    for (const n of [1, 2, 4000, 6000, 7777, ref.length - 1, ref.length]) {
+      const around = (await readFilePreview(file, { line: n }))!;
+      expect(lineAt(around, n)).toBe(ref[n - 1]);
+      expect(lineAt(around, around.startLine)).toBe(ref[around.startLine - 1]);
+      const from = (await readFilePreview(file, { from: n }))!;
+      expect(from.startLine).toBe(n);
+      expect(lineAt(from, n)).toBe(ref[n - 1]);
+      const until = (await readFilePreview(file, { until: n }))!;
+      expect(until.startLine + until.lineCount - 1).toBe(n);
+      expect(lineAt(until, n)).toBe(ref[n - 1]);
+    }
+    expect((await readFilePreview(file, { line: ref.length + 1 }))!.totalLines).toBe(ref.length);
+  });
+
+  it('caps a window at PREVIEW_MAX_LINES lines', async () => {
+    const file = write('short.txt', Array.from({ length: 30000 }, (_, i) => `${i + 1}`).join('\n'));
+    const first = (await readFilePreview(file))!;
+    expect(first.lineCount).toBe(PREVIEW_MAX_LINES);
+    expect(first.truncated).toBe(true);
+    const deep = (await readFilePreview(file, { line: 25000 }))!;
+    expect(lineAt(deep, 25000)).toBe('25000');
+    expect(deep.lineCount).toBeLessThanOrEqual(PREVIEW_MAX_LINES);
+    const back = (await readFilePreview(file, { until: 25000 }))!;
+    expect(back.lineCount).toBe(PREVIEW_MAX_LINES);
+    expect(back.startLine).toBe(5001);
+  });
+
+  it('keeps a long linked line in its window, giving up context before it', { timeout: 30_000 }, async () => {
+    // JSONL-like: 3,000 lines of about 2 KB, and line 2,500 is 900 KB.
+    const rows = Array.from({ length: 3000 }, (_, i) => `row ${i + 1} ` + (i + 1 === 2500 ? 'z'.repeat(900_000) : 'y'.repeat(2000)));
+    const file = write('jsonl.txt', rows.join('\n') + '\n');
+    const r = (await readFilePreview(file, { line: 2500 }))!;
+    expect(lineAt(r, 2500)).toBe(rows[2499]);
+    expect(r.startLine).toBeLessThan(2500);
+    // A target over 1 MiB after a few lines: the window starts at the target, cut.
+    const huge = write('huge-target.txt', 'l1\nl2\nl3\nl4\n' + 'h'.repeat(1_200_000) + '\nafter\n');
+    const h = (await readFilePreview(huge, { line: 5 }))!;
+    expect(h.startLine).toBe(5);
+    expect(h.content.length).toBe(PREVIEW_MAX_BYTES);
+    expect(h.truncated).toBe(true);
+  });
+
+  it('turns a search stopped by its limit into past-end when the window reaches the end', async () => {
+    const r = (await readFilePreview(write('tiny.txt', 'a\nb\n'), { line: 9 }, { searchBytes: 1 }))!;
+    expect(r.missedLine).toEqual({ line: 9, reason: 'past-end' });
+    const shown = (await readFilePreview(write('tiny2.txt', 'a\n'.repeat(100)), { line: 90 }, { searchBytes: 1 }))!;
+    expect(shown.missedLine).toBeUndefined();
+  });
+
+  it('numbers a CRLF split across two read chunks', async () => {
+    // The CR is the last byte of the first 64 KiB chunk and the LF the first byte of the next.
+    const file = write('split.txt', 'a'.repeat(65535 - 1) + '\r\n' + 'second\r\nthird\r\n');
+    for (const req of [{ line: 2 }, { from: 2 }, { until: 2 }]) {
+      const r = (await readFilePreview(file, req))!;
+      expect(lineAt(r, 2), JSON.stringify(req)).toBe('second');
+    }
+    expect((await readFilePreview(file, { line: 4 }))!.totalLines).toBe(3);
+  });
+
+  // Several full reads of a file over 1 MiB: slow when the whole suite runs in parallel.
+  it('cuts a single line longer than 1 MiB and still reaches the next line', { timeout: 30_000 }, async () => {
+    const file = write('long.txt', 'a'.repeat(2 * PREVIEW_MAX_BYTES) + '\nb\n');
+    const first = (await readFilePreview(file, { line: 1 }))!;
+    expect(first.startLine).toBe(1);
+    expect(first.content.length).toBe(PREVIEW_MAX_BYTES);
+    expect(first.truncated).toBe(true);
+    const second = (await readFilePreview(file, { line: 2 }))!;
+    expect(second.startLine).toBe(2);
+    expect(second.content).toBe('b\n');
+    expect(second.totalLines).toBe(2);
+    const back = (await readFilePreview(file, { until: 1 }))!;
+    expect(back.startLine).toBe(1);
+    expect(back.content.length).toBe(PREVIEW_MAX_BYTES);
   });
 });
 
