@@ -65,15 +65,29 @@ describe('supersede', () => {
     expect(store.get('a')!.status).toBe('stale');
   });
 
+  it('leaves a thread answering when it already has its own fork session (issue #48)', () => {
+    const store = new UnitStore();
+    const running = { ...makeThread('t1', 'answering'), sessionId: 'fork-1' };
+    const draft = { ...makeThread('t2', 'draft'), parentThreadId: 't1', forkFromSessionId: 'fork-1' };
+    const child = { ...makeThread('t4', 'answering'), parentThreadId: 't1', forkFromSessionId: 'fork-1' };
+    store.save(makeUnit('a', 'open', [running, draft, makeThread('t3', 'answering'), child]));
+
+    supersedeOpenUnits(store, 's1');
+    // The child forks from t1's session, not the main one: it keeps running even without a session of its own yet.
+    expect(store.get('a')!.threads.map((t) => t.status)).toEqual(['answering', 'expired', 'expired', 'answering']);
+  });
+
   it('announces each superseded unit once', () => {
     const bus = new EventBus();
     const events: unknown[] = [];
     bus.subscribe((e) => events.push(e));
-    const abortUnitRuns = vi.fn();
-    const forks = { isForkSession: () => false, abortUnitRuns };
+    const abortThreadRuns = vi.fn();
+    const forks = { isForkSession: () => false, abortThreadRuns };
 
-    announceSuperseded([makeUnit('a', 'stale'), makeUnit('b', 'stale')], bus, forks);
-    expect(abortUnitRuns.mock.calls).toEqual([['a'], ['b']]);
+    const b = makeUnit('b', 'stale', [makeThread('t1', 'expired'), makeThread('t2', 'answering'), makeThread('t3', 'awaiting')]);
+    announceSuperseded([makeUnit('a', 'stale'), b], bus, forks);
+    // Only the expired threads' runs end; one still answering in its own fork session keeps running.
+    expect(abortThreadRuns.mock.calls).toEqual([[[]], [['t1']]]);
     expect(events).toEqual([
       { type: 'unit.updated', unitId: 'a', sessionId: 's1' },
       { type: 'unit.updated', unitId: 'b', sessionId: 's1' },

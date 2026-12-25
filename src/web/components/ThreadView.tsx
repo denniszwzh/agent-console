@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { canContinueThread } from '../../shared/continuation.js';
 import type { Thread } from '../../shared/types.js';
 import { OpenFileLinkContext } from '../file-link-context.js';
 import { THREAD_STATUS_LABELS, firstLine } from '../labels.js';
@@ -22,8 +23,11 @@ export function StatusPill({ status }: { status: Thread['status'] }) {
 export function ThreadView({ thread, blockText }: Props) {
   const { unit, readOnly, actions, imageUrl } = useUnit();
   const openFileLink = useContext(OpenFileLinkContext);
-  // History (earlier turns) starts folded; the active turn starts open.
-  const [open, setOpen] = useState(!readOnly && thread.status !== 'expired');
+  // History (earlier turns) starts folded, except a question just asked or still answering there; the active turn
+  // starts open.
+  const [open, setOpen] = useState(
+    readOnly ? canContinueThread(unit, thread) && (thread.status === 'answering' || thread.status === 'draft') : thread.status !== 'expired',
+  );
   // Only an expand the reader just made animates; first render and notification jumps appear instantly.
   const [revealed, setRevealed] = useState(false);
   const [composing, setComposing] = useState(false);
@@ -34,6 +38,9 @@ export function ThreadView({ thread, blockText }: Props) {
   const question = thread.messages.find((m) => m.role === 'user')?.content ?? '';
   const { status } = thread;
   const summary = firstLine(question, 80);
+  // An expired turn is history, but a thread with its own fork session can still go on there (and so can a child
+  // forked from another thread's session). An expired thread without a session has nothing left to do.
+  const live = canContinueThread(unit, thread) && !(status === 'expired' && !thread.sessionId);
 
   // A notification for this thread (or one under it) was clicked: unfold so it can be shown.
   const reveal = useReveal();
@@ -65,7 +72,7 @@ export function ThreadView({ thread, blockText }: Props) {
           </span>
         </button>
         {/* In the head, not under the answer: it stays put while the answer streams in, and works when folded. */}
-        {!readOnly && status === 'answering' && (
+        {live && status === 'answering' && (
           <button
             type="button"
             className="btn small stop-btn"
@@ -109,7 +116,7 @@ export function ThreadView({ thread, blockText }: Props) {
           {status === 'answering' && <div className="thread-busy">Answering…</div>}
           {status === 'error' && <div className="thread-error">Failed: {thread.error ?? 'unknown error'}</div>}
           {status === 'stopped' && <div className="thread-stopped">You stopped this answer.</div>}
-          {!readOnly && (
+          {live && (
             <div className="thread-actions">
               {status === 'draft' && (
                 <>
@@ -126,7 +133,7 @@ export function ThreadView({ thread, blockText }: Props) {
                   Retry
                 </button>
               )}
-              {(status === 'awaiting' || (status === 'stopped' && thread.sessionId)) && !composing && (
+              {(status === 'awaiting' || ((status === 'stopped' || status === 'expired') && thread.sessionId)) && !composing && (
                 <button
                   type="button"
                   className="btn"
@@ -138,14 +145,14 @@ export function ThreadView({ thread, blockText }: Props) {
                   Follow up
                 </button>
               )}
-              {status === 'stopped' && !unit.threads.some((t) => t.parentThreadId === thread.id) && (
+              {!readOnly && status === 'stopped' && !unit.threads.some((t) => t.parentThreadId === thread.id) && (
                 <button type="button" className="btn ghost" onClick={() => fire(actions.deleteThread(thread.id))}>
                   Delete
                 </button>
               )}
             </div>
           )}
-          {!readOnly && composing && (
+          {live && composing && (
             <Composer
               key={draft ?? ''}
               initialText={draft}
