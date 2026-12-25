@@ -28,7 +28,8 @@ were, and each one that has its own fork session can go on, because that fork do
 - A thread still unsent (nested or not), or a question on the reply or a file that had no fork session yet (it was
   waiting for a free slot or had just started), is marked **Expired** and stops there. An expired thread that
   already had a fork session can still be followed up.
-- Threads of an earlier turn cannot be deleted, except a nested thread that was never sent.
+- Threads of an earlier turn cannot be deleted, except a nested thread created after the turn expired and never
+  sent.
 
 ## "Responding" status
 
