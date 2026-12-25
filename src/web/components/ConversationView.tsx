@@ -77,10 +77,9 @@ interface Props {
 
 const tabId = (unitId: string, sourceId: string) => `${unitId}:${sourceId}`;
 
-/** A question typed on a file tab and not sent yet: leaving the tab would lose it (its pane is unmounted). */
+/** A question typed on a file tab and not sent yet, focused or not: leaving the tab would lose it (its pane is unmounted). */
 function typingOnFileTab(): boolean {
-  const el = document.activeElement;
-  return (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && !!el.closest('.file-pane') && el.value.trim() !== '';
+  return [...document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('.file-pane textarea, .file-pane input')].some((el) => el.value.trim() !== '');
 }
 
 /** The badge counts of one tab. */
@@ -560,13 +559,10 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
         pinned.current = entry.anchor ?? 'bottom';
         focusPin.current = null;
       }
-      if (activeRef.current !== STREAM) {
-        // The switch back puts the pin (or the saved position) in place.
-        select(STREAM);
-        return;
-      }
-      if (pinned.current) applyPin();
-      // Moved without the reader scrolling: still remember the place for a reload.
+      // The switch back puts the pin (or the saved position) in place.
+      if (activeRef.current !== STREAM) select(STREAM);
+      else if (pinned.current) applyPin();
+      // Moved without the reader scrolling: still remember the place for a reload (read once it is shown).
       if (!anchorTimer.current) anchorTimer.current = setTimeout(report, ANCHOR_THROTTLE_MS);
     },
     [here, select, applyPin, report],

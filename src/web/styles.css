@@ -969,6 +969,9 @@ body.sidebar-resizing {
   background: var(--on-accent);
   color: var(--accent-strong);
 }
+.tab.tab-pinned[aria-selected='true'] .responding-dot {
+  background: var(--on-accent);
+}
 .tab-answering {
   display: inline-flex;
   align-items: center;

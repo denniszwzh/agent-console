@@ -95,10 +95,11 @@ arrives; one you opened stays until you close it.
 The mouse's back and forward side buttons, and **Alt+Left** / **Alt+Right** (**Cmd+[** / **Cmd+]** on a Mac), move
 back and forward through the places you went to in this conversation, the way an editor's Go Back does: tab
 switches, opening a file or a link, and jumps to a thread (a notification card or a thread-bar count). Going back to
-the conversation returns to where you were reading. A tab closed since is skipped. The keys and buttons never make
-the browser leave the panel, also over a scripted SVG; while a question typed on a file tab is not sent yet, they do
-nothing, since leaving the tab would drop the text. The history starts again when you switch sessions or reload.
-The browser's own back button and touchpad swipes are not part of it.
+the conversation returns to where you were reading. A tab closed since is skipped. While a conversation is shown, the
+keys and buttons do not make the browser leave the panel, also over a scripted SVG; while a question typed on a file
+tab is not sent yet, they do nothing, since leaving the tab would drop the text. The history starts again when you
+switch sessions or reload. The browser's own back button, touchpad swipes and the screens without a conversation
+(signing in, no session selected) are not part of it.
 
 When a reply or a thread's answer finishes while the panel is open, a card appears at the bottom right, just above
 the thread bar: click it to go there, or dismiss it. An action that fails (a file that cannot be added, a

@@ -1150,4 +1150,40 @@ describe('ConversationView navigation history', () => {
     back();
     expect(selected()).toBe('Conversation');
   });
+
+  it('keeps an unsent question on a file tab even after its box lost the focus', () => {
+    view(withFiles(turns(1), 'a'));
+    fireEvent.click(screen.getByRole('tab', { name: 'a.ts' }));
+    const box = document.createElement('textarea');
+    document.querySelector('.file-pane')!.append(box);
+    box.value = 'half a question';
+    box.focus();
+    box.blur();
+    back();
+    expect(selected()).toBe('a.ts');
+  });
+
+  it('remembers the reading place for a reload after going back to the conversation', () => {
+    vi.useFakeTimers();
+    try {
+      const onAnchorChange = vi.fn();
+      view(withFiles(turns(10), 'a'), { onAnchorChange });
+      scrollTo(420);
+      act(() => vi.advanceTimersByTime(1000));
+      fireEvent.click(screen.getByRole('tab', { name: 'a.ts' }));
+      fireEvent.click(screen.getByRole('tab', { name: /Conversation/ }));
+      scrollTo(120);
+      act(() => vi.advanceTimersByTime(1000));
+      fireEvent.click(screen.getByRole('tab', { name: 'a.ts' }));
+      onAnchorChange.mockClear();
+      back();
+      back();
+      back();
+      expect(stream().scrollTop).toBe(420);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(onAnchorChange).toHaveBeenLastCalledWith({ unitId: 'u3', offset: 70 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
