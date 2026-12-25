@@ -11,8 +11,8 @@ import type { AgentKind } from '../../src/shared/types.js';
 
 const fresh = (): FileState => ({ size: 0, mtimeMs: 0, offset: 0, partial: Buffer.alloc(0) });
 const fields = (s: FileState) => {
-  const { createdAt, lastRecordAt, lastRecordMs, customTitle, aiTitle, lastPrompt, userText } = s;
-  return { createdAt, lastRecordAt, lastRecordMs, customTitle, aiTitle, lastPrompt, userText };
+  const { createdAt, startCwd, lastRecordAt, lastRecordMs, customTitle, aiTitle, lastPrompt, userText } = s;
+  return { createdAt, startCwd, lastRecordAt, lastRecordMs, customTitle, aiTitle, lastPrompt, userText };
 };
 
 /** Marks a raw byte in test text: `${B}ff` becomes the single byte 0xff (invalid UTF-8 on its own). */
@@ -135,6 +135,25 @@ describe('scanLines matches parsing every line', () => {
       `${line({ type: 'user', timestamp: T(1), message: { content: 'hi' } })}{"type":"x",\t"timestamp"\r:\t"${T(40)}"}\n` +
         `{"type":"x","a":"${B}ff${B}fe","timestamp":"${T(41)}${B}c0"}\n{"type":"x","timestamp":"${T(42)}","b":"${B}e2${B}82"}\n`,
     ],
+    [
+      'a start folder on a record with no other wanted field',
+      'claude',
+      line({ type: 'user', timestamp: T(1), message: { content: 'see "cwd":"C:\\\\quoted"' } }) +
+        line({ type: 'last-prompt', lastPrompt: 'hi' }) +
+        line({ type: 'attachment', nested: { cwd: 'C:\\nested' } }) +
+        line({ type: 'attachment', cwd: '' }) +
+        line({ type: 'attachment', cwd: 5 }) +
+        line({ type: 'attachment', cwd: 'C:\\first' }) +
+        line({ type: 'attachment', cwd: 'C:\\later' }),
+    ],
+    [
+      'a start folder in a Codex session_meta that follows other records',
+      'codex',
+      line({ timestamp: T(1), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'go' }] } }) +
+        line({ timestamp: T(2), type: 'turn_context', payload: { cwd: 'C:\\turn' } }) +
+        line({ timestamp: T(3), type: 'session_meta', payload: { id: 'x', cwd: 'C:\\start' } }) +
+        line({ timestamp: T(4), type: 'session_meta', payload: { id: 'y', cwd: 'C:\\copied' } }),
+    ],
     ['an unfinished last line', 'claude', `${line({ type: 'user', timestamp: T(1), message: { content: 'hi' } })}{"type":"custom-title","customTitle":"半`],
   ];
 
@@ -161,6 +180,14 @@ describe('scanLines matches parsing every line', () => {
         expect(scanned(agent, text, [], start)).toEqual(reference(agent, text, start));
       }
     }
+  });
+
+  it('finds the start folder on a record that changes nothing else', () => {
+    const claude = line({ type: 'user', timestamp: T(1), message: { content: 'hi' } }) + line({ type: 'attachment', timestamp: T(0), cwd: '/a' }) + line({ type: 'attachment', cwd: '/b' });
+    expect(scanned('claude', claude).startCwd).toBe('/a');
+    const codex =
+      line({ timestamp: T(1), type: 'turn_context', payload: { cwd: '/turn' } }) + line({ timestamp: T(0), type: 'session_meta', payload: { cwd: '/a' } });
+    expect(scanned('codex', codex).startCwd).toBe('/a');
   });
 
   it('keeps a record time learned from an earlier read', () => {
@@ -207,6 +234,7 @@ describe('scanLines on random transcripts', () => {
     const maybeTime = () => (rand() < 0.85 ? time() : undefined);
     const claudeLines = [
       () => raw({ type: 'user', timestamp: maybeTime(), isMeta: rand() < 0.2 || undefined, message: { role: 'user', content: pick(texts) } }),
+      () => raw({ type: 'attachment', timestamp: maybeTime(), cwd: pick(['/a', '/b', '', undefined]), nested: { cwd: '/n' } }),
       () => raw({ type: 'user', timestamp: maybeTime(), message: { content: [{ type: pick(['text', 'tool_result']), text: pick(texts) }] } }),
       () => raw({ type: 'assistant', timestamp: maybeTime(), message: { content: pick(texts) }, toolUseResult: rand() < 0.3 ? { timestamp: time() } : undefined }),
       () => raw({ type: 'custom-title', customTitle: pick(['A', 'B', ' ', '']), timestamp: rand() < 0.3 ? time() : undefined }),
@@ -215,7 +243,8 @@ describe('scanLines on random transcripts', () => {
       () => raw({ type: 'cost-state', sessionId: 's', nested: { timestamp: time() } }),
     ];
     const codexLines = [
-      () => raw({ timestamp: maybeTime(), type: 'session_meta', payload: { id: 'x', timestamp: rand() < 0.8 ? time() : undefined } }),
+      () => raw({ timestamp: maybeTime(), type: 'session_meta', payload: { id: 'x', cwd: pick(['/a', '/b', '', undefined]), timestamp: rand() < 0.8 ? time() : undefined } }),
+      () => raw({ timestamp: maybeTime(), type: 'turn_context', payload: { cwd: '/turn' } }),
       () => raw({ timestamp: maybeTime(), type: 'response_item', payload: { type: 'message', role: pick(['user', 'assistant']), content: [{ type: 'input_text', text: pick(texts) }] } }),
       () => raw({ timestamp: maybeTime(), type: 'event_msg', payload: { type: 'token_count', timestamp: rand() < 0.3 ? time() : undefined } }),
     ];
@@ -252,6 +281,7 @@ describe('scanLines on random transcripts', () => {
         const start: FileState = {
           ...fresh(),
           createdAt: known(T(0)),
+          startCwd: rand() < 0.3 ? '/known' : rand() < 0.2 ? null : undefined,
           userText: known('earlier'),
           lastPrompt: known('earlier'),
           customTitle: known('earlier'),
@@ -279,10 +309,10 @@ describe('scanLines with a writer that escapes markers', () => {
 
 describe('scanLines cost', () => {
   it('parses only a few lines of an ordinary transcript', () => {
-    let text = line({ type: 'user', timestamp: T(0), message: { content: 'start' } });
+    let text = line({ type: 'user', cwd: '/w', timestamp: T(0), message: { content: 'start' } });
     for (let i = 0; i < 2000; i++) {
       const at = new Date(Date.parse(T(0)) + i * 1000).toISOString();
-      text += line({ type: i % 2 ? 'assistant' : 'user', timestamp: at, message: { content: [{ type: 'tool_result', content: `output ${i}` }] } });
+      text += line({ type: i % 2 ? 'assistant' : 'user', cwd: '/w', timestamp: at, message: { content: [{ type: 'tool_result', content: `output ${i}` }] } });
     }
     text += line({ type: 'ai-title', aiTitle: 'named' }) + line({ type: 'last-prompt', lastPrompt: 'again' });
     const want = reference('claude', text);
@@ -292,7 +322,7 @@ describe('scanLines cost', () => {
   });
 
   it('parses only a few lines of a Codex rollout', () => {
-    let text = line({ timestamp: T(0), type: 'session_meta', payload: { id: 'x', timestamp: T(0) } });
+    let text = line({ timestamp: T(0), type: 'session_meta', payload: { id: 'x', cwd: '/w', timestamp: T(0) } });
     text += line({ timestamp: T(0), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'go' }] } });
     for (let i = 0; i < 2000; i++) {
       const at = new Date(Date.parse(T(0)) + i * 1000).toISOString();
@@ -305,9 +335,9 @@ describe('scanLines cost', () => {
   });
 
   it('parses only the newest line of an appended part once the record time is known', () => {
-    const start = { ...fresh(), createdAt: T(0), userText: 'u', lastPrompt: 'p', lastRecordMs: Date.parse(T(0)), lastRecordAt: T(0) };
+    const start = { ...fresh(), createdAt: T(0), startCwd: '/w', userText: 'u', lastPrompt: 'p', lastRecordMs: Date.parse(T(0)), lastRecordAt: T(0) };
     let text = '';
-    for (let i = 1; i <= 500; i++) text += line({ type: 'assistant', timestamp: new Date(Date.parse(T(0)) + i * 1000).toISOString() });
+    for (let i = 1; i <= 500; i++) text += line({ type: 'assistant', cwd: '/w', timestamp: new Date(Date.parse(T(0)) + i * 1000).toISOString() });
     const want = reference('claude', text, start);
     const parse = vi.spyOn(JSON, 'parse');
     expect(scanned('claude', text, [], start)).toEqual(want);

@@ -65,7 +65,8 @@ export function drawingHookOutput(prompt: unknown): string {
  * Which main sessions the UserPromptSubmit hooks give the drawing rules to (config.json `drawingHints`):
  * - 'on': every session (the default).
  * - 'off': none; the agent draws the way its own app expects.
- * - 'skip-claude-desktop': every session except those Claude Desktop started, which show pictures in the app itself.
+ * - 'skip-claude-desktop': every session except Claude ones that Claude Desktop or Orca opened: Claude Desktop shows
+ *   pictures in the app itself, and Orca shows an ```svg block as raw code.
  */
 export type DrawingHints = 'on' | 'off' | 'skip-claude-desktop';
 export const DRAWING_HINTS: readonly DrawingHints[] = Object.freeze(['on', 'off', 'skip-claude-desktop'] as const);
@@ -76,12 +77,25 @@ export function resolveDrawingHints(v: unknown): DrawingHints {
 }
 
 /**
+ * True when Orca opened this Claude session. Its chats set CLAUDE_CODE_ENTRYPOINT=orca; its terminals set ORCA_PANE_KEY
+ * (alias ORCA_AGENT_PANE, which survives Claude Code's scrubbing of *KEY* names). Other ORCA_* variables are not proof.
+ * VS Code started from an Orca terminal inherits the pane key, but its sessions are not Orca's.
+ */
+function openedByOrca(env: Record<string, string | undefined>): boolean {
+  if (env.CLAUDE_CODE_ENTRYPOINT === 'orca') return true;
+  return Boolean(env.ORCA_AGENT_PANE || env.ORCA_PANE_KEY) && env.CLAUDE_CODE_ENTRYPOINT !== 'claude-vscode';
+}
+
+/**
  * True when a session of `agent` gets the drawing rules under `mode`. `env` is the hook's environment, which it
  * inherits from the agent: Claude Code sets CLAUDE_CODE_ENTRYPOINT=claude-desktop in sessions Claude Desktop starts.
- * Codex sessions are never treated as Claude Desktop ones, even when the variable leaked into their environment.
+ * Codex sessions are never treated as Claude Desktop or Orca ones, even when a variable leaked into their environment.
+ * Forks the panel starts never get here: the hooks exit first on AGENT_CONSOLE_FORK=1.
  */
 export function drawingHintsApply(mode: DrawingHints, agent: 'claude' | 'codex', env: Record<string, string | undefined>): boolean {
   if (mode === 'off') return false;
-  if (mode === 'skip-claude-desktop') return !(agent === 'claude' && env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop');
+  if (mode === 'skip-claude-desktop') {
+    return !(agent === 'claude' && (env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop' || openedByOrca(env)));
+  }
   return true;
 }
