@@ -236,6 +236,12 @@ describe('ThreadView', () => {
     const noSession = makeThread('t1', anchorOn(unit), { status: 'answering', sessionId: null });
     renderInUnit(<ThreadView thread={noSession} />, { ...unit, threads: [noSession] });
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    cleanup();
+    // A child forks from its parent's session, so it keeps running (and can be stopped) before it has its own.
+    const child = makeThread('t2', anchorOn(unit), { status: 'answering', sessionId: null, parentThreadId: 't1', forkFromSessionId: 'fork-t1' });
+    renderInUnit(<ThreadView thread={child} />, { ...unit, threads: [t, child] }, actions);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(actions.stop).toHaveBeenCalledWith('t2');
   });
 
   it('a stopped thread says so and offers a follow-up, a retry and deleting it', () => {

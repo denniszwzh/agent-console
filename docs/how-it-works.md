@@ -90,8 +90,10 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
 - Answers stream per message, not per token.
 - Only the newest review unit of a session can take new questions on its reply and files; older ones become
   read-only history. Their threads go on in their own fork sessions: a running answer finishes, answered threads
-  take follow-ups, and answers take nested questions. Threads still unsent, or being answered without a fork session
-  yet, are marked expired, since forking the main session again would include the later turns.
+  take follow-ups, and answers take nested questions. A nested question that is queued or just started keeps going
+  too, since it forks from its parent thread's session. Threads still unsent, and questions on the reply or a file
+  that have no fork session yet, are marked expired, since forking the main session again would include the later
+  turns.
 - Codex: only `apply_patch` edits are detected as changed files, also when Codex applies the patch from code mode
   (read from the rollout's `FileChange` items). Files written by shell commands are found only by the end-of-turn
   scan (see "Files changed outside the edit tools"); add others with **Add file**. A Codex turn without a rollout path yields no files; deletions (and, in older rollouts without `FileChange` items, the source of a move) are shown as errors.

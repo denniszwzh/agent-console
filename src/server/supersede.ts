@@ -1,12 +1,14 @@
+import { forksFromThread } from '../shared/continuation.js';
 import type { ReviewUnit } from '../shared/types.js';
 import type { EventBus } from './events.js';
 import type { UnitStore } from './store.js';
 import type { ForkRegistry } from './app.js';
 
 /**
- * Marks every open unit of a session stale. Unsent threads expire, and so do unfinished ones that have no fork
- * session of their own yet (their fork would start from the main session, which has moved on). A thread already
- * answering in its own session keeps running. Returns the changed units; announce them with announceSuperseded.
+ * Marks every open unit of a session stale. Unsent threads expire, and so do unfinished ones that would fork from
+ * the main session, which has moved on. A thread already answering in its own session keeps running, and so does a
+ * nested one forking from another thread's session, queued or not. Returns the changed units; announce them with
+ * announceSuperseded.
  */
 export function supersedeOpenUnits(store: UnitStore, sessionId: string): ReviewUnit[] {
   const staled: ReviewUnit[] = [];
@@ -14,7 +16,7 @@ export function supersedeOpenUnits(store: UnitStore, sessionId: string): ReviewU
     if (prev.status !== 'open') continue;
     prev.status = 'stale';
     for (const t of prev.threads) {
-      if (t.status === 'draft' || (t.status === 'answering' && !t.sessionId)) t.status = 'expired';
+      if (t.status === 'draft' || (t.status === 'answering' && !t.sessionId && !forksFromThread(prev, t))) t.status = 'expired';
     }
     store.save(prev);
     staled.push(prev);

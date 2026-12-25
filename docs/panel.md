@@ -21,11 +21,13 @@ Threads stay in the panel: nothing from them reaches the main session. When the 
 reply and its files become read-only history: no new questions can be asked on them. Its threads stay where they
 were, and each one that has its own fork session can go on, because that fork does not depend on the main session:
 
-- A thread still answering in its own fork session finishes its answer.
+- A thread still answering in its own fork session finishes its answer. So does a nested thread still waiting for a
+  free slot or just started: it forks from its parent thread's session, not from the main session.
 - An answered, failed or stopped thread can be followed up, and a failed or stopped one retried, in its fork session.
 - Selecting part of such a thread's answer opens a nested thread, forked from that thread's session.
-- A thread still unsent, or one that had no fork session yet (it was waiting for a free slot or had just started),
-  is marked **Expired** and stops there. An expired thread that already had a fork session can still be followed up.
+- A thread still unsent (nested or not), or a question on the reply or a file that had no fork session yet (it was
+  waiting for a free slot or had just started), is marked **Expired** and stops there. An expired thread that
+  already had a fork session can still be followed up.
 - Threads of an earlier turn cannot be deleted, except a nested thread that was never sent.
 
 ## "Responding" status

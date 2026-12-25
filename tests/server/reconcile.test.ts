@@ -166,15 +166,20 @@ describe('reconcile', () => {
     const f = file('s1');
     const latest = unit('latest', ago(25), {
       status: 'open',
-      threads: [thread('t1', 'answering'), { ...thread('t2', 'answering'), sessionId: 'fork-2' }],
+      threads: [
+        thread('t1', 'answering'),
+        { ...thread('t2', 'answering'), sessionId: 'fork-2' },
+        { ...thread('t3', 'answering'), parentThreadId: 't2', forkFromSessionId: 'fork-2' },
+        { ...thread('t4', 'draft'), parentThreadId: 't2', forkFromSessionId: 'fork-2' },
+      ],
     });
     const { store, abortThreadRuns, deps } = setup(parseFrom({ [f]: parsed([turn('k2', 25), turn('k3', 20)]) }));
     store.save(latest);
 
     await reconcile([candidate('s1', [f])], deps);
 
-    expect(store.get('latest')!.threads.map((t) => t.status)).toEqual(['expired', 'answering']);
-    expect(abortThreadRuns).toHaveBeenCalledWith(['t1']);
+    expect(store.get('latest')!.threads.map((t) => t.status)).toEqual(['expired', 'answering', 'answering', 'expired']);
+    expect(abortThreadRuns).toHaveBeenCalledWith(['t1', 't4']);
   });
 
   it('a live Stop for a later turn does not hide offline turns', async () => {

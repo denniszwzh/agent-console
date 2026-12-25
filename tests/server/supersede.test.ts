@@ -69,10 +69,12 @@ describe('supersede', () => {
     const store = new UnitStore();
     const running = { ...makeThread('t1', 'answering'), sessionId: 'fork-1' };
     const draft = { ...makeThread('t2', 'draft'), parentThreadId: 't1', forkFromSessionId: 'fork-1' };
-    store.save(makeUnit('a', 'open', [running, draft, makeThread('t3', 'answering')]));
+    const child = { ...makeThread('t4', 'answering'), parentThreadId: 't1', forkFromSessionId: 'fork-1' };
+    store.save(makeUnit('a', 'open', [running, draft, makeThread('t3', 'answering'), child]));
 
     supersedeOpenUnits(store, 's1');
-    expect(store.get('a')!.threads.map((t) => t.status)).toEqual(['answering', 'expired', 'expired']);
+    // The child forks from t1's session, not the main one: it keeps running even without a session of its own yet.
+    expect(store.get('a')!.threads.map((t) => t.status)).toEqual(['answering', 'expired', 'expired', 'answering']);
   });
 
   it('announces each superseded unit once', () => {

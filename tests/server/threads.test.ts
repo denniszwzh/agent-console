@@ -1181,8 +1181,9 @@ describe('ThreadEngine on an expired turn (issue #48)', () => {
     expect(adapter.requests[2]).toMatchObject({ parentSessionId: 'fork-2', fork: false });
   });
 
-  it('a child still waiting for its own session when the turn expires is expired and aborted', async () => {
-    const adapter = new GatedAdapter({ session: (n) => n === 1 });
+  it('a child that has no session yet when the turn expires keeps running: it forks from its parent', async () => {
+    // Run 2 (the child) yields its session only after the expiry.
+    const adapter = new GatedAdapter({ session: (n) => n !== 2 });
     const { store, engine, expire } = engineWith(adapter);
     const parent = engine.ask('unit-1', anchor, 'q');
     await tick();
@@ -1191,10 +1192,86 @@ describe('ThreadEngine on an expired turn (issue #48)', () => {
     const child = engine.ask('unit-1', msgAnchor(answerOf(store, parent.id).id), 'child', parent.id);
     await tick();
     expire();
+    expect(thread(store, child.id)).toMatchObject({ status: 'answering', sessionId: null });
+    adapter.release(2);
+    await engine.whenIdle();
+    expect(adapter.signals[1]?.aborted).toBe(false);
+    expect(adapter.requests[1]).toMatchObject({ parentSessionId: 'fork-1', fork: true });
+    expect(thread(store, child.id)).toMatchObject({ status: 'awaiting' });
+    expect(answerOf(store, child.id).content).toBe('answer 2');
+  });
+
+  it('a queued child starts after the turn expired, and a top-level question queued with it expires', async () => {
+    const adapter = new GatedAdapter();
+    const store = new UnitStore();
+    const bus = new EventBus();
+    makeUnit(store);
+    // One slot: another question holds it (in its own session) while both new questions wait.
+    const engine = new ThreadEngine(store, bus, { claude: adapter }, 1, { gitStatus: async () => null });
+    const parent = engine.ask('unit-1', anchor, 'q');
+    await tick();
+    adapter.release(1);
+    await engine.whenIdle();
+    const blocker = engine.ask('unit-1', anchor, 'blocker');
+    await tick();
+    const child = engine.ask('unit-1', msgAnchor(answerOf(store, parent.id).id), 'child', parent.id);
+    const top = engine.ask('unit-1', anchor, 'top-level');
+    announceSuperseded(supersedeOpenUnits(store, 'main-sess'), bus, engine);
+    expect(thread(store, child.id).status).toBe('answering');
+    expect(thread(store, top.id).status).toBe('expired');
+    adapter.release(2);
+    await tick();
+    adapter.release(3);
+    await engine.whenIdle();
+    expect(adapter.requests.map((r) => [r.parentSessionId, r.fork])).toEqual([
+      ['main-sess', true],
+      ['main-sess', true],
+      ['fork-1', true],
+    ]);
+    expect(thread(store, blocker.id).status).toBe('awaiting');
+    expect(thread(store, child.id)).toMatchObject({ status: 'awaiting', sessionId: 'fork-3' });
+    expect(thread(store, top.id).status).toBe('expired');
+  });
+
+  it('a child with no session yet on an expired turn can be stopped, and retried if it fails', async () => {
+    const adapter = new GatedAdapter({ session: (n) => n !== 2 && n !== 3, fail: (n) => n === 3 });
+    const { store, engine, expire } = engineWith(adapter);
+    const parent = engine.ask('unit-1', anchor, 'q');
+    await tick();
+    adapter.release(1);
+    await engine.whenIdle();
+    const child = engine.ask('unit-1', msgAnchor(answerOf(store, parent.id).id), 'child', parent.id);
+    await tick();
+    expire();
+    engine.stop(child.id);
     await engine.whenIdle();
     expect(adapter.signals[1]?.aborted).toBe(true);
-    expect(thread(store, child.id)).toMatchObject({ status: 'expired', sessionId: null });
-    expect(thread(store, parent.id).status).toBe('awaiting');
+    expect(thread(store, child.id)).toMatchObject({ status: 'stopped', sessionId: null });
+    engine.retry(child.id);
+    await tick();
+    adapter.release(3);
+    await engine.whenIdle();
+    expect(thread(store, child.id)).toMatchObject({ status: 'error', error: 'failed 3', sessionId: null });
+    engine.retry(child.id);
+    await tick();
+    adapter.release(4);
+    await engine.whenIdle();
+    expect(adapter.requests.slice(1).map((r) => [r.parentSessionId, r.fork])).toEqual([
+      ['fork-1', true],
+      ['fork-1', true],
+      ['fork-1', true],
+    ]);
+    expect(thread(store, child.id)).toMatchObject({ status: 'awaiting', sessionId: 'fork-4' });
+  });
+
+  it('child drafts that exist when the turn expires still expire', async () => {
+    const { store, engine, expire } = engineWith(new FakeAdapter((_r, n) => answer(`fork-${n}`, 'answer 1')));
+    const parent = engine.ask('unit-1', anchor, 'q');
+    await engine.whenIdle();
+    const draft = engine.addDraft('unit-1', msgAnchor(answerOf(store, parent.id).id), 'child', parent.id);
+    expire();
+    expect(thread(store, draft.id).status).toBe('expired');
+    expect(() => engine.sendThread(draft.id)).toThrow(ConflictError);
   });
 
   it('a child on an expired turn must hang from an answer of its own parent', async () => {
@@ -1357,5 +1434,38 @@ describe('unit routes on an expired turn (issue #48)', () => {
     expect(child.json()).toMatchObject({ forkFromSessionId: engine.getThread(failed.id).sessionId, status: 'answering' });
     const file = await a.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: 'x.md' } });
     expect(file.statusCode).toBe(409);
+  });
+
+  it('POST /api/threads/:id/stop stops a child of an expired turn that has no session yet', async () => {
+    const store = new UnitStore();
+    const bus = new EventBus();
+    makeUnit(store);
+    const hold = deferred();
+    const engine = new ThreadEngine(
+      store,
+      bus,
+      {
+        claude: new FakeAdapter(async (_r, n) => {
+          if (n === 2) await hold.promise;
+          return answer(`fork-${n}`, `answer ${n}`);
+        }),
+      },
+      3,
+      { gitStatus: async () => null },
+    );
+    const a = buildApp({ store, token: 't', port: 4317, bus, engine });
+    const parent = engine.ask('unit-1', anchor, 'q');
+    await engine.whenIdle();
+    const answerId = engine.getThread(parent.id).messages.find((m) => m.role === 'assistant')!.id;
+    const child = engine.ask('unit-1', { ...anchor, sourceId: `msg:${answerId}` }, 'child', parent.id);
+    await new Promise((r) => setTimeout(r, 20));
+    announceSuperseded(supersedeOpenUnits(store, 'main-sess'), bus, engine);
+    const res = await a.inject({ method: 'POST', url: `/api/threads/${child.id}/stop`, headers });
+    expect(res.statusCode).toBe(202);
+    expect(res.json()).toMatchObject({ status: 'stopped', sessionId: null });
+    hold.resolve();
+    await engine.whenIdle();
+    expect(engine.getThread(child.id).status).toBe('stopped');
+    expect((await a.inject({ method: 'DELETE', url: `/api/threads/${child.id}`, headers })).statusCode).toBe(409);
   });
 });
