@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { buildApp } from '../../src/server/app.js';
 import { SVG_FRAME_HTML } from '../../src/server/svg-frame.js';
+import { FRAME_NAV_MESSAGE } from '../../src/shared/nav-message.js';
 import { UnitStore } from '../../src/server/store.js';
 
 const HOST = '127.0.0.1:4317';
@@ -64,6 +65,54 @@ describe('/svg-frame (isolated frame for scripted svg)', () => {
     expect(window.document.getElementById('plots')?.getAttribute('data-drawn')).toBe('yes');
     post('<svg xmlns="http://www.w3.org/2000/svg"><g id="second"/></svg>');
     expect(window.document.getElementById('second')).toBeNull();
+    window.close();
+  });
+
+  /** The frame at top level (its own parent), with the messages it posts collected. */
+  function frame() {
+    const dom = new JSDOM(SVG_FRAME_HTML, { runScripts: 'dangerously' });
+    const { window } = dom;
+    const posted: unknown[] = [];
+    window.addEventListener('message', (e) => {
+      if (typeof e.data !== 'string') posted.push(e.data);
+    });
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    return { window, posted, settle };
+  }
+
+  it('forwards the side buttons to the panel instead of navigating', async () => {
+    const { window, posted, settle } = frame();
+    const down = new window.MouseEvent('mousedown', { button: 4, cancelable: true });
+    window.document.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    const up = new window.MouseEvent('mouseup', { button: 3, cancelable: true });
+    window.document.dispatchEvent(up);
+    expect(up.defaultPrevented).toBe(true);
+    const left = new window.MouseEvent('mouseup', { button: 0, cancelable: true });
+    window.document.dispatchEvent(left);
+    expect(left.defaultPrevented).toBe(false);
+    await settle();
+    expect(posted).toEqual([{ type: FRAME_NAV_MESSAGE, direction: 'back' }]);
+    window.close();
+  });
+
+  it('forwards Alt+arrow and Cmd+bracket keys, swallowing repeats', async () => {
+    const { window, posted, settle } = frame();
+    const key = (init: Record<string, unknown>) => {
+      const e = new window.KeyboardEvent('keydown', { cancelable: true, ...init });
+      window.document.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(key({ altKey: true, key: 'ArrowRight' })).toBe(true);
+    expect(key({ metaKey: true, code: 'BracketLeft', key: '[' })).toBe(true);
+    expect(key({ altKey: true, key: 'ArrowLeft', repeat: true })).toBe(true);
+    expect(key({ key: 'ArrowLeft' })).toBe(false);
+    expect(key({ altKey: true, ctrlKey: true, key: 'ArrowLeft' })).toBe(false);
+    await settle();
+    expect(posted).toEqual([
+      { type: FRAME_NAV_MESSAGE, direction: 'forward' },
+      { type: FRAME_NAV_MESSAGE, direction: 'back' },
+    ]);
     window.close();
   });
 
