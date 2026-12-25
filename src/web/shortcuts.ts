@@ -9,6 +9,7 @@ export interface Shortcut {
 /** Every shortcut the panel has, in the order the list shows them. Each one is handled somewhere in src/web. */
 export const SHORTCUTS: readonly Shortcut[] = [
   { keys: ['Alt+S'], label: 'Switch conversation: hold Alt, click one, release Alt' },
+  { keys: ['Alt+←', 'Alt+→'], label: 'Go back or forward between tabs and jumps (also the mouse side buttons; Cmd+[ / Cmd+] on a Mac)' },
   { keys: ['Alt+[', 'Alt+]'], label: 'Make the reading column narrower or wider' },
   { keys: ['Alt+0'], label: 'Use the full reading width' },
   { keys: ['Ctrl+Enter'], label: 'Send the question or follow-up you are typing' },

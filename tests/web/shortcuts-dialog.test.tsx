@@ -25,6 +25,7 @@ describe('ShortcutsDialog', () => {
     const rows = [...dialog().querySelectorAll('.shortcuts-row')].map((r) => [[...r.querySelectorAll('kbd')].map((k) => k.textContent), r.querySelector('dd')!.textContent]);
     expect(rows).toEqual([
       [['Alt+S'], 'Switch conversation: hold Alt, click one, release Alt'],
+      [['Alt+←', 'Alt+→'], 'Go back or forward between tabs and jumps (also the mouse side buttons; Cmd+[ / Cmd+] on a Mac)'],
       [['Alt+[', 'Alt+]'], 'Make the reading column narrower or wider'],
       [['Alt+0'], 'Use the full reading width'],
       [['Ctrl+Enter'], 'Send the question or follow-up you are typing'],

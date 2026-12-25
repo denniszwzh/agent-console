@@ -331,7 +331,9 @@ export async function capture({ base, token, theme, outDir, browser: channel, st
       await scrollTo(page, '.turn-open figure.mermaid', 70);
       await sleep(300);
       await page.screenshot({ path: path.join(outDir, `reply-${theme}.png`) });
-      await page.getByRole('tab', { name: story.file.name, exact: true }).click();
+      // The tab's name is the file name, then its thread counts ("applyCoupon.ts 1 answered").
+      const escaped = story.file.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      await page.getByRole('tab', { name: new RegExp(`^${escaped}(\\s|$)`) }).click();
       await page.locator('.source:visible .thread').first().waitFor();
       await page.evaluate(() => [...document.querySelectorAll('.source .thread')].find((t) => t.offsetParent).scrollIntoView({ block: 'end' }));
       await sleep(600);

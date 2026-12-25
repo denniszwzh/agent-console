@@ -402,6 +402,10 @@ describe('threads and colour use', () => {
     expect(css('.turn-prompt', 'border-left')).toBe('3px solid var(--you)');
     expect(css('.you-label', 'background')).toBe('var(--you)');
   });
+  it('keeps the answering dot visible on the selected conversation tab, whose background is the accent', () => {
+    expect(css(".tab.tab-pinned[aria-selected='true']", 'background')).toBe('var(--accent)');
+    expect(css(".tab.tab-pinned[aria-selected='true'] .responding-dot", 'background')).toBe('var(--on-accent)');
+  });
   it('keeps amber for real warnings: answered threads and answering counts use the accent', () => {
     for (const sel of ['.status-pill.status-awaiting', '.tab-count']) {
       expect(css(sel, 'background')).toBe('var(--accent-soft)');

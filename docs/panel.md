@@ -83,6 +83,24 @@ superseded. Only the active turn can be reviewed: its changed files are tabs abo
 (the + button at the right end of the tab strip) belongs to it. Earlier turns are read-only; their changed files open
 as temporary tabs.
 
+The **Conversation** tab sits at the left of the tab strip, outside the part that scrolls, so it is always one click
+away. The file tabs right of it are ordered by your questions: the file you last asked about comes first, then the
+others you asked about, newest question first, then the files without questions in their usual order, then the
+earlier turns' tabs and the file previews. An answer arriving does not move a tab, only a question you send does. Each
+tab shows how many of its threads are answered (the number) and a pulsing dot while one is being answered; the
+Conversation tab counts the threads on the reply. When a new turn arrives, the files you asked about in the turn
+before stay open as its tabs, marked "(turn N)". Such a tab you never opened is closed when the next turn after that
+arrives; one you opened stays until you close it.
+
+The mouse's back and forward side buttons, and **Alt+Left** / **Alt+Right** (**Cmd+[** / **Cmd+]** on a Mac), move
+back and forward through the places you went to in this conversation, the way an editor's Go Back does: tab
+switches, opening a file or a link, and jumps to a thread (a notification card or a thread-bar count). Going back to
+the conversation returns to where you were reading. A tab closed since is skipped. While a conversation is shown, the
+keys and buttons do not make the browser leave the panel, also over a scripted SVG; while a question typed on a file
+tab is not sent yet, they do nothing, since leaving the tab would drop the text. The history starts again when you
+switch sessions or reload. The browser's own back button, touchpad swipes and the screens without a conversation
+(signing in, no session selected) are not part of it.
+
 When a reply or a thread's answer finishes while the panel is open, a card appears at the bottom right, just above
 the thread bar: click it to go there, or dismiss it. An action that fails (a file that cannot be added, a
 question the server refuses) shows a card with a red edge on top of the same stack. It stays until you dismiss it,
@@ -177,7 +195,8 @@ remote address keep their own. File tabs always use the full width.
 ## Keyboard shortcuts
 
 Press **?** (outside a text field) or the keyboard button at the right end of the conversation header to list the
-shortcuts: **Alt+S** (hold) for the quick switcher, **Alt+[**, **Alt+]** and **Alt+0** for the reading width,
+shortcuts: **Alt+S** (hold) for the quick switcher, **Alt+Left** / **Alt+Right** (or the mouse side buttons) to go
+back and forward between tabs and jumps, **Alt+[**, **Alt+]** and **Alt+0** for the reading width,
 **Ctrl+Enter** to send the question or follow-up you are typing, and **Esc** to cancel it or close a dialog. Esc or a
 click outside closes the list. The buttons these keys stand for say so in their tooltips. The list's **Take the tour**
 button starts the tour (see "Tour"); in the tour, **Right** / **Left** move between its steps and **Esc** closes it.

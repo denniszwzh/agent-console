@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { act } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { SourceTabs, type TabSpec } from '../../src/web/components/SourceTabs.js';
 
 const tabs: TabSpec[] = [
@@ -36,7 +36,7 @@ describe('SourceTabs overflow', () => {
     const { container, rerender } = render(<SourceTabs tabs={tabs} activeId="a" onSelect={() => {}} />);
     const el = list(container);
     setMetrics(el, { scrollWidth: 300, clientWidth: 100, scrollLeft: 0 });
-    rerender(<SourceTabs tabs={[tabs[0]!, { ...tabs[1]!, count: 2 }, tabs[2]!]} activeId="a" onSelect={() => {}} />);
+    rerender(<SourceTabs tabs={[tabs[0]!, { ...tabs[1]!, answered: 2 }, tabs[2]!]} activeId="a" onSelect={() => {}} />);
     expect(el.getAttribute('data-overflow')).toBe('end');
   });
 
@@ -136,5 +136,43 @@ describe('SourceTabs close button', () => {
   it('pin: is an icon button, so it gets the icon-button sizes', () => {
     const { container } = render(<SourceTabs tabs={[{ id: 'a', label: 'a.ts', closable: true, closeLabel: 'Close a.ts' }]} activeId="a" onSelect={() => {}} onClose={() => {}} />);
     expect(container.querySelector('.tab-close')!.classList.contains('icon-btn')).toBe(true);
+  });
+});
+
+describe('SourceTabs pinned tab and badges', () => {
+  afterEach(cleanup);
+  it('renders the pinned tab outside the scrolling list but in the same tablist', () => {
+    const { container, getByRole } = render(<SourceTabs pinned={{ id: 's', label: 'Conversation' }} tabs={tabs} activeId="s" onSelect={() => {}} />);
+    const pinned = getByRole('tab', { name: 'Conversation' });
+    expect(pinned.classList.contains('tab-pinned')).toBe(true);
+    expect(pinned.closest('.tab-list')).toBeNull();
+    expect(pinned.closest('[role="tablist"]')).toBe(list(container).closest('[role="tablist"]'));
+    expect(pinned.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('selects the pinned tab on click', () => {
+    let selected = '';
+    const { getByRole } = render(<SourceTabs pinned={{ id: 's', label: 'Conversation' }} tabs={tabs} activeId="a" onSelect={(id) => (selected = id)} />);
+    fireEvent.click(getByRole('tab', { name: 'Conversation' }));
+    expect(selected).toBe('s');
+  });
+
+  it('shows answered and answering badges', () => {
+    const { getByRole, container } = render(
+      <SourceTabs
+        tabs={[
+          { id: 'x', label: 'x.ts', answered: 3, answering: 1 },
+          { id: 'y', label: 'y.ts', answered: 0, answering: 2 },
+          { id: 'z', label: 'z.ts', answered: 2 },
+        ]}
+        activeId="x"
+        onSelect={() => {}}
+      />,
+    );
+    expect(getByRole('tab', { name: 'x.ts 3 answered, 1 being answered' })).toBeTruthy();
+    expect(getByRole('tab', { name: 'y.ts 2 being answered' })).toBeTruthy();
+    expect(getByRole('tab', { name: 'z.ts 2 answered' })).toBeTruthy();
+    expect(container.querySelectorAll('.tab-count')).toHaveLength(2);
+    expect(container.querySelectorAll('.tab-answering .responding-dot')).toHaveLength(2);
   });
 });

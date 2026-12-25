@@ -49,7 +49,7 @@ describe('isShortcutsKey', () => {
 
 describe('SHORTCUTS', () => {
   it('lists the shortcuts in the order of the spec', () => {
-    expect(SHORTCUTS.map((s) => s.keys)).toEqual([['Alt+S'], ['Alt+[', 'Alt+]'], ['Alt+0'], ['Ctrl+Enter'], ['Esc'], ['?']]);
+    expect(SHORTCUTS.map((s) => s.keys)).toEqual([['Alt+S'], ['Alt+←', 'Alt+→'], ['Alt+[', 'Alt+]'], ['Alt+0'], ['Ctrl+Enter'], ['Esc'], ['?']]);
   });
   it('pin: the reading-width keys it lists are the ones the panel handles', () => {
     const key = (code: string) => widthShortcut({ altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, code, key: '', target: document.body });

@@ -76,4 +76,7 @@ What a read-only fork may do, who can reach the panel, and which files it will s
 - `/svg-frame` is served without signing in, like the panel's own page: it holds no data. It runs the script of an SVG
   in a reply inside a sandboxed frame with an opaque origin (no cookies, no panel API, no network requests, no
   navigation to another host); see [Charts and diagrams](panel.md#charts-and-diagrams). Only open replies from agents whose input you are willing to
-  run in that frame.
+  run in that frame. The panel takes one message from the frame: "go back" or "go forward", sent when a mouse side
+  button or a back/forward key is pressed over it. The panel acts on it only while the pointer is over that frame
+  or the frame has the focus, and it only moves between the panel's own tabs, so an SVG script that sends it can do
+  no more than press the back button.

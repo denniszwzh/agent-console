@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { FRAME_NAV_MESSAGE } from '../shared/nav-message.js';
 
 /**
  * Isolated page for SVG that draws itself with script (Markdown.tsx shows such markup here, since an
@@ -24,12 +25,45 @@ export const SVG_FRAME_CSP = [
 // Takes the first string the parent posts and puts it in the body. innerHTML does not run <script>
 // elements, so each is replaced by a fresh copy, which does. (document.write would run them too, but
 // document.open/close fires another load event, which the panel takes as the frame navigating away.)
+// The mouse's side buttons and the browser's back/forward keys (Alt+Left/Right, Cmd+[ / Cmd+]) pressed over
+// the frame would make the browser leave the panel: they are swallowed here and handed to the panel, which
+// moves between its own tabs (src/web/nav-input.ts). That message is the only thing the panel takes from it.
 export const SVG_FRAME_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><title>SVG</title>
 <style>html,body{margin:0;background:#fff;overflow:hidden}svg{display:block;width:100%;height:auto}</style>
 </head>
 <body><script>
 (function () {
+  var NAV = ${JSON.stringify(FRAME_NAV_MESSAGE)};
+  function nav(direction) {
+    parent.postMessage({ type: NAV, direction: direction }, '*');
+  }
+  function sideButton(e) {
+    return e.button === 3 ? 'back' : e.button === 4 ? 'forward' : null;
+  }
+  function swallow(e) {
+    if (sideButton(e)) e.preventDefault();
+  }
+  addEventListener('mousedown', swallow, true);
+  addEventListener('auxclick', swallow, true);
+  addEventListener('mouseup', function (e) {
+    var d = sideButton(e);
+    if (!d) return;
+    e.preventDefault();
+    nav(d);
+  }, true);
+  addEventListener('keydown', function (e) {
+    if (e.isComposing || e.ctrlKey || e.shiftKey) return;
+    var d = null;
+    if (e.altKey && !e.metaKey) d = e.key === 'ArrowLeft' ? 'back' : e.key === 'ArrowRight' ? 'forward' : null;
+    else if (e.metaKey && !e.altKey) {
+      var k = e.code || e.key;
+      d = k === 'BracketLeft' || k === '[' ? 'back' : k === 'BracketRight' || k === ']' ? 'forward' : null;
+    }
+    if (!d) return;
+    e.preventDefault();
+    if (!e.repeat) nav(d);
+  }, true);
   var done = false;
   addEventListener('message', function (e) {
     if (done || e.source !== parent || typeof e.data !== 'string') return;

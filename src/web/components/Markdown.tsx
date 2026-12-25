@@ -166,7 +166,8 @@ function LocalImage({ node, alt }: { node?: any; alt?: string }) {
  * SVG that draws itself with script. An <img> never runs script, so it is shown in /svg-frame instead:
  * sandbox="allow-scripts" without allow-same-origin gives the frame an opaque origin (no cookies, no
  * panel API), and the frame's own CSP blocks fetches and forms. The markup is posted to it once it
- * loads; the panel never listens to the frame. A second load means the script navigated the frame
+ * loads. The only thing the panel takes from the frame is its back/forward message (side mouse buttons
+ * pressed over it; see nav-input.ts), which just moves between the panel's tabs. A second load means the script navigated the frame
  * (the panel's frame-src keeps that on this server): the frame is then removed for good.
  */
 function ScriptedSvg({ code }: { code: string }) {
