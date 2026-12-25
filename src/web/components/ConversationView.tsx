@@ -5,6 +5,8 @@ import { api, imageUrl } from '../api.js';
 import { OpenFileLinkContext } from '../file-link-context.js';
 import { basename, sessionTitle } from '../labels.js';
 import { latestFollowUp, threadChain, type FocusTarget } from '../notifications.js';
+import { removeTab, renameTab, startHistory, step, visit, type NavEntry, type NavHistory } from '../nav-history.js';
+import { useNavInput, type NavDirection } from '../nav-input.js';
 import { isPreviewId, previewLabel, usePreviewTabs, type LoadPreview, type PreviewTab } from '../preview-tabs.js';
 import { narrower, readingWidthStyle, rootRemPx, wider, widthShortcut, type ReadingWidth } from '../reading-width.js';
 import { anchorTop, nearBottom, topAnchor, type StreamAnchor } from '../scroll.js';
@@ -75,6 +77,12 @@ interface Props {
 
 const tabId = (unitId: string, sourceId: string) => `${unitId}:${sourceId}`;
 
+/** A question typed on a file tab and not sent yet: leaving the tab would lose it (its pane is unmounted). */
+function typingOnFileTab(): boolean {
+  const el = document.activeElement;
+  return (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && !!el.closest('.file-pane') && el.value.trim() !== '';
+}
+
 /** The badge counts of one tab. */
 function badges(unit: ReviewUnit, sourceId: string): Pick<TabSpec, 'answered' | 'answering'> {
   const { answered, answering } = sourceStats(unit, sourceId);
@@ -124,6 +132,10 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   firstRef.current = firstIndex;
   const reportRef = useRef(onAnchorChange);
   reportRef.current = onAnchorChange;
+  /** Where back and forward lead (mouse side buttons, Alt+Left / Alt+Right). */
+  const navRef = useRef<NavHistory>(startHistory(STREAM));
+  /** The tabs shown at the last render, so back and forward skip places whose tab is gone. */
+  const tabIdsRef = useRef<ReadonlySet<string>>(new Set([STREAM]));
 
   const setScroll = useCallback((top: number) => {
     const el = streamRef.current;
@@ -255,7 +267,33 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     setTemps((t) => (t.some((x) => x.id === id && x.auto) ? t.map((x) => (x.id === id ? { ...x, auto: undefined } : x)) : t));
   }, []);
 
-  const { previews, open: openFileLink, update: updatePreview, remove: removePreview, page: pagePreview } = usePreviewTabs(loadPreview, select, activeRef);
+  /** The place being shown, as a history entry: the tab, and on the conversation the reading position. */
+  const here = useCallback((): NavEntry => {
+    const tab = activeRef.current;
+    const el = streamRef.current;
+    if (tab !== STREAM || !el) return { tab };
+    return { tab, anchor: nearBottom(el) ? null : topAnchor(el) };
+  }, []);
+
+  /** Goes to a tab as a step back and forward can retrace; a jump within the conversation is one too. */
+  const go = useCallback(
+    (id: string, opts?: { jump?: boolean }) => {
+      navRef.current = visit(navRef.current, here(), { tab: id }, { ...opts, streamTab: STREAM });
+      select(id);
+    },
+    [here, select],
+  );
+
+  /** A preview folded into another tab of the same file: the same place under the other tab's id. */
+  const onMerge = useCallback(
+    (from: string, to: string) => {
+      navRef.current = renameTab(navRef.current, from, to);
+      if (activeRef.current === from) select(to);
+    },
+    [select],
+  );
+
+  const { previews, open: openFileLink, update: updatePreview, remove: removePreview, page: pagePreview } = usePreviewTabs(loadPreview, go, onMerge);
   /**
    * A file "Add to review" put in a unit's review: its tab is selected once it shows up. `units` is
    * the list seen when it was set; the first newer list decides (shown, or given up).
@@ -267,8 +305,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   useEffect(() => {
     if (!latest || awaitingFile.current === null || fileCount <= awaitingFile.current) return;
     awaitingFile.current = null;
-    select(tabId(latest.id, latest.files[fileCount - 1].id));
-  }, [fileCount, latest, select]);
+    go(tabId(latest.id, latest.files[fileCount - 1].id));
+  }, [fileCount, latest, go]);
 
   const onScroll = () => {
     const el = streamRef.current;
@@ -387,17 +425,18 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const unitsRef = useRef(units);
   unitsRef.current = units;
 
-  const onOpenFile = useCallback(
-    (unitId: string, sourceId: string) => {
+  const openTab = useCallback(
+    (unitId: string, sourceId: string, opts?: { jump?: boolean }) => {
       const id = tabId(unitId, sourceId);
       if (unitId !== lastId.current) {
         const turnNumber = unitsRef.current.findIndex((u) => u.id === unitId) + 1;
         setTemps((t) => (t.some((x) => x.id === id) ? t : [...t, { id, unitId, sourceId, turnNumber }]));
       }
-      select(id);
+      go(id, opts);
     },
-    [select],
+    [go],
   );
+  const onOpenFile = useCallback((unitId: string, sourceId: string) => openTab(unitId, sourceId), [openTab]);
 
   // A notification was clicked: it is a jump like the thread bar's chips.
   const focusSeq = focus?.seq;
@@ -417,8 +456,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     const unit = list[index];
     const thread = jump.threadId ? unit.threads.find((t) => t.id === jump.threadId) : undefined;
     const root = thread ? rootSourceId(unit, thread) : unit.reply.id;
-    if (root === unit.reply.id) select(STREAM);
-    else onOpenFile(unit.id, root);
+    if (root === unit.reply.id) go(STREAM, { jump: true });
+    else openTab(unit.id, root, { jump: true });
     if (index === list.length - 1) setNewTurn(false);
     if (index < firstRef.current) setFirstIndex(index);
     if (thread) setReveal({ threadIds: new Set(threadChain(unit, thread.id)), seq: jump.seq });
@@ -492,8 +531,47 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const close = (id: string) => {
     if (isPreviewId(id)) removePreview(id);
     else setTemps((t) => t.filter((x) => x.id !== id));
-    if (active === id) setActive(STREAM);
+    let h = removeTab(navRef.current, id);
+    if (activeRef.current === id) {
+      // Back on the conversation: the nearest place on it before this one, so the places ahead stay.
+      let i = h.index;
+      while (i >= 0 && h.entries[i].tab !== STREAM) i--;
+      h = i >= 0 ? { ...h, index: i } : visit(h, h.entries[h.index], { tab: STREAM }, { streamTab: STREAM });
+      select(STREAM);
+    }
+    navRef.current = h;
   };
+
+  /** Back or forward: to the place before or after this one, skipping tabs closed since. */
+  const navigate = useCallback(
+    (dir: NavDirection) => {
+      if (typingOnFileTab()) return;
+      const res = step(navRef.current, here(), dir === 'back' ? -1 : 1, (t) => tabIdsRef.current.has(t));
+      if (!res) return;
+      navRef.current = res.history;
+      // A jump still looking for its target would move the view after this.
+      setJump(null);
+      const { entry } = res;
+      if (entry.tab !== STREAM) {
+        select(entry.tab);
+        return;
+      }
+      if (entry.anchor !== undefined) {
+        pinned.current = entry.anchor ?? 'bottom';
+        focusPin.current = null;
+      }
+      if (activeRef.current !== STREAM) {
+        // The switch back puts the pin (or the saved position) in place.
+        select(STREAM);
+        return;
+      }
+      if (pinned.current) applyPin();
+      // Moved without the reader scrolling: still remember the place for a reload.
+      if (!anchorTimer.current) anchorTimer.current = setTimeout(report, ANCHOR_THROTTLE_MS);
+    },
+    [here, select, applyPin, report],
+  );
+  useNavInput(navigate);
 
   const byId = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
   const pinnedTab: TabSpec = { id: STREAM, label: 'Conversation', ...(latest ? badges(latest, latest.reply.id) : {}) };
@@ -515,6 +593,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     items.push({ id: p.id, label, title: p.data?.absolutePath ?? p.target.path, closable: true, closeLabel: `Close ${label}`, group: 'preview', lastAsked: null });
   }
   const tabs: TabSpec[] = orderTabs(items);
+  tabIdsRef.current = new Set([STREAM, ...tabs.map((t) => t.id)]);
 
   // The preview or file shown in the file pane, if one of their tabs is active.
   const activePreview = isPreviewId(active) ? previews.find((p) => p.id === active) : undefined;
@@ -551,9 +630,9 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     }
     setPendingTab(null);
     // A newer turn arrived meanwhile: the file is part of an earlier turn's review now.
-    if (pendingTab.unitId !== latest?.id) onOpenFile(pendingTab.unitId, pendingTab.sourceId);
-    else select(pendingId);
-  }, [pendingTab, pendingId, pendingListed, units, latest?.id, onOpenFile, select]);
+    if (pendingTab.unitId !== latest?.id) openTab(pendingTab.unitId, pendingTab.sourceId);
+    else go(pendingId);
+  }, [pendingTab, pendingId, pendingListed, units, latest?.id, openTab, go]);
 
   const canReview = latest?.status === 'open';
   const addToReview = (p: PreviewTab, unit: ReviewUnit, path: string) => {
@@ -605,7 +684,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
             pinned={pinnedTab}
             tabs={tabs}
             activeId={showingStream ? STREAM : active}
-            onSelect={select}
+            onSelect={go}
             onClose={close}
             leading={navToggle}
             trailing={

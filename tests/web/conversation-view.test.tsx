@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import type { ReadingWidth } from '../../src/web/reading-width.js';
 import { ConversationView } from '../../src/web/components/ConversationView.js';
@@ -1019,5 +1019,135 @@ describe('ConversationView thread-bar chips', () => {
     fireEvent.click(screen.getByRole('button', { name: '1 answered' }));
     await frames();
     expect(scrolled.length).toBe(before + 1);
+  });
+});
+
+describe('ConversationView navigation history', () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  const back = () => fireEvent.mouseUp(window, { button: 3 });
+  const forward = () => fireEvent.mouseUp(window, { button: 4 });
+  const selected = () => screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')?.getAttribute('aria-label');
+  const withFiles = (units: ReviewUnit[], ...names: string[]) => {
+    units[units.length - 1].files = names.map((n) => ({ id: n, kind: 'file' as const, path: `${n}.ts`, content: 'x', blocks: [] }));
+    return units;
+  };
+
+  it('side buttons move back and forward between tabs', () => {
+    view(withFiles(turns(1), 'a', 'b'));
+    fireEvent.click(screen.getByRole('tab', { name: 'a.ts' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'b.ts' }));
+    back();
+    expect(selected()).toBe('a.ts');
+    back();
+    expect(selected()).toBe('Conversation');
+    forward();
+    expect(selected()).toBe('a.ts');
+  });
+
+  it('Alt+Left at the start is swallowed and changes nothing', () => {
+    view(withFiles(turns(1), 'a'));
+    const e = createEvent.keyDown(window, { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true });
+    fireEvent(window, e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(selected()).toBe('Conversation');
+    fireEvent.click(screen.getByRole('tab', { name: 'a.ts' }));
+    fireEvent.keyDown(window, { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true });
+    expect(selected()).toBe('Conversation');
+  });
+
+  it('back returns the conversation to where it was', () => {
+    view(withFiles(turns(10), 'a'));
+    scrollTo(420);
+    fireEvent.click(screen.getByRole('tab', { name: 'a.ts' }));
+    back();
+    expect(selected()).toBe('Conversation');
+    expect(stream().scrollTop).toBe(420);
+  });
+
+  it('a thread-bar jump is a step back', async () => {
+    view(withThread(turns(10)));
+    scrollTo(120);
+    fireEvent.click(screen.getByRole('button', { name: '1 answered' }));
+    await frames();
+    scrollTo(250);
+    back();
+    expect(stream().scrollTop).toBe(120);
+    forward();
+    expect(stream().scrollTop).toBe(250);
+  });
+
+  it('back after a new turn keeps the reading place', () => {
+    const units = withFiles(turns(10), 'a');
+    const { rerender } = view(units);
+    scrollTo(420);
+    fireEvent.click(screen.getByRole('tab', { name: 'a.ts' }));
+    const next = [...units.slice(0, 9), { ...units[9], status: 'stale' as const }, turn(10, { status: 'open' })];
+    rerender(<ConversationView session={session} units={next} actionsFor={actionsFor} />);
+    expect(selected()).toBe('a.ts (turn 10)');
+    back();
+    expect(selected()).toBe('Conversation');
+    expect(stream().scrollTop).toBe(420);
+  });
+
+  it('closed tabs are skipped', () => {
+    const units = withFiles(turns(2), 'a');
+    units[0].files = [{ id: 'old-f', kind: 'file', path: 'docs/old.md', content: '# Old', blocks: [] }];
+    view(units);
+    fireEvent.click(screen.getByRole('button', { name: 'old.md' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'a.ts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close old.md' }));
+    back();
+    expect(selected()).toBe('Conversation');
+  });
+
+  it('closing the tab you are on returns to the conversation as a step', () => {
+    const units = turns(2);
+    units[0].files = [{ id: 'old-f', kind: 'file', path: 'docs/old.md', content: '# Old', blocks: [] }];
+    view(units);
+    fireEvent.click(screen.getByRole('button', { name: 'old.md' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close old.md' }));
+    expect(selected()).toBe('Conversation');
+    forward();
+    expect(selected()).toBe('Conversation');
+    back();
+    expect(selected()).toBe('Conversation');
+  });
+
+  it('a preview merged into an open tab is one step', async () => {
+    const preview = (absolutePath: string): FilePreview => ({ path: absolutePath, absolutePath, key: 'c:/work/src/a.ts', content: 'one\ntwo\nthree\nfour\nfive', startLine: 1, lineCount: 5 });
+    const loadPreview = vi.fn(async (_u: string, _s: string, href: string) => preview(href.startsWith('src/') ? 'C:/work/src/a.ts' : 'C:/work/SRC/A.ts'));
+    const content = 'See [a](src/a.ts:2) and [b](./SRC/A.ts:5)';
+    view([turn(0, { status: 'open', reply: { id: 'reply-1', kind: 'reply', content, blocks: splitBlocks(content, 'markdown') } })], { loadPreview });
+    const clickLink = async (i: number) => {
+      await act(async () => {
+        fireEvent.click(document.querySelectorAll<HTMLElement>('.stream button.file-link')[i]);
+      });
+    };
+    await clickLink(0);
+    fireEvent.click(screen.getByRole('tab', { name: /Conversation/ }));
+    await clickLink(1);
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    back();
+    expect(selected()).toBe('Conversation');
+    back();
+    expect(selected()).toMatch(/^A?a?\.ts:\d$/i);
+    back();
+    expect(selected()).toBe('Conversation');
+  });
+
+  it('does not leave a file tab with an unsent question', () => {
+    view(withFiles(turns(1), 'a'));
+    fireEvent.click(screen.getByRole('tab', { name: 'a.ts' }));
+    const box = document.createElement('textarea');
+    document.querySelector('.file-pane')!.append(box);
+    box.value = 'half a question';
+    box.focus();
+    back();
+    expect(selected()).toBe('a.ts');
+    box.value = ' ';
+    back();
+    expect(selected()).toBe('Conversation');
   });
 });

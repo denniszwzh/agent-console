@@ -44,16 +44,18 @@ export function previewLabel(p: PreviewTab): string {
 }
 
 /**
- * The preview tabs of one conversation. `open` keeps the same identity, so the file-link context does
- * not re-render every block; it opens a tab at once and, once the file has loaded, folds it into an
- * existing tab for the same file (by the server's key).
+ * The preview tabs of one conversation. `open` keeps the same identity (as long as `show` does), so the
+ * file-link context does not re-render every block; it shows a tab at once and, once the file has loaded,
+ * folds it into an existing tab for the same file (by the server's key), telling `onMerge(from, to)`.
  */
-export function usePreviewTabs(load: LoadPreview, select: (id: string) => void, activeRef: { readonly current: string }) {
+export function usePreviewTabs(load: LoadPreview, show: (id: string) => void, onMerge: (from: string, to: string) => void) {
   const [previews, setPreviews] = useState<PreviewTab[]>([]);
   // The list as last changed, read by callbacks that finish after a render or two.
   const listRef = useRef(previews);
   const loadRef = useRef(load);
   loadRef.current = load;
+  const mergeRef = useRef(onMerge);
+  mergeRef.current = onMerge;
   const seq = useRef(0);
   const pageSeq = useRef(0);
 
@@ -72,13 +74,13 @@ export function usePreviewTabs(load: LoadPreview, select: (id: string) => void, 
       // The same link is still loading or failed: show that tab (retrying a failure) instead of another.
       const pending = listRef.current.find((p) => p.key === key && p.data === null);
       if (pending && !pending.error) {
-        select(pending.id);
+        show(pending.id);
         return;
       }
       const id = pending?.id ?? `${PREVIEW_PREFIX}${++seq.current}`;
       const tab: PreviewTab = { id, key, unitId: t.unitId, sourceId: t.sourceId, href: t.href, target: t.ref, data: null };
       change((list) => (pending ? list.map((p) => (p.id === id ? tab : p)) : [...list, tab]));
-      select(id);
+      show(id);
       loadRef.current(t.unitId, t.sourceId, t.href).then(
         (data) => {
           // Closed while loading.
@@ -98,12 +100,12 @@ export function usePreviewTabs(load: LoadPreview, select: (id: string) => void, 
                   : p,
               ),
           );
-          if (activeRef.current === id) select(same.id);
+          mergeRef.current(id, same.id);
         },
         (e: unknown) => update(id, { error: e instanceof Error ? e.message : String(e) }),
       );
     },
-    [change, update, select, activeRef],
+    [change, update, show],
   );
 
   /** Loads another window of a loaded tab's file in its place; a newer request or link wins over this one. */
