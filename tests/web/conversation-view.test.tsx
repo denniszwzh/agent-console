@@ -128,7 +128,7 @@ describe('ConversationView', () => {
     expect(barH()).toBe('');
   });
 
-  it("tabs list the latest turn's files with the threads still being answered", () => {
+  it('tabs show answered and answering counts per source', () => {
     const unit = turn(0, { status: 'open' });
     unit.files = [{ id: 'f1', kind: 'file', path: 'src/x.ts', content: 'line one', blocks: [], language: 'ts' }];
     unit.threads = [
@@ -139,8 +139,72 @@ describe('ConversationView', () => {
       makeThread('t5', { ...anchorOn(unit), sourceId: 'f1' }),
     ];
     view([unit]);
-    expect(screen.getByRole('tab', { name: /Conversation\s*1/ })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /x\.ts\s*2/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Conversation 1 answered, 1 being answered' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'x.ts 1 answered, 2 being answered' })).toBeTruthy();
+  });
+
+  it('pins the conversation tab before the scrolling list', () => {
+    const unit = turn(0, { status: 'open' });
+    unit.files = [{ id: 'f1', kind: 'file', path: 'a.ts', content: 'x', blocks: [] }];
+    view([unit]);
+    const pinned = screen.getByRole('tab', { name: /Conversation/ });
+    expect(pinned.classList.contains('tab-pinned')).toBe(true);
+    expect(pinned.closest('.tab-list')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'a.ts' }).closest('.tab-list')).not.toBeNull();
+  });
+
+  it('orders file tabs by the latest question', () => {
+    const unit = turn(0, { status: 'open' });
+    unit.files = ['a', 'b', 'c'].map((n) => ({ id: n, kind: 'file' as const, path: `${n}.ts`, content: 'x', blocks: [] }));
+    const asked = (id: string, sourceId: string, at: string) =>
+      makeThread(id, { ...anchorOn(unit), sourceId }, { unitId: unit.id, messages: [{ id: `${id}-q`, role: 'user', content: 'Q?', createdAt: at }] });
+    unit.threads = [asked('t1', 'b', '2026-12-01T00:00:00Z'), asked('t2', 'c', '2026-12-02T00:00:00Z')];
+    view([unit]);
+    const names = screen.getAllByRole('tab').map((t) => t.getAttribute('aria-label') ?? '');
+    expect(names.map((n) => n.split(' ')[0])).toEqual(['Conversation', 'c.ts', 'b.ts', 'a.ts']);
+  });
+
+  const twoFiles = (u: ReviewUnit, askedOn: string | null) => {
+    u.files = ['a', 'b'].map((n) => ({ id: n, kind: 'file' as const, path: `${n}.ts`, content: 'x', blocks: [] }));
+    u.threads = askedOn ? [makeThread('t1', { ...anchorOn(u), sourceId: askedOn }, { unitId: u.id })] : [];
+    return u;
+  };
+
+  it("keeps the previous turn's asked files as turn tabs when a new turn arrives", () => {
+    const u0 = twoFiles(turn(0, { status: 'open' }), 'a');
+    const { rerender } = view([u0]);
+    rerender(<ConversationView session={session} units={[{ ...u0, status: 'stale' }, turn(1, { status: 'open' })]} actionsFor={actionsFor} />);
+    expect(screen.getByRole('tab', { name: /^a\.ts \(turn 1\)/ })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /^b\.ts/ })).toBeNull();
+  });
+
+  it('keeps the file being read across a new turn even without questions', () => {
+    const u0 = twoFiles(turn(0, { status: 'open' }), 'a');
+    const { rerender } = view([u0]);
+    fireEvent.click(screen.getByRole('tab', { name: 'b.ts' }));
+    rerender(<ConversationView session={session} units={[{ ...u0, status: 'stale' }, turn(1, { status: 'open' })]} actionsFor={actionsFor} />);
+    expect(screen.getByRole('tab', { name: /^b\.ts \(turn 1\)/ }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('drops auto-kept turn tabs that were never opened when the next turn arrives', () => {
+    const u0 = twoFiles(turn(0, { status: 'open' }), 'a');
+    const { rerender } = view([u0]);
+    const u1 = turn(1, { status: 'open' });
+    rerender(<ConversationView session={session} units={[{ ...u0, status: 'stale' }, u1]} actionsFor={actionsFor} />);
+    expect(screen.getByRole('tab', { name: /^a\.ts \(turn 1\)/ })).toBeTruthy();
+    rerender(<ConversationView session={session} units={[{ ...u0, status: 'stale' }, { ...u1, status: 'stale' }, turn(2, { status: 'open' })]} actionsFor={actionsFor} />);
+    expect(screen.queryByRole('tab', { name: /^a\.ts/ })).toBeNull();
+  });
+
+  it('keeps an auto-kept turn tab once it was opened', () => {
+    const u0 = twoFiles(turn(0, { status: 'open' }), 'a');
+    const { rerender } = view([u0]);
+    const u1 = turn(1, { status: 'open' });
+    rerender(<ConversationView session={session} units={[{ ...u0, status: 'stale' }, u1]} actionsFor={actionsFor} />);
+    fireEvent.click(screen.getByRole('tab', { name: /^a\.ts \(turn 1\)/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Conversation/ }));
+    rerender(<ConversationView session={session} units={[{ ...u0, status: 'stale' }, { ...u1, status: 'stale' }, turn(2, { status: 'open' })]} actionsFor={actionsFor} />);
+    expect(screen.getByRole('tab', { name: /^a\.ts \(turn 1\)/ })).toBeTruthy();
   });
 
   it('marks guessed files on their tab and explains how they were found', () => {

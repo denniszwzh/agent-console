@@ -8,6 +8,7 @@ import { latestFollowUp, threadChain, type FocusTarget } from '../notifications.
 import { isPreviewId, previewLabel, usePreviewTabs, type LoadPreview, type PreviewTab } from '../preview-tabs.js';
 import { narrower, readingWidthStyle, rootRemPx, wider, widthShortcut, type ReadingWidth } from '../reading-width.js';
 import { anchorTop, nearBottom, topAnchor, type StreamAnchor } from '../scroll.js';
+import { askedFileIds, orderTabs, sourceStats, type OrderItem } from '../tab-order.js';
 import { RevealContext, UnitProvider, rootSourceId, type Reveal, type UnitActions } from '../unit-context.js';
 import { ThreadBar } from './ThreadBar.js';
 import { FilePreviewView } from './FilePreview.js';
@@ -36,6 +37,8 @@ interface TempTab {
   unitId: string;
   sourceId: string;
   turnNumber: number;
+  /** Kept by itself at a new turn (a file asked about); dropped at the next one unless the reader opened it. */
+  auto?: boolean;
 }
 
 /** A place to go to: a clicked notification (the focus prop) or a thread-bar chip. */
@@ -72,9 +75,10 @@ interface Props {
 
 const tabId = (unitId: string, sourceId: string) => `${unitId}:${sourceId}`;
 
-/** Threads under one tab whose fork is answering right now. */
-function openCount(unit: ReviewUnit, sourceId: string): number {
-  return unit.threads.filter((t) => t.status === 'answering' && rootSourceId(unit, t) === sourceId).length;
+/** The badge counts of one tab. */
+function badges(unit: ReviewUnit, sourceId: string): Pick<TabSpec, 'answered' | 'answering'> {
+  const { answered, answering } = sourceStats(unit, sourceId);
+  return { answered, answering };
 }
 
 /**
@@ -189,11 +193,18 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     if (latest?.id === previous) return;
     lastId.current = latest?.id;
     const cur = activeRef.current;
-    if (cur !== STREAM && !isPreviewId(cur) && previous && cur.startsWith(`${previous}:`)) {
+    const prevIndex = previous ? units.findIndex((u) => u.id === previous) : -1;
+    if (previous && prevIndex >= 0) {
+      const turnNumber = prevIndex + 1;
+      const kept: TempTab[] = [];
       // The file tab being read belonged to the previous turn: keep it open as that turn's tab.
-      const sourceId = cur.slice(previous.length + 1);
-      const turnNumber = units.findIndex((u) => u.id === previous) + 1;
-      setTemps((t) => (t.some((x) => x.id === cur) ? t : [...t, { id: cur, unitId: previous, sourceId, turnNumber }]));
+      if (cur !== STREAM && !isPreviewId(cur) && cur.startsWith(`${previous}:`)) kept.push({ id: cur, unitId: previous, sourceId: cur.slice(previous.length + 1), turnNumber });
+      // So do the files asked about in it, until the turn after next unless the reader opens them.
+      for (const sourceId of askedFileIds(units[prevIndex])) kept.push({ id: tabId(previous, sourceId), unitId: previous, sourceId, turnNumber, auto: true });
+      setTemps((t) => {
+        const left = t.filter((x) => !x.auto || x.id === cur);
+        return [...left, ...kept.filter((k, i) => !left.some((x) => x.id === k.id) && kept.findIndex((y) => y.id === k.id) === i)];
+      });
     }
     if (pinned.current === 'bottom' || atBottom.current) {
       pinned.current = 'bottom';
@@ -240,6 +251,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     // Set now, not on the next render, so callers (the preview-tab merge) see the switch at once.
     activeRef.current = id;
     setActive(id);
+    // A turn tab the reader opened stays until they close it.
+    setTemps((t) => (t.some((x) => x.id === id && x.auto) ? t.map((x) => (x.id === id ? { ...x, auto: undefined } : x)) : t));
   }, []);
 
   const { previews, open: openFileLink, update: updatePreview, remove: removePreview, page: pagePreview } = usePreviewTabs(loadPreview, select, activeRef);
@@ -483,26 +496,30 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   };
 
   const byId = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
-  const tabs: TabSpec[] = [{ id: STREAM, label: 'Conversation', count: latest ? openCount(latest, latest.reply.id) : 0 }];
+  const pinnedTab: TabSpec = { id: STREAM, label: 'Conversation', ...(latest ? badges(latest, latest.reply.id) : {}) };
+  const items: (TabSpec & OrderItem)[] = [];
   for (const f of latest?.files ?? []) {
-    tabs.push({ id: tabId(latest!.id, f.id), label: basename(f.path ?? 'file'), title: f.path, count: openCount(latest!, f.id), guess: f.detectedBy === 'mtime' });
+    const stats = sourceStats(latest!, f.id);
+    items.push({ id: tabId(latest!.id, f.id), label: basename(f.path ?? 'file'), title: f.path, ...badges(latest!, f.id), guess: f.detectedBy === 'mtime', group: 'latest', lastAsked: stats.lastAsked });
   }
   for (const t of temps) {
     if (t.unitId === latest?.id) continue;
-    const f = byId.get(t.unitId)?.files.find((x) => x.id === t.sourceId);
-    if (!f) continue;
+    const unit = byId.get(t.unitId);
+    const f = unit?.files.find((x) => x.id === t.sourceId);
+    if (!unit || !f) continue;
     const name = basename(f.path ?? 'file');
-    tabs.push({ id: t.id, label: `${name} (turn ${t.turnNumber})`, title: f.path, closable: true, closeLabel: `Close ${name}` });
+    items.push({ id: t.id, label: `${name} (turn ${t.turnNumber})`, title: f.path, ...badges(unit, f.id), closable: true, closeLabel: `Close ${name}`, group: 'temp', lastAsked: sourceStats(unit, f.id).lastAsked });
   }
   for (const p of previews) {
     const label = previewLabel(p);
-    tabs.push({ id: p.id, label, title: p.data?.absolutePath ?? p.target.path, closable: true, closeLabel: `Close ${label}` });
+    items.push({ id: p.id, label, title: p.data?.absolutePath ?? p.target.path, closable: true, closeLabel: `Close ${label}`, group: 'preview', lastAsked: null });
   }
+  const tabs: TabSpec[] = orderTabs(items);
 
   // The preview or file shown in the file pane, if one of their tabs is active.
   const activePreview = isPreviewId(active) ? previews.find((p) => p.id === active) : undefined;
   let file: { unit: ReviewUnit; sourceId: string } | null = null;
-  if (active !== STREAM && !isPreviewId(active) && tabs.some((t) => t.id === active)) {
+  if (active !== STREAM && !isPreviewId(active) && items.some((t) => t.id === active)) {
     const sep = active.indexOf(':');
     const unit = byId.get(active.slice(0, sep));
     if (unit) file = { unit, sourceId: active.slice(sep + 1) };
@@ -585,6 +602,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
             )}
           </header>
           <SourceTabs
+            pinned={pinnedTab}
             tabs={tabs}
             activeId={showingStream ? STREAM : active}
             onSelect={select}

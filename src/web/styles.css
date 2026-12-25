@@ -898,6 +898,12 @@ body.sidebar-resizing {
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
+.tab-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35rem;
+  min-width: 0;
+}
 .tab-list {
   display: flex;
   gap: 0.15rem;
@@ -935,6 +941,39 @@ body.sidebar-resizing {
   color: var(--text);
   border-bottom-color: var(--accent);
   font-weight: 600;
+}
+/* The main conversation: always in view at the left, marked as the place to return to. */
+.tab.tab-pinned {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.25rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--accent-faint);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.tab.tab-pinned:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.tab.tab-pinned[aria-selected='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.tab.tab-pinned[aria-selected='true'] .tab-count {
+  background: var(--on-accent);
+  color: var(--accent-strong);
+}
+.tab-answering {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.3rem;
+  vertical-align: middle;
 }
 .tab-count {
   margin-left: 0.15rem;
