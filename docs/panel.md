@@ -54,13 +54,17 @@ works only while the panel's browser tab has focus.
 
 ## Sidebar groups and the conversation view
 
-The sidebar groups sessions by project. A session's project is the folder holding its `.git`; a git worktree (including
-Claude Code's `.claude/worktrees/<name>`, even after it was deleted) is listed under its main repository with the
-worktree name on its second line. Groups are ordered the way you arranged them; projects you have not placed yet
-sit on top, newest reply first. Each group can be collapsed (the panel remembers it). Claude sessions are marked in
-orange, Codex sessions in green. Each session shows how long ago it last changed (hover over it for the exact time);
-the selected one is tinted with a bar at its left edge. A long worktree name wraps in the list, so it can always be
-read in full.
+The sidebar groups sessions by project. The project comes from the folder the conversation started in (the first working
+directory in its transcript), so a later `cd` into a scratch folder or another repository does not move the session. It
+is the folder holding that folder's `.git`, or the folder itself outside git; a git worktree (including Claude Code's
+`.claude/worktrees/<name>`, even after it was deleted) is listed under its main repository with the worktree name on its
+second line. When the session moved within one project, the name is that of the worktree its newest turn ended in, if
+any. If the transcript cannot be read or gives no start folder, or that folder was deleted and its repository is
+unknown, the folder of the newest turn is used instead. Groups are ordered the way you arranged them; projects you have
+not placed yet sit on top, newest reply first. Each group can be collapsed (the panel remembers it). Claude sessions are
+marked in orange, Codex sessions in green. Each session shows how long ago it last changed (hover over it for the exact
+time); the selected one is tinted with a bar at its left edge. A long worktree name wraps in the list, so it can always
+be read in full.
 
 The toolbar above the list has a day menu (by default 1, 3, 7, 14 or 30 days, or all time) that hides conversations
 with no change in that period, together with projects left empty by it. A conversation that is responding, selected,

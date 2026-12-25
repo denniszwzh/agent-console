@@ -7,7 +7,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { UnitStore } from './store.js';
 import { EventBus } from './events.js';
-import { projectOf } from './project.js';
+import { sessionProjectOf } from './project.js';
 import { ActivityTracker } from './activity.js';
 import { registerHookRoutes, type TurnScanner } from './routes/hooks.js';
 import { registerUnitRoutes } from './routes/units.js';
@@ -125,10 +125,12 @@ function listSessions(store: UnitStore, activity: ActivityTracker, meta: Session
     .filter((a) => !known.has(a.sessionId))
     .map((a) => ({ sessionId: a.sessionId, agent: a.agent, cwd: a.cwd, lastActivity: a.since }));
   return [...fresh, ...replied].map((s) => {
-    const project = projectOf(s.cwd);
+    const transcript = store.transcriptPathFor(s.sessionId) ?? activity.transcriptPathFor(s.sessionId);
+    const { startCwd, ...described } = meta.describe(s.agent, s.sessionId, transcript);
+    const project = sessionProjectOf(startCwd, s.cwd);
     return {
       ...s,
-      ...meta.describe(s.agent, s.sessionId, store.transcriptPathFor(s.sessionId) ?? activity.transcriptPathFor(s.sessionId)),
+      ...described,
       ...(project ? { project } : {}),
     };
   });
