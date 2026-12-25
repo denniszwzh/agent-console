@@ -79,11 +79,13 @@ describe('supersede', () => {
     const bus = new EventBus();
     const events: unknown[] = [];
     bus.subscribe((e) => events.push(e));
-    const abortUnitRuns = vi.fn();
-    const forks = { isForkSession: () => false, abortUnitRuns };
+    const abortThreadRuns = vi.fn();
+    const forks = { isForkSession: () => false, abortThreadRuns };
 
-    announceSuperseded([makeUnit('a', 'stale'), makeUnit('b', 'stale')], bus, forks);
-    expect(abortUnitRuns.mock.calls).toEqual([['a'], ['b']]);
+    const b = makeUnit('b', 'stale', [makeThread('t1', 'expired'), makeThread('t2', 'answering'), makeThread('t3', 'awaiting')]);
+    announceSuperseded([makeUnit('a', 'stale'), b], bus, forks);
+    // Only the expired threads' runs end; one still answering in its own fork session keeps running.
+    expect(abortThreadRuns.mock.calls).toEqual([[[]], [['t1']]]);
     expect(events).toEqual([
       { type: 'unit.updated', unitId: 'a', sessionId: 's1' },
       { type: 'unit.updated', unitId: 'b', sessionId: 's1' },

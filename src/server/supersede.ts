@@ -22,10 +22,13 @@ export function supersedeOpenUnits(store: UnitStore, sessionId: string): ReviewU
   return staled;
 }
 
-/** Aborts the fork runs of the superseded units' expired threads and tells the panel they changed. */
+/**
+ * Aborts the fork runs of the superseded units' expired threads and tells the panel they changed. Which threads
+ * expired is read from the units as supersedeOpenUnits left them: a run may record its session id in between.
+ */
 export function announceSuperseded(units: ReviewUnit[], bus: EventBus, forks?: ForkRegistry): void {
   for (const unit of units) {
-    forks?.abortUnitRuns?.(unit.id);
+    forks?.abortThreadRuns?.(unit.threads.filter((t) => t.status === 'expired').map((t) => t.id));
     bus.emit({ type: 'unit.updated', unitId: unit.id, sessionId: unit.sessionId });
   }
 }

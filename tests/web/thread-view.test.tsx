@@ -126,6 +126,18 @@ describe('ThreadView', () => {
     expect(actions.retry).toHaveBeenCalledWith('t1');
   });
 
+  it('a question asked or still answering on an expired turn starts open; its other threads start folded', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const asked = makeThread('t1', anchorOn(unit), { status: 'answering', parentThreadId: 'p', forkFromSessionId: 'fork-p', sessionId: null });
+    unit.threads = [asked];
+    renderInUnit(<ThreadView thread={asked} />, unit);
+    expect(document.querySelector('.thread-toggle')!.getAttribute('aria-expanded')).toBe('true');
+    cleanup();
+    const answered = makeThread('t2', anchorOn(unit));
+    renderInUnit(<ThreadView thread={answered} />, { ...unit, threads: [answered] });
+    expect(document.querySelector('.thread-toggle')!.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('a stopped thread of an expired turn cannot be deleted', () => {
     const unit = makeUnit({ status: 'stale' });
     const t = makeThread('t1', anchorOn(unit), { status: 'stopped' });
@@ -148,7 +160,6 @@ describe('ThreadView', () => {
     unit.threads = [parent, child];
     const actions = fakeActions();
     renderInUnit(<ThreadView thread={child} />, unit, actions);
-    fireEvent.click(document.querySelector('.thread-toggle')!);
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(actions.sendThread).toHaveBeenCalledWith('t2');
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));

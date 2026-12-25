@@ -93,10 +93,10 @@ function setup(parse: NonNullable<ReconcileDeps['parse']>, extra: Partial<Reconc
   const bus = new EventBus();
   const events: ServerEvent[] = [];
   bus.subscribe((e) => events.push(e));
-  const abortUnitRuns = vi.fn();
-  const forks = { isForkSession: (id: string) => id === 'fork', abortUnitRuns };
+  const abortThreadRuns = vi.fn();
+  const forks = { isForkSession: (id: string) => id === 'fork', abortThreadRuns };
   const deps: ReconcileDeps = { store, bus, queue: new SessionQueue(), forks, startedAtMs: STARTED, nowMs: STARTED, parse, ...extra };
-  return { store, events, abortUnitRuns, deps };
+  return { store, events, abortThreadRuns, deps };
 }
 
 const recovered = (store: UnitStore, sessionId = 's1') => store.listBySession(sessionId).filter((u) => u.origin === 'recovered');
@@ -136,7 +136,7 @@ describe('reconcile', () => {
       { text: 'after latest a', at: ago(24) },
       { text: 'after latest b', at: ago(21) },
     ];
-    const { store, events, abortUnitRuns, deps } = setup(
+    const { store, events, abortThreadRuns, deps } = setup(
       parseFrom({ [f]: parsed([turn('k1', 60), turn('k2', 25), turn('k3', 20), turn('k4', 10)], { prompts }) }),
     );
     store.save(old);
@@ -155,18 +155,33 @@ describe('reconcile', () => {
     expect(after.files).toEqual(latest.files);
     expect(after.prompts).toEqual(latest.prompts);
     expect(store.get('old')).toEqual(old);
-    expect(abortUnitRuns).toHaveBeenCalledWith('latest');
+    expect(abortThreadRuns).toHaveBeenCalledWith(['t1']);
     // The superseded unit is announced before the new ones.
     expect(events[0]).toEqual({ type: 'unit.updated', unitId: 'latest', sessionId: 's1' });
     expect(events.slice(1).map((e) => e.type)).toEqual(['unit.created', 'unit.created']);
     expect(result.turns).toBe(2);
   });
 
+  it('a superseded unit keeps a thread answering in its own fork session running (issue #48)', async () => {
+    const f = file('s1');
+    const latest = unit('latest', ago(25), {
+      status: 'open',
+      threads: [thread('t1', 'answering'), { ...thread('t2', 'answering'), sessionId: 'fork-2' }],
+    });
+    const { store, abortThreadRuns, deps } = setup(parseFrom({ [f]: parsed([turn('k2', 25), turn('k3', 20)]) }));
+    store.save(latest);
+
+    await reconcile([candidate('s1', [f])], deps);
+
+    expect(store.get('latest')!.threads.map((t) => t.status)).toEqual(['expired', 'answering']);
+    expect(abortThreadRuns).toHaveBeenCalledWith(['t1']);
+  });
+
   it('a live Stop for a later turn does not hide offline turns', async () => {
     const f = file('s1');
     // The parse ran while the live turn's Stop hook was still running: that turn is still open in the file.
     const p = parsed([turn('k1', 30), turn('k2', 20)], { open: { since: atMs(STARTED + 1_000), prompt: 'now' } });
-    const { store, events, abortUnitRuns, deps } = setup(parseFrom({ [f]: p }));
+    const { store, events, abortThreadRuns, deps } = setup(parseFrom({ [f]: p }));
     const live = unit('live', atMs(STARTED + 5_000), { status: 'open', threads: [thread('t1', 'answering')] });
     store.save(live);
 
@@ -177,7 +192,7 @@ describe('reconcile', () => {
       ['reply k2', 'stale'],
     ]);
     expect(store.get('live')).toEqual(live);
-    expect(abortUnitRuns).not.toHaveBeenCalled();
+    expect(abortThreadRuns).not.toHaveBeenCalled();
     expect(events.every((e) => e.type === 'unit.created')).toBe(true);
     expect(result.turns).toBe(2);
     // The running turn is older than the live unit: not reported as open.
@@ -658,7 +673,7 @@ describe('reconcile: sessions with partial history (#32)', () => {
       { text: 'pc', at: ago(31) },
       { text: 'pd', at: ago(21) },
     ];
-    const { store, events, abortUnitRuns, deps } = setup(parseFrom({ [f]: parsed([a, b, c, d], { prompts }) }));
+    const { store, events, abortThreadRuns, deps } = setup(parseFrom({ [f]: parsed([a, b, c, d], { prompts }) }));
     const uc = hookUnit('uc', c);
     const ud = hookUnit('ud', d, { status: 'open', threads: [thread('t1', 'answering')] });
     store.save(uc);
@@ -673,7 +688,7 @@ describe('reconcile: sessions with partial history (#32)', () => {
     // Older turns never become the session's open unit, and the captured ones are left as they were.
     expect(store.get('uc')).toEqual(uc);
     expect(store.get('ud')).toEqual(ud);
-    expect(abortUnitRuns).not.toHaveBeenCalled();
+    expect(abortThreadRuns).not.toHaveBeenCalled();
     expect(events.every((e) => e.type === 'unit.created')).toBe(true);
     expect(recovered(store).map((u) => u.prompts)).toEqual([[prompts[0]], [prompts[1]]]);
     // Only the open recovered unit gets file contents: none here.

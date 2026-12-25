@@ -23,8 +23,11 @@ export function StatusPill({ status }: { status: Thread['status'] }) {
 export function ThreadView({ thread, blockText }: Props) {
   const { unit, readOnly, actions, imageUrl } = useUnit();
   const openFileLink = useContext(OpenFileLinkContext);
-  // History (earlier turns) starts folded; the active turn starts open.
-  const [open, setOpen] = useState(!readOnly && thread.status !== 'expired');
+  // History (earlier turns) starts folded, except a question just asked or still answering there; the active turn
+  // starts open.
+  const [open, setOpen] = useState(
+    readOnly ? canContinueThread(unit, thread) && (thread.status === 'answering' || thread.status === 'draft') : thread.status !== 'expired',
+  );
   // Only an expand the reader just made animates; first render and notification jumps appear instantly.
   const [revealed, setRevealed] = useState(false);
   const [composing, setComposing] = useState(false);

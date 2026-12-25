@@ -632,7 +632,7 @@ describe('ThreadEngine run timeout and expiry (final review item 3 / R-F2)', () 
     u.status = 'stale';
     for (const t of u.threads) t.status = 'expired';
     store.save(u);
-    engine.abortUnitRuns('unit-1');
+    engine.abortThreadRuns(u.threads.map((t) => t.id));
     gate.resolve();
     await engine.whenIdle();
     expect(adapter.requests).toHaveLength(1);
@@ -1181,6 +1181,33 @@ describe('ThreadEngine on an expired turn (issue #48)', () => {
     expect(adapter.requests[2]).toMatchObject({ parentSessionId: 'fork-2', fork: false });
   });
 
+  it('a child still waiting for its own session when the turn expires is expired and aborted', async () => {
+    const adapter = new GatedAdapter({ session: (n) => n === 1 });
+    const { store, engine, expire } = engineWith(adapter);
+    const parent = engine.ask('unit-1', anchor, 'q');
+    await tick();
+    adapter.release(1);
+    await engine.whenIdle();
+    const child = engine.ask('unit-1', msgAnchor(answerOf(store, parent.id).id), 'child', parent.id);
+    await tick();
+    expire();
+    await engine.whenIdle();
+    expect(adapter.signals[1]?.aborted).toBe(true);
+    expect(thread(store, child.id)).toMatchObject({ status: 'expired', sessionId: null });
+    expect(thread(store, parent.id).status).toBe('awaiting');
+  });
+
+  it('a child on an expired turn must hang from an answer of its own parent', async () => {
+    const adapter = new FakeAdapter((_r, n) => answer(`fork-${n}`, `answer ${n}`));
+    const { store, engine, expire } = engineWith(adapter);
+    const a = engine.ask('unit-1', anchor, 'qa');
+    const b = engine.ask('unit-1', anchor, 'qb');
+    await engine.whenIdle();
+    expire();
+    expect(() => engine.ask('unit-1', msgAnchor(answerOf(store, b.id).id), 'child', a.id)).toThrow(ConflictError);
+    expect(() => engine.ask('unit-1', msgAnchor(answerOf(store, a.id).id), 'child', a.id)).not.toThrow();
+  });
+
   it('a child cannot be asked on an expired turn under a thread that has no session', async () => {
     const { store, engine } = engineWith(new FakeAdapter(() => answer('f')));
     const parent = engine.addDraft('unit-1', anchor, 'q');
@@ -1290,5 +1317,45 @@ describe('unit routes on an expired turn (issue #48)', () => {
     const ask = await a.inject({ method: 'POST', url: '/api/units/unit-1/threads', headers, payload: { anchor, question: 'about the reply' } });
     expect(ask.statusCode).toBe(409);
     expect(ask.json().error).toBe('unit is stale');
+  });
+
+  it('retry, stop, delete and nested questions on an expired turn follow the same rules over HTTP', async () => {
+    const store = new UnitStore();
+    const bus = new EventBus();
+    makeUnit(store);
+    const hold = deferred();
+    const script = async (_r: RunRequest, n: number): Promise<AgentEvent[]> => {
+      if (n === 1) return [{ type: 'session', sessionId: 'fork-1' }, { type: 'error', message: 'boom' }];
+      // The retry below is still running when it is stopped.
+      if (n === 2) await hold.promise;
+      return answer(`fork-${n}`, `answer ${n}`);
+    };
+    const engine = new ThreadEngine(store, bus, { claude: new FakeAdapter(script) }, 3, { gitStatus: async () => null });
+    const a = buildApp({ store, token: 't', port: 4317, bus, engine });
+    const failed = engine.ask('unit-1', anchor, 'q');
+    await engine.whenIdle();
+    const draft = engine.addDraft('unit-1', anchor, 'never sent');
+    announceSuperseded(supersedeOpenUnits(store, 'main-sess'), bus, engine);
+
+    expect((await a.inject({ method: 'DELETE', url: `/api/threads/${draft.id}`, headers })).statusCode).toBe(409);
+    expect((await a.inject({ method: 'POST', url: `/api/threads/${draft.id}/send`, headers })).statusCode).toBe(409);
+    expect((await a.inject({ method: 'POST', url: `/api/threads/${failed.id}/retry`, headers })).statusCode).toBe(202);
+    expect((await a.inject({ method: 'POST', url: `/api/threads/${failed.id}/stop`, headers })).statusCode).toBe(202);
+    expect((await a.inject({ method: 'DELETE', url: `/api/threads/${failed.id}`, headers })).statusCode).toBe(409);
+    hold.resolve();
+    await engine.whenIdle();
+    engine.retry(failed.id);
+    await engine.whenIdle();
+    const answerId = engine.getThread(failed.id).messages.filter((m) => m.role === 'assistant').at(-1)!.id;
+    const child = await a.inject({
+      method: 'POST',
+      url: '/api/units/unit-1/threads',
+      headers,
+      payload: { anchor: { ...anchor, sourceId: `msg:${answerId}` }, question: 'nested', parentThreadId: failed.id },
+    });
+    expect(child.statusCode).toBe(200);
+    expect(child.json()).toMatchObject({ forkFromSessionId: engine.getThread(failed.id).sessionId, status: 'answering' });
+    const file = await a.inject({ method: 'POST', url: '/api/units/unit-1/files', headers, payload: { path: 'x.md' } });
+    expect(file.statusCode).toBe(409);
   });
 });

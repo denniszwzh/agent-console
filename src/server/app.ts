@@ -27,8 +27,8 @@ import { registerSvgFrameRoute } from './svg-frame.js';
 /** Implemented by the thread engine so ingestion can skip sessions it forked itself. */
 export interface ForkRegistry {
   isForkSession(sessionId: string): boolean;
-  /** Aborts the in-flight fork runs of a unit's threads that just expired; others keep running. */
-  abortUnitRuns?(unitId: string): void;
+  /** Aborts the in-flight fork runs of threads that just expired with their turn. */
+  abortThreadRuns?(threadIds: string[]): void;
 }
 
 export interface AppDeps {

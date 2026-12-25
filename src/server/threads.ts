@@ -93,15 +93,11 @@ export class ThreadEngine {
   }
 
   /**
-   * Aborts the in-flight runs of a unit's threads that expired with it (called when the unit expires). A thread
-   * still answering in its own fork session keeps running.
+   * Aborts the in-flight runs of threads that expired with their turn. A thread still answering in its own fork
+   * session is not among them and keeps running.
    */
-  abortUnitRuns(unitId: string): void {
-    const unit = this.store.get(unitId);
-    for (const [threadId, ctl] of this.runs) {
-      if (this.threadUnit.get(threadId) !== unitId) continue;
-      if (unit?.threads.find((t) => t.id === threadId)?.status !== 'answering') ctl.abort(EXPIRED);
-    }
+  abortThreadRuns(threadIds: string[]): void {
+    for (const id of threadIds) this.runs.get(id)?.abort(EXPIRED);
   }
 
   /** Resolves once every queued or running branch has finished. */
