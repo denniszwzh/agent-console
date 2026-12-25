@@ -32,6 +32,19 @@ export function questionPrompt(anchor: Anchor, sourceLabel: string, question: st
 }
 
 /**
+ * A follow-up to an expired thread: its run was cut off when its turn expired, so its last reply may be missing
+ * or half written.
+ */
+export function afterInterruptPrompt(text: string): string {
+  return [
+    '(Your previous reply in this thread was cut off before it finished. Do not continue or finish that reply.',
+    'Answer the message below; refer back only if it asks you to.)',
+    '',
+    text,
+  ].join('\n');
+}
+
+/**
  * A follow-up sent after the user stopped the thread's previous run. The stopped request may be in the fork's
  * history without an answer (or with half of one), so the agent is told not to carry on with it.
  */

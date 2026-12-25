@@ -401,7 +401,8 @@ describe('UnitStore persisted index (fast start)', () => {
       expect(s.threadIndex()).toEqual([
         { unitId: 'u3', threadIds: [], forkSessionIds: [], interrupted: false },
         { unitId: 'u1', threadIds: ['t1', 't2'], forkSessionIds: ['f1'], interrupted: true },
-        { unitId: 'u2', threadIds: ['t3'], forkSessionIds: ['f3'], interrupted: false },
+        // A thread of an expired turn can still be running in its own fork session (issue #48).
+        { unitId: 'u2', threadIds: ['t3'], forkSessionIds: ['f3'], interrupted: true },
       ]);
     }
   });

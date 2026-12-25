@@ -65,6 +65,16 @@ describe('supersede', () => {
     expect(store.get('a')!.status).toBe('stale');
   });
 
+  it('leaves a thread answering when it already has its own fork session (issue #48)', () => {
+    const store = new UnitStore();
+    const running = { ...makeThread('t1', 'answering'), sessionId: 'fork-1' };
+    const draft = { ...makeThread('t2', 'draft'), parentThreadId: 't1', forkFromSessionId: 'fork-1' };
+    store.save(makeUnit('a', 'open', [running, draft, makeThread('t3', 'answering')]));
+
+    supersedeOpenUnits(store, 's1');
+    expect(store.get('a')!.threads.map((t) => t.status)).toEqual(['answering', 'expired', 'expired']);
+  });
+
   it('announces each superseded unit once', () => {
     const bus = new EventBus();
     const events: unknown[] = [];

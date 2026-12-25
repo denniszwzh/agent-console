@@ -18,7 +18,15 @@ While the active turn has threads, the bar at the bottom of the conversation lis
 draft, error, stopped); click one to go to the first thread in that state.
 
 Threads stay in the panel: nothing from them reaches the main session. When the main session moves on, the earlier
-reply becomes read-only history, and its questions and answers stay readable.
+reply and its files become read-only history: no new questions can be asked on them. Its threads stay where they
+were, and each one that has its own fork session can go on, because that fork does not depend on the main session:
+
+- A thread still answering in its own fork session finishes its answer.
+- An answered, failed or stopped thread can be followed up, and a failed or stopped one retried, in its fork session.
+- Selecting part of such a thread's answer opens a nested thread, forked from that thread's session.
+- A thread still unsent, or one that had no fork session yet (it was waiting for a free slot or had just started),
+  is marked **Expired** and stops there. An expired thread that already had a fork session can still be followed up.
+- Threads of an earlier turn cannot be deleted, except a nested thread that was never sent.
 
 ## "Responding" status
 
@@ -80,8 +88,9 @@ agent's reply, oldest first, opened at the bottom. Scrolling up loads earlier tu
 view is at the bottom; otherwise a **New reply** button appears. Each turn's head shows its state at the right:
 **Active** for the newest turn, which is still open for questions, and **Expired** for a turn a newer reply has
 superseded. Only the active turn can be reviewed: its changed files are tabs above the conversation, and **Add file**
-(the + button at the right end of the tab strip) belongs to it. Earlier turns are read-only; their changed files open
-as temporary tabs.
+(the + button at the right end of the tab strip) belongs to it. Earlier turns' replies and files are read-only; their
+changed files open as temporary tabs. Their threads can still go on in their own fork sessions (see
+[Asking questions](#asking-questions)).
 
 The **Conversation** tab sits at the left of the tab strip, outside the part that scrolls, so it is always one click
 away. The file tabs right of it are ordered by your questions: the file you last asked about comes first, then the

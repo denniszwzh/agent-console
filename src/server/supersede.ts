@@ -4,8 +4,9 @@ import type { UnitStore } from './store.js';
 import type { ForkRegistry } from './app.js';
 
 /**
- * Marks every open unit of a session stale. Unsent and unfinished threads expire; answers stay
- * readable as they were. Returns the changed units; announce them with announceSuperseded.
+ * Marks every open unit of a session stale. Unsent threads expire, and so do unfinished ones that have no fork
+ * session of their own yet (their fork would start from the main session, which has moved on). A thread already
+ * answering in its own session keeps running. Returns the changed units; announce them with announceSuperseded.
  */
 export function supersedeOpenUnits(store: UnitStore, sessionId: string): ReviewUnit[] {
   const staled: ReviewUnit[] = [];
@@ -13,7 +14,7 @@ export function supersedeOpenUnits(store: UnitStore, sessionId: string): ReviewU
     if (prev.status !== 'open') continue;
     prev.status = 'stale';
     for (const t of prev.threads) {
-      if (t.status === 'draft' || t.status === 'answering') t.status = 'expired';
+      if (t.status === 'draft' || (t.status === 'answering' && !t.sessionId)) t.status = 'expired';
     }
     store.save(prev);
     staled.push(prev);
@@ -21,7 +22,7 @@ export function supersedeOpenUnits(store: UnitStore, sessionId: string): ReviewU
   return staled;
 }
 
-/** Aborts in-flight fork runs of the superseded units and tells the panel they changed. */
+/** Aborts the fork runs of the superseded units' expired threads and tells the panel they changed. */
 export function announceSuperseded(units: ReviewUnit[], bus: EventBus, forks?: ForkRegistry): void {
   for (const unit of units) {
     forks?.abortUnitRuns?.(unit.id);
