@@ -22,6 +22,8 @@ HOOKS = "the build switches the hooks of running sessions to the new code at onc
 PAGE = "the build replaces the page at once: reload open browser tabs"
 RESTART = "restart the panel after the build"
 TRUST = "if the installed hook commands changed: run agent-console install, then trust them in Codex with /hooks"
+KIT = "agent-console client-kit uses the new client scripts at once; remote clients need a new kit to get them"
+LOGIN = "an existing start-at-login entry changes only when agent-console setup --autostart runs again"
 NONE = "not affected"
 
 CASES = {
@@ -33,12 +35,18 @@ CASES = {
     "hook": (["src/hooks/claude-stop.ts"], ["npm run build", "npm test", CLI], [BUILD, HOOKS]),
     "hook helper on the server side": (["src/server/paths.ts"], ["npm run build", "npm test"], [BUILD, HOOKS, RESTART]),
     "drawing rules": (["src/shared/drawing.ts"], ["npm run build", "npm test", THEMES, CLI], [BUILD, HOOKS, PAGE, RESTART]),
-    "hook installer": (["src/cli/install.ts"], ["npm run build", "npm test"], [BUILD, TRUST]),
+    "hook installer": (["src/cli/install.ts"], ["npm run build", "npm test", CLI], [BUILD, TRUST]),
     "fork arguments": (["src/agents/codex.ts"], ["npm run build", "npm test", CLI], [BUILD, RESTART]),
-    "server": (["src/server/app.ts"], ["npm run build", "npm test"], [BUILD, RESTART]),
+    "fork prompts": (["src/server/prompts.ts"], ["npm run build", "npm test", CLI], [BUILD, RESTART]),
+    "server": (["src/server/threads.ts"], ["npm run build", "npm test"], [BUILD, RESTART]),
+    "server entry": (["src/server/app.ts"], ["npm run build", "npm test", THEMES, REMOTE], [BUILD, RESTART]),
     "remote entry": (["src/server/remote/tls.ts"], ["npm run build", "npm test", REMOTE], [BUILD, RESTART]),
     "recovery": (["src/server/reconcile/turns.ts"], ["npm run build", "npm test", "npm run test:stress"], [BUILD, RESTART]),
-    "lock file": (["package-lock.json"], ["npm ci, before everything else", "npm run build", "npm test"],
+    "recovery helper": (["src/server/supersede.ts"], ["npm run build", "npm test", "npm run test:stress"], [BUILD, RESTART]),
+    "server compiler settings": (["tsconfig.json"], ["npm run build", "npm test"], [BUILD, HOOKS, RESTART]),
+    "client scripts": (["scripts/client/setup-client.sh"], ["npm test"], [KIT]),
+    "start at login": (["src/cli/autostart.ts"], ["npm run build", "npm test"], [BUILD, LOGIN]),
+    "lock file": (["package-lock.json"], ["npm ci, before everything else", "npm run build", "npm test", THEMES],
                   [INSTALL, PAGE, RESTART]),
 }
 

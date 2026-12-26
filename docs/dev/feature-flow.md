@@ -68,9 +68,10 @@ they are copied to `docs/superpowers/` of the main checkout first, which is git-
    - Real CLI: unit tests cannot prove what a hook, a fork argument or the guard does there. It spends tokens: ask the
      owner first. Work in a scratch folder, as [manual-test-claude.md](../manual-test-claude.md) does. Set
      `AGENT_CONSOLE_HOME` to the trial folder for the CLI as well as for the server; otherwise the owner's installed
-     hooks send the scratch turns to their own panel. For Claude also pass `--setting-sources project,local`, so only
-     the hooks from your `--settings` file run. Changed Codex hooks need an install and trust in `/hooks`: leave that to
-     the owner.
+     hooks send the scratch turns to their own panel. Use non-interactive runs (`claude -p`, `codex exec`): an
+     interactive session leaves a transcript that the owner's panel picks up at its next start, so tell the owner first
+     if you need one. For Claude also pass `--setting-sources project,local`, so only the hooks from your `--settings`
+     file run. Changed Codex hooks need an install and trust in `/hooks`: leave that to the owner.
    - Whatever was not tried goes into the merge request.
 2. **Code review** of the whole branch (section 5). After each round of fixes, run the affected tests again and look at
    changed panel parts again before the re-review.

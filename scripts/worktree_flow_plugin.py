@@ -14,20 +14,23 @@ BUILD_FILES = PACKAGE_FILES + ("tsconfig.json", "tsconfig.web.json", "vite.confi
 
 # Start-up, recovery and transcript reading: what the stress test covers.
 STARTUP = (
-    "src/server/reconcile/", "src/server/activity-recovery.ts", "src/server/jsonl.ts", "src/server/main.ts",
-    "src/server/prompt-backfill.ts", "src/server/rollout.ts", "src/server/session-meta.ts", "src/server/store.ts",
-    "src/server/transcript.ts", "src/server/turn-bounds.ts", "src/server/turn-files.ts", "src/server/turn-prompts.ts",
-    "tests/stress/", "vitest.stress.config.ts",
+    "src/server/reconcile/", "src/server/activity.ts", "src/server/activity-recovery.ts", "src/server/jsonl.ts",
+    "src/server/main.ts", "src/server/project.ts", "src/server/prompt-backfill.ts", "src/server/rollout.ts",
+    "src/server/session-meta.ts", "src/server/session-queue.ts", "src/server/snapshot.ts", "src/server/store.ts",
+    "src/server/supersede.ts", "src/server/transcript.ts", "src/server/turn-bounds.ts", "src/server/turn-files.ts",
+    "src/server/turn-prompts.ts", "src/server/worktree-registry.ts", "tests/stress/", "vitest.stress.config.ts",
 )
 # Behaviour that only a real Claude Code or Codex CLI can prove.
-REAL_CLI = ("src/hooks/", "src/agents/", "src/shared/drawing.ts")
-# Everything a hook process loads: it runs from dist/ as soon as that is rebuilt.
-HOOK_CODE = ("src/hooks/", "src/agents/guard.ts", "src/server/paths.ts", "src/shared/drawing.ts")
 HOOK_INSTALL = ("src/cli/install.ts", "src/cli/settings-merge.ts")
-PANEL = ("src/web/", "src/shared/", "src/server/svg-frame.ts")
-REMOTE = ("src/server/remote/",)
+REAL_CLI = ("src/hooks/", "src/agents/", "src/server/prompts.ts", "src/shared/drawing.ts") + HOOK_INSTALL
+# Everything a hook process loads: it runs from dist/ as soon as that is rebuilt.
+HOOK_CODE = ("src/hooks/", "src/agents/guard.ts", "src/server/paths.ts", "src/shared/drawing.ts", "tsconfig.json")
+# What the built page is made of. app.ts serves it (with its security policy) and holds the remote sign-in checks.
+PAGE = ("src/web/", "src/shared/", "tsconfig.web.json", "vite.config.ts") + PACKAGE_FILES
+PANEL = PAGE + ("src/server/app.ts", "src/server/svg-frame.ts")
+REMOTE = ("src/server/remote/", "src/server/app.ts")
 # Loaded by the running server, so a restart is needed. launch.ts and main.ts of the CLI start it.
-SERVER = ("src/server/", "src/agents/", "src/shared/", "src/cli/launch.ts", "src/cli/main.ts") + PACKAGE_FILES
+SERVER = ("src/server/", "src/agents/", "src/shared/", "src/cli/launch.ts", "src/cli/main.ts", "tsconfig.json") + PACKAGE_FILES
 
 
 def _touches(paths: list[str], areas: tuple[str, ...]) -> bool:
@@ -63,16 +66,25 @@ def test_suites(paths: list[str], root: Path) -> list[str]:
 
 
 def impact(paths: list[str]) -> list[str]:
-    if not _touches(paths, ("src/",) + BUILD_FILES):
-        return ["Owner's panel: not affected"]
+    lines = []
+    if _touches(paths, ("src/",) + BUILD_FILES):
+        lines += _build_impact(paths)
+    if _touches(paths, ("scripts/client/",)):
+        lines.append("agent-console client-kit uses the new client scripts at once; remote clients need a new kit to get them")
+    return [f"Owner's panel: {line}" for line in lines or ["not affected"]]
+
+
+def _build_impact(paths: list[str]) -> list[str]:
     install = "npm install (it also builds)" if _touches(paths, PACKAGE_FILES) else "npm run build"
     lines = [f"nothing changes until {install} runs in the folder the panel is installed from"]
     if _touches(paths, HOOK_CODE):
         lines.append("the build switches the hooks of running sessions to the new code at once, before any restart")
-    if _touches(paths, ("src/web/", "src/shared/", "vite.config.ts") + PACKAGE_FILES):
+    if _touches(paths, PAGE):
         lines.append("the build replaces the page at once: reload open browser tabs")
     if _touches(paths, SERVER):
         lines.append("restart the panel after the build")
     if _touches(paths, HOOK_INSTALL):
         lines.append("if the installed hook commands changed: run agent-console install, then trust them in Codex with /hooks")
-    return [f"Owner's panel: {line}" for line in lines]
+    if _touches(paths, ("src/cli/autostart.ts",)):
+        lines.append("an existing start-at-login entry changes only when agent-console setup --autostart runs again")
+    return lines
