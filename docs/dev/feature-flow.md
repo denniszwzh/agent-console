@@ -101,12 +101,28 @@ they are copied to `docs/superpowers/` of the main checkout first, which is git-
    state before you ask for the merge. The approval still holds when `main` moved on and merged without conflicts and
    the tests pass. After a conflict resolved by hand, or a test that broke through the merge, explain it and ask again.
 8. **After the merge**, tell the owner what `land` printed about their panel, then ask whether to close the worktree,
-   unless more work follows in it (this overrides the skill's "never offer it"). List its ignored files first
-   (`git status --short --ignored`) and name in the same question everything that would be dropped. Only on a clear yes
-   ("thanks" or "looks good" is not one): stop your trial panel, copy the contents of `docs/superpowers/` to the same
-   folder of the main checkout, check that they arrived, and run `finish --asked-by-user --discard-ignored`. Never
-   overwrite a different file of the same name there: ask. `finish` leaves the folder; give the owner the removal
-   commands from the skill's README.
+   unless more work follows in it (this overrides the skill's "never offer it") or the owner's `agent-console` command or
+   hooks run from its folder. List its ignored files first (`git status --short --ignored`). The question says that a yes
+   closes the worktree and deletes its folder and its branch, here and on GitHub, and names everything that would be lost.
+   One clear yes ("thanks" or "looks good" is not one) covers all of this, for this worktree and this branch only. In this
+   order:
+   1. Note the folder and the branch name. Stop your trial panel. Copy the contents of `docs/superpowers/` to the same
+      folder of the main checkout and check that they arrived; if not, stop. Never overwrite a different file of
+      the same name there: ask.
+   2. Run `finish --asked-by-user --discard-ignored`. Go on only when it printed `Finished.`
+   3. Delete the branch on GitHub. Run `git fetch origin`, then `git ls-remote origin refs/heads/<branch>`. Success without output: it is
+      already gone (a squash or rebase merge removes it). Otherwise take the commit it prints:
+      `git merge-base --is-ancestor <commit> origin/main` must succeed, then
+      `git push --force-with-lease=<branch>:<commit> origin --delete <branch>`, which refuses when the branch has moved. If
+      either fails, keep the branch, tell the owner why, and go on with the folder.
+   4. Delete the folder, from a shell outside it (the main checkout), never with `--force`:
+      - A workspace created by Orca: `orca worktree rm --worktree path:<folder>`. Run inside that workspace, it also ends
+        your own session, and a later failure reaches only Orca's log. So report everything else to the owner first, and
+        say that they should check that the folder is gone.
+      - Any other: `git worktree remove <folder>`.
+      - Refused because of changed or untracked files: stop and ask. Failed with `Permission denied`: follow "Removing a
+        worktree by hand" in the skill's README for exactly this folder, stopping only processes you started. If it still
+        fails, tell the owner what holds it, if you know, and give them those commands.
 
 ### Trial panel
 

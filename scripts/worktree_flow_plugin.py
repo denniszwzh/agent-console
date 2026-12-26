@@ -88,3 +88,7 @@ def _build_impact(paths: list[str]) -> list[str]:
     if _touches(paths, ("src/cli/autostart.ts",)):
         lines.append("an existing start-at-login entry changes only when agent-console setup --autostart runs again")
     return lines
+
+
+def after_finish_lines() -> list[str]:
+    return ["docs/dev/feature-flow.md, section 3 step 8, says how to remove this folder and the merged branch on GitHub."]
