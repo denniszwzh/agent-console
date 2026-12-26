@@ -106,7 +106,8 @@ repository, read from the worktree's own `.git` file.
 Questions, follow-ups and retries on a turn whose worktree was deleted run from its main repository, and the first such
 answer in a thread says so. This needs a known worktree: one recorded as above, or in `.claude/worktrees/`. Any other
 deleted folder may have been a repository of its own, so the thread fails with "The folder of this conversation no longer
-exists". That includes a worktree elsewhere inside its repository, such as `.worktrees/<name>`, which is not recorded. What
+exists". That includes a worktree elsewhere inside its repository, such as `.worktrees/<name>`, which is not recorded, and
+every worktree of a repository that is the home folder, whose `.claude` holds your own settings. What
 the agent may do in the main repository is described in [Security](security.md#read-only-forks).
 
 ## Known limitations
