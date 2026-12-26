@@ -57,6 +57,8 @@ export async function runScript(main) {
 export class Report {
   failed = 0;
 
+  checks = 0;
+
   /** Checks that ran out of time: a slow computer and a broken feature look the same there, so they get their own word. */
   timedOut = 0;
 
@@ -67,6 +69,7 @@ export class Report {
   }
 
   check(name, ok, detail = '') {
+    this.checks++;
     if (!ok) this.failed++;
     this.#print(ok ? 'PASS' : 'FAIL', name, detail);
     return ok;
@@ -139,6 +142,30 @@ export async function waitForPanel(home, tries = 120) {
   throw new Error(`no panel answered on ${urlOf(home)} within ${tries / 4} seconds`);
 }
 
+/** Writes this process into `file` and keeps the file's time fresh while the process runs. */
+export function holdFile(file) {
+  fs.writeFileSync(file, String(process.pid));
+  setInterval(() => {
+    try {
+      fs.utimesSync(file, new Date(), new Date());
+    } catch {
+      /* removed: the run has been cleaned up */
+    }
+  }, 15_000).unref();
+}
+
+/** The other process that holds `file`, or 0. A stale time means that its id now belongs to some other program. */
+export function holderOf(file) {
+  const pid = readJson(file, 0);
+  if (!pid || pid === process.pid || Date.now() - fs.statSync(file).mtimeMs > 10 * 60_000) return 0;
+  try {
+    process.kill(pid, 0);
+    return pid;
+  } catch (e) {
+    return e.code === 'EPERM' ? pid : 0;
+  }
+}
+
 export async function isPortFree(port) {
   try {
     await fetch(`http://127.0.0.1:${port}/`);
@@ -180,7 +207,11 @@ export class TrialPanel {
     const log = fs.openSync(path.join(this.home, 'trial.log'), 'a');
     this.child = spawn(process.execPath, [this.main, '--no-open'], { cwd: this.home, env: this.env, stdio: ['ignore', log, log], windowsHide: true });
     fs.closeSync(log);
-    await waitForPanel(this.home);
+    const ended = new Promise((_, reject) => {
+      this.child.once('exit', (code) => reject(new Error(`the trial panel ended with ${code} while starting`)));
+    });
+    await Promise.race([waitForPanel(this.home), ended]);
+    ended.catch(() => {});
   }
 
   async stop() {
@@ -377,8 +408,10 @@ export function requireCheck(args) {
 /** Runs the feature's own check, if one was given: a module whose default export gets the open panel and the report. */
 export async function runFeatureCheck(file, context) {
   if (!file) return context.report.info('feature check', 'none given (--check <file.mjs>); only the general checks ran');
+  const before = context.report.checks;
   try {
     await (await import(pathToFileURL(path.resolve(file)).href)).default(context);
+    if (context.report.checks === before) context.report.check('feature check', false, 'it checked nothing');
   } catch (e) {
     context.report.error('feature check finished', e);
   }

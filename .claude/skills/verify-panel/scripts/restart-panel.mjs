@@ -13,7 +13,7 @@
 import { execFileSync, execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIVE_HOME, apiGet, checkoutOf, cleanEnv, fail, isPortFree, mainOf, parseArgs, portOf, processOnPort, readJson, runScript, sleep, waitForPanel } from './panel.mjs';
+import { LIVE_HOME, apiGet, checkoutOf, cleanEnv, fail, holdFile, holderOf, isPortFree, mainOf, parseArgs, portOf, processOnPort, readJson, runScript, sleep, waitForPanel } from './panel.mjs';
 import { backupData } from './data-copy.mjs';
 import { cleanupPlan, isGoing, isInside, listRuns, needsRestart, printPlan, removeCodex, removePaths } from './runs.mjs';
 
@@ -28,8 +28,7 @@ async function reasonsToWait() {
   // The session that runs this script is always "responding"; its turn is recovered from its transcript if it ends meanwhile.
   const ignored = [process.env.CLAUDE_CODE_SESSION_ID, ...args.ignore.split(',')];
   const minutes = (at) => Math.round((Date.now() - Date.parse(at)) / 60_000);
-  const reasons = (await apiGet(home, '/api/activity')).filter((a) => !ignored.includes(a.sessionId)).map((a) =>
-    `the ${a.agent} conversation ${a.sessionId} in "${path.basename(a.cwd)}": answering for ${minutes(a.since)} min, last output ${minutes(a.lastChange)} min ago`);
+  const reasons = [];
   const dir = path.join(home, 'units');
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json')) : []) {
     const unit = readJson(path.join(dir, f), {});
@@ -39,7 +38,9 @@ async function reasonsToWait() {
       if (t.status === 'draft') reasons.push(`a question written ${where}: not sent yet`);
     }
   }
-  return reasons;
+  const active = (await apiGet(home, '/api/activity')).filter((a) => !ignored.includes(a.sessionId)).map((a) =>
+    `the ${a.agent} conversation ${a.sessionId} in "${path.basename(a.cwd)}": answering for ${minutes(a.since)} min, last output ${minutes(a.lastChange)} min ago`);
+  return [...active, ...reasons];
 }
 
 /** Whether nothing speaks against a restart, now or before `deadline`. Prints what it waits for whenever that changes. */
@@ -149,6 +150,13 @@ await runScript(async () => {
   if (service && args.build) fail(`The panel runs as the systemd service ${SERVICE}, which has its own build; restart it without --build.`);
   for (const p of [process.execPath, main, home]) if (/["%]/.test(p)) fail(`Cannot start from a path with " or %: ${p}`);
 
+  if (args.apply) {
+    const lock = path.join(home, 'restart-panel.lock');
+    const other = holderOf(lock);
+    if (other) fail(`Another restart-panel.mjs is at work or waiting (PID ${other}). Wait for it to end.`);
+    holdFile(lock);
+    process.on('exit', () => fs.rmSync(lock, { force: true }));
+  }
   const plans = plansOf(args.clean);
   console.log(running ? `Running now: PID ${running.pid}, port ${port}` : `Port ${port} is free`);
   plans.forEach(printPlan);
@@ -170,6 +178,7 @@ await runScript(async () => {
   if (args.rebuild) {
     const backup = await backupData(home);
     console.log(`Backup: ${backup.folder} (${backup.total} files, ${Math.round(backup.copied / 1e6)} MB new)`);
+    if (backup.unfinished.length) console.log(`Unfinished backups of interrupted runs, to delete:\n${backup.unfinished.map((b) => `  ${b}`).join('\n')}`);
     if (backup.older.length) console.log(`Older backups, for the user to delete when no longer needed:\n${backup.older.map((b) => `  ${b}`).join('\n')}`);
   }
   // Before the panel stops, as it is slow. Its start would bring a conversation back whose transcript still exists.
@@ -179,7 +188,7 @@ await runScript(async () => {
   const dist = path.dirname(path.dirname(fs.realpathSync(main)));
   const kept = path.join(home, 'dist-before-rebuild');
   const putBack = () => {
-    if (!args.rebuild) return;
+    if (!args.rebuild || !fs.existsSync(kept)) return;
     fs.cpSync(kept, dist, { recursive: true, preserveTimestamps: true });
     // File by file: Windows does not let go of a folder that a running panel was started in.
     for (const f of fs.readdirSync(dist, { recursive: true, withFileTypes: true })) {
@@ -194,7 +203,8 @@ await runScript(async () => {
     fs.renameSync(kept, `${kept}.tmp`);
     fs.rmSync(`${kept}.tmp`, { recursive: true, force: true });
   };
-  if (args.rebuild) {
+  /** Keeps dist/ and builds; false when the build fails, with the previous dist/ back in its place. */
+  const build = () => {
     // One that is already there comes from an interrupted run: then it is the good build and dist/ may be half built.
     if (fs.existsSync(kept)) console.log('Using the build kept by an earlier, interrupted run as the previous one.');
     else {
@@ -204,13 +214,14 @@ await runScript(async () => {
     }
     try {
       execSync('npm run build', { cwd: checkoutOf(main), encoding: 'utf8', stdio: 'pipe', maxBuffer: 1 << 26 });
+      return true;
     } catch (e) {
       console.error(`${e.stdout ?? ''}${e.stderr ?? ''}`.slice(-3000));
       putBack();
       dropKept();
-      return stopWith('The build failed. The previous dist/ was put back; the panel was not restarted.');
+      return false;
     }
-  }
+  };
 
   let started;
   const start = async (file) => {
@@ -218,10 +229,9 @@ await runScript(async () => {
     else started = startDetached(file);
     await waitForPanel(home);
   };
-  const stop = async () => {
+  const stop = async (now = processOnPort(port)) => {
     try {
       if (started) endStarted(started);
-      const now = processOnPort(port);
       if (service) execFileSync('systemctl', ['--user', 'stop', SERVICE]);
       else if (now && mainOf(now.command)) process.kill(now.pid);
     } catch (e) {
@@ -239,17 +249,48 @@ await runScript(async () => {
   };
   const ofRuns = (id) => plans.some((p) => p.sessions.has(id));
 
-  // Again: the build and the clean-up took a while.
-  if (running && !(await isFree(deadline))) {
-    putBack();
-    dropKept();
-    return stopWith('The panel was not restarted. No conversation was deleted from it.');
-  }
+  /** Puts the previous build back and starts it. */
+  const rollBack = async (message) => {
+    console.error(message);
+    try {
+      const log = path.join(home, 'panel.log');
+      if (fs.existsSync(log)) fs.copyFileSync(log, `${log}.failed`);
+      if (!current) throw new Error('there is no previous build');
+      if (!(await stop())) throw new Error('the failed start still holds the port');
+      putBack();
+      await start(current);
+      dropKept();
+      await sweep();
+      return stopWith(`THE PREVIOUS BUILD RUNS AGAIN: PID ${processOnPort(port)?.pid}. Output of the failed start: ${log}.failed`);
+    } catch (again) {
+      const old = fs.existsSync(kept) ? ` The previous dist/ is in ${kept}: copy it over ${dist}.` : '';
+      return stopWith(`THE PANEL IS DOWN: ${again.message}.${old} Start a working build with:\nnode restart-panel.mjs --start-only --build <folder>${isLive ? '' : ` --home "${home}"`} --apply`);
+    }
+  };
 
-  if (running && !(await stop())) {
+  try {
+    let target = running;
+    for (;;) {
+      if (args.rebuild && !build()) return stopWith('The build failed. The previous dist/ was put back; the panel was not restarted.');
+      if (!running) break;
+      // Again, as the build took a while; and as the last thing before the stop.
+      target = processOnPort(port);
+      if (await isFree(args.rebuild ? 0 : deadline)) break;
+      // Not with the new dist/ in place: the running server would serve the new page and the new hooks.
+      putBack();
+      dropKept();
+      if (!(await isFree(deadline))) return stopWith('The panel was not restarted. No conversation was deleted from it.');
+    }
+    if (running && !(await stop(target))) {
+      putBack();
+      dropKept();
+      return stopWith(`The panel did not stop (PID ${running.pid}). No conversation was deleted.`);
+    }
+  } catch (e) {
+    if (await isPortFree(port)) return rollBack(`The panel ended before the restart: ${e.message}`);
     putBack();
     dropKept();
-    return stopWith(`The panel did not stop (PID ${running.pid}). No conversation was deleted.`);
+    return stopWith(`The panel was not restarted: ${e.message}`);
   }
   let sessions;
   let lost;
@@ -270,21 +311,7 @@ await runScript(async () => {
     pid = processOnPort(port)?.pid;
     if (!pid || pid === running?.pid) throw new Error('no new process listens');
   } catch (e) {
-    console.error(`The panel did not start, or ended soon after: ${e.message}`);
-    try {
-      const log = path.join(home, 'panel.log');
-      if (fs.existsSync(log)) fs.copyFileSync(log, `${log}.failed`);
-      if (!current) throw new Error('there is no previous build');
-      if (!(await stop())) throw new Error('the failed start still holds the port');
-      putBack();
-      await start(current);
-      dropKept();
-      await sweep();
-      return stopWith(`THE PREVIOUS BUILD RUNS AGAIN: PID ${processOnPort(port)?.pid}. Output of the failed start: ${log}.failed`);
-    } catch (again) {
-      const old = fs.existsSync(kept) ? ` The previous dist/ is in ${kept}: copy it over ${dist}.` : '';
-      return stopWith(`THE PANEL IS DOWN: ${again.message}.${old} Start a working build with:\nnode restart-panel.mjs --start-only --build <folder>${isLive ? '' : ` --home "${home}"`} --apply`);
-    }
+    return rollBack(`The panel did not start, or ended soon after: ${e.message}`);
   }
   const back = sessions.filter((s) => ofRuns(s.sessionId) || plans.some((p) => isInside(s.cwd ?? '', p.root)));
   console.log(`Running: PID ${pid}, ${sessions.length} conversations, ${lost.length} lost${plans.length ? `, ${back.length} of the runs still listed` : ''}`);

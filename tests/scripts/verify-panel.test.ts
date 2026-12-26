@@ -132,6 +132,9 @@ describe('verify-panel: cleanup', () => {
       write(path.join(run.root, 'pid'), String(process.ppid));
       expect(await removeRun(run.name)).toBe(false);
       expect(fs.existsSync(run.root)).toBe(true);
+      // Long without a sign of life: the id belongs to another program now.
+      fs.utimesSync(path.join(run.root, 'pid'), 0, 0);
+      expect(await removeRun(run.name)).toBe(true);
     } finally {
       fs.rmSync(run.root, { recursive: true, force: true });
     }

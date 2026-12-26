@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLAUDE_HOME, CODEX_HOME, LIVE_HOME, cleanEnv, readJson, sleep } from './panel.mjs';
+import { CLAUDE_HOME, CODEX_HOME, LIVE_HOME, cleanEnv, holdFile, holderOf, readJson, sleep } from './panel.mjs';
 
 export const RUNS = path.join(fs.realpathSync.native(os.tmpdir()), 'agent-console-verify');
 const SESSIONS_FILE = 'sessions.json';
@@ -32,7 +32,7 @@ export class Run {
     this.worktree = path.join(this.root, 'verify-worktree');
     // Only for this user: a copy of the conversations may go in here.
     fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(this.root, PID_FILE), String(process.pid));
+    holdFile(path.join(this.root, PID_FILE));
   }
 
   /** The folders conversations run in: a git repository, a worktree outside it, and a folder that is neither. */
@@ -182,16 +182,7 @@ function transcriptFolders(root) {
 }
 
 /** The process of a run that is still going, or 0. Its conversations must not be removed under it. */
-function goingPid(name) {
-  const pid = readJson(path.join(RUNS, name, PID_FILE), 0);
-  if (!pid || pid === process.pid) return 0;
-  try {
-    process.kill(pid, 0);
-    return pid;
-  } catch (e) {
-    return e.code === 'EPERM' ? pid : 0;
-  }
-}
+const goingPid = (name) => holderOf(path.join(RUNS, name, PID_FILE));
 
 export const isGoing = (name) => goingPid(name) !== 0;
 

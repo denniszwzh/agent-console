@@ -104,8 +104,10 @@ export async function deletedFolders({ panel, report, run, ask }) {
     await write('Write a story of about 1200 words about that animal, no tools. End with the line STORY-END.');
     await box.getByRole('button', { name: 'Stop' }).click({ timeout: 10_000 });
     await status('stopped').waitFor({ timeout: 15_000 });
+    // The page shows "answering" before the server knows: wait for the server.
+    const accepted = page.waitForResponse((r) => r.url().endsWith('/retry'), { timeout: 10_000 });
     await box.getByRole('button', { name: 'Retry' }).click();
-    await status('answering').waitFor({ timeout: 10_000 });
+    await accepted;
     answered('deleted worktree: Retry in the page', await settled(current, t.id), /STORY-END/, 1);
   };
   const onExpired = async () => {

@@ -36,13 +36,19 @@ async function copyFiles(from, to, names, linkTo) {
   let copied = 0;
   const copyNext = async () => {
     for (let f = files.pop(); f; f = files.pop()) {
-      const now = await fs.promises.stat(path.join(from, f));
+      let now = await fs.promises.stat(path.join(from, f));
       const old = linkTo && (await fs.promises.stat(path.join(linkTo, f)).catch(() => null));
       if (old && old.size === now.size && Math.abs(old.mtimeMs - now.mtimeMs) < 2) {
         await fs.promises.link(path.join(linkTo, f), path.join(to, f));
         continue;
       }
-      await fs.promises.cp(path.join(from, f), path.join(to, f), { preserveTimestamps: true });
+      // The running panel can replace the file meanwhile: content and time must belong together.
+      for (let before; !before || before.mtimeMs !== now.mtimeMs || before.size !== now.size; ) {
+        before = now;
+        await fs.promises.copyFile(path.join(from, f), path.join(to, f));
+        now = await fs.promises.stat(path.join(from, f));
+      }
+      await fs.promises.utimes(path.join(to, f), now.atime, now.mtime);
       copied += now.size;
     }
   };
@@ -71,9 +77,16 @@ export async function backupData(home, now = new Date()) {
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   const folder = path.join(parent, base + stamp);
   // Under another name until it is complete, so that a half backup never looks like one.
-  const result = await copyFiles(home, `${folder}.tmp`, [...COPIED, 'config.json'], older.length ? path.join(parent, older.at(-1)) : undefined);
-  fs.renameSync(`${folder}.tmp`, folder);
-  return { folder, older: older.map((n) => path.join(parent, n)), ...result };
+  let result;
+  try {
+    result = await copyFiles(home, `${folder}.tmp`, [...COPIED, 'config.json'], older.length ? path.join(parent, older.at(-1)) : undefined);
+    fs.renameSync(`${folder}.tmp`, folder);
+  } catch (e) {
+    fs.rmSync(`${folder}.tmp`, { recursive: true, force: true });
+    throw e;
+  }
+  const unfinished = fs.readdirSync(parent).filter((n) => n.startsWith(base) && n.endsWith('.tmp')).map((n) => path.join(parent, n));
+  return { unfinished, folder, older: older.map((n) => path.join(parent, n)), ...result };
 }
 
 /** What decides the place of each conversation, and which ones are being answered now. */

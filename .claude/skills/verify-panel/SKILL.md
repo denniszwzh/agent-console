@@ -18,15 +18,15 @@ to the live panel.
 Every result line names the place it was measured. Keep that in your report: never present a trial result as a live one.
 Exit code 0 means all checks passed, 1 a failed check, 2 a usage problem, 3 that a check only timed out.
 
-**One at a time.** Run no step next to another one, the test suite, a build or `real-sessions.mjs` of another session: they
-slow each other down until checks time out (`TIME`). That is no result: run it again alone, and treat a second timeout as
+**One at a time.** Run no step next to another one, the test suite, a build, `restart-panel.mjs`, or a step of another
+session: they slow each other down until checks time out (`TIME`). That is no result: run it again alone, and treat a second timeout as
 a failure. Only the comparison of two versions below may run in parallel, when nothing else does.
 
 ## Prepare
 
 - `npm run build` in the version to test. Steps 1 and 2 test this repository, or another checkout with `--build <folder>`.
 - `npm install --no-save playwright-core` once per checkout. The browser is the installed Edge; `--browser chrome` for Chrome.
-- Step 2 and `--live` use a little of the user's Claude quota (about fifteen short turns on `--model haiku`): ask first,
+- Step 2 and `--live` use a little of the user's Claude quota (about 25 turns on `--model haiku`, a few of them long): ask first,
   unless the user already agreed to it for this work.
 - To let the user try a change on made-up data, use the demo panel instead:
   [docs/dev/feature-flow.md](../../../docs/dev/feature-flow.md), "Trial panel".
@@ -50,7 +50,8 @@ The scripts only bring general checks. For each change, write down what the user
    ```
 
    While developing it, add `--check-only` to skip the general checks. The final verification needs both.
-3. Make sure the check can fail: run it on the version from before the change, which must fail.
+3. Make sure the check can fail: run it on the version from before the change, which must fail
+   (or time out at the step that needs the change, also when run alone).
 
    ```bash
    git worktree add --detach ../before "$(git merge-base origin/main HEAD)"
@@ -126,7 +127,7 @@ too it says `THE PANEL IS DOWN`: tell the user at once.
 
 ### When the panel is busy
 
-`restart-panel.mjs` never interrupts an answer or drops a draft. It names the conversations it waits for, with how long
+`restart-panel.mjs` does not stop a panel in which something is being answered or a draft is unsent. It names the conversations it waits for, with how long
 they have been going. `--wait 30` tries again for 30 minutes; run it in the background. If it is still busy then, stop and
 tell the user which conversation it is and since when. They can let it finish, end it themselves, or have the update later;
 do not stop it for them. Only a conversation whose terminal was closed is not really busy: it counts as responding for up
