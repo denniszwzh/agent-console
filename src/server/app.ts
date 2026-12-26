@@ -7,7 +7,8 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { UnitStore } from './store.js';
 import { EventBus } from './events.js';
-import { sessionProjectOf } from './project.js';
+import { ProjectResolver } from './project.js';
+import { WorktreeRegistry } from './worktree-registry.js';
 import { ActivityTracker } from './activity.js';
 import { registerHookRoutes, type TurnScanner } from './routes/hooks.js';
 import { registerUnitRoutes } from './routes/units.js';
@@ -49,6 +50,8 @@ export interface AppDeps {
   config?: Config;
   /** Reads session names and times from agent transcripts; defaults to the real ~/.claude and ~/.codex. */
   sessionMeta?: SessionMetaService;
+  /** Finds the project of a session's folders; defaults to one with the records in the data directory. */
+  projects?: ProjectResolver;
   /** Directory of the built web UI; defaults to <package>/dist/web. */
   webRoot?: string;
   /** Present only for the external entry; absent means the local entry (unchanged behaviour). */
@@ -117,23 +120,25 @@ function readCookie(header: string | undefined, name: string): string | null {
  * with its name and times from the agent's transcript. The order ignores transcript changes on purpose:
  * the sidebar would otherwise reshuffle while sessions respond. The quick switcher sorts on its own.
  */
-function listSessions(store: UnitStore, activity: ActivityTracker, meta: SessionMetaService): SessionSummary[] {
+function listSessions(store: UnitStore, activity: ActivityTracker, meta: SessionMetaService, projects: ProjectResolver): SessionSummary[] {
   const replied = store.listSessions();
   const known = new Set(replied.map((s) => s.sessionId));
   const fresh: SessionSummary[] = activity
     .list()
     .filter((a) => !known.has(a.sessionId))
     .map((a) => ({ sessionId: a.sessionId, agent: a.agent, cwd: a.cwd, lastActivity: a.since }));
-  return [...fresh, ...replied].map((s) => {
+  const sessions = [...fresh, ...replied].map((s) => {
     const transcript = store.transcriptPathFor(s.sessionId) ?? activity.transcriptPathFor(s.sessionId);
     const { startCwd, ...described } = meta.describe(s.agent, s.sessionId, transcript);
-    const project = sessionProjectOf(startCwd, s.cwd);
+    const project = projects.sessionProjectOf(startCwd, s.cwd);
     return {
       ...s,
       ...described,
       ...(project ? { project } : {}),
     };
   });
+  projects.save();
+  return sessions;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -142,6 +147,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const uiSettings = deps.uiSettings ?? new UiSettingsStore();
   const ownsActivity = deps.activity === undefined;
   const activity = deps.activity ?? new ActivityTracker(bus);
+  const projects = deps.projects ?? new ProjectResolver(new WorktreeRegistry());
   const sessionMeta = deps.sessionMeta ?? new SessionMetaService(defaultSessionMetaOptions());
   // Routes and hooks do not depend on the server type, so the HTTPS instance is typed like the HTTP one.
   const app = deps.https ? (Fastify({ https: deps.https }) as unknown as FastifyInstance) : Fastify();
@@ -323,7 +329,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       req.raw.on('close', cleanup);
     });
 
-    api.get('/api/sessions', async () => listSessions(store, activity, sessionMeta));
+    api.get('/api/sessions', async () => listSessions(store, activity, sessionMeta, projects));
 
     api.get('/api/activity', async () => activity.list());
 
@@ -350,7 +356,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const config = deps.config ?? readConfig();
     // Hooks come only from local agents.
     if (!remote) {
-      registerHookRoutes(api, { store, bus, config, forks: deps.forks ?? deps.engine, activity, scanFiles: deps.scanFiles, queue: deps.queue });
+      registerHookRoutes(api, { store, bus, config, forks: deps.forks ?? deps.engine, activity, projects, scanFiles: deps.scanFiles, queue: deps.queue });
     }
     // Both entries read the same config, so they share one file preview mode.
     const filePreview = resolveFilePreviewMode(config.filePreview).mode;

@@ -11,6 +11,7 @@ import { takeSnapshot } from '../snapshot.js';
 import type { EventBus } from '../events.js';
 import type { UnitStore } from '../store.js';
 import type { ForkRegistry } from '../app.js';
+import type { ProjectResolver } from '../project.js';
 import { pathKey } from '../paths.js';
 import { acceptableTranscriptPath, type ActivityTracker } from '../activity.js';
 import { MAX_SCAN_FILES, scanTurnFiles, type TurnScan } from '../turn-files.js';
@@ -52,13 +53,15 @@ export function registerHookRoutes(
     config: Config;
     forks?: ForkRegistry;
     activity?: ActivityTracker;
+    /** Remembers the repository of the worktree a session works in, for when that folder is deleted. */
+    projects?: ProjectResolver;
     /** End-of-turn scan for files the agent wrote outside its edit tools; defaults to scanTurnFiles. */
     scanFiles?: TurnScanner;
     /** Per-session job queue shared with other writers of units; defaults to a private one. */
     queue?: SessionQueue;
   },
 ): void {
-  const { store, bus, config, forks, activity } = deps;
+  const { store, bus, config, forks, activity, projects } = deps;
   const scanFiles = deps.scanFiles ?? scanTurnFiles;
 
   // Stops of one session are ingested in arrival order: the scan is awaited, and a slow Stop must
@@ -108,6 +111,7 @@ export function registerHookRoutes(
     }
     if (!isSafeId(sessionId)) return reply.code(400).send({ error: 'invalid session_id' });
     if (forks?.isForkSession(sessionId)) return { ignored: true };
+    projects?.refresh(cwd);
 
     const transcriptPath = typeof body.transcript_path === 'string' ? body.transcript_path : '';
     const message = typeof body.last_assistant_message === 'string' ? body.last_assistant_message : '';
@@ -187,6 +191,7 @@ export function registerHookRoutes(
     const sessionId = body.session_id;
     if (!isSafeId(sessionId)) return reply.code(400).send({ error: 'invalid session_id' });
     if (forks?.isForkSession(sessionId)) return { ignored: true };
+    if (typeof body.cwd === 'string') projects?.refresh(body.cwd);
     activity?.start({
       sessionId,
       agent: 'codex',
@@ -212,6 +217,7 @@ export function registerHookRoutes(
     if (typeof session !== 'string' || !session) return reply.code(400).send({ error: 'session query required' });
     const startTurn = () => {
       if (!activity || !isSafeId(session) || forks?.isForkSession(session)) return;
+      if (typeof q.cwd === 'string') projects?.refresh(q.cwd);
       activity.start({
         sessionId: session,
         agent: 'claude',

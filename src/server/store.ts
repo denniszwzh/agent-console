@@ -355,6 +355,11 @@ export class UnitStore {
     return out;
   }
 
+  /** Every folder a turn of any session ended in, once each. */
+  folders(): string[] {
+    return [...new Set([...this.index.values()].map((e) => e.cwd))];
+  }
+
   listSessions(): SessionSummary[] {
     const bySession = new Map<string, SessionSummary>();
     for (const e of this.index.values()) {

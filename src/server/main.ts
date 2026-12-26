@@ -14,6 +14,8 @@ import { runStartupRecovery } from './reconcile/startup.js';
 import { SessionQueue } from './session-queue.js';
 import { SessionMetaService, defaultSessionMetaOptions } from './session-meta.js';
 import { UnitStore } from './store.js';
+import { ProjectResolver } from './project.js';
+import { WorktreeRegistry } from './worktree-registry.js';
 import { ThreadEngine } from './threads.js';
 import { ensureToken, readConfigFile, writeServerInfo } from './paths.js';
 import { resolveFilePreviewMode } from './readable-file.js';
@@ -96,7 +98,8 @@ export async function startRemote(
   }
 }
 
-export async function start(opts: { showToken?: boolean } = {}): Promise<void> {
+/** Starts the server; returns the local entry's app. */
+export async function start(opts: { showToken?: boolean } = {}): Promise<FastifyInstance> {
   const { config, error: configError } = readConfigFile();
   if (configError) console.warn(configError);
   const preview = resolveFilePreviewMode(config.filePreview);
@@ -110,26 +113,30 @@ export async function start(opts: { showToken?: boolean } = {}): Promise<void> {
   const sessionMeta = new SessionMetaService(defaultSessionMetaOptions());
   const activity = new ActivityTracker(bus);
   const uiSettings = new UiSettingsStore();
+  const projects = new ProjectResolver(new WorktreeRegistry());
   // Both entries share every service; only the local one serves hooks.
   const queue = new SessionQueue();
-  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings, queue };
+  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings, queue, projects };
   const app = buildApp({ ...shared, token });
   // Turns that end after this moment belong to the live Stop hook; earlier ones are reconcile's.
   const startedAtMs = Date.now();
   await app.listen({ host: '127.0.0.1', port: config.port });
   writeServerInfo(config.port);
+  // Known worktrees are remembered at every start, before any of them is deleted.
+  projects.learn(store.folders());
   const locate = (agent: AgentKind, sessionId: string, known?: string) => sessionMeta.transcriptFor(agent, sessionId, known);
   // Background: turns missed while the server was down, responding state and missing prompts.
   const metaOpts = defaultSessionMetaOptions();
-  void runStartupRecovery({ store, bus, queue, activity, forks: engine, locate, claudeHome: metaOpts.claudeHome, codexHome: metaOpts.codexHome, startedAtMs }).catch(
-    (e: unknown) => console.warn(`[startup] recovery failed: ${(e as Error).message}`),
-  );
+  void runStartupRecovery({ store, bus, queue, activity, forks: engine, locate, claudeHome: metaOpts.claudeHome, codexHome: metaOpts.codexHome, startedAtMs })
+    .catch((e: unknown) => console.warn(`[startup] recovery failed: ${(e as Error).message}`))
+    .then(() => projects.learn(store.folders())); // Recovered turns may have run in worktrees not known yet.
   console.log(
     opts.showToken === false
       ? `Agent Console running at http://127.0.0.1:${config.port}/ (run agent-console to open it signed in)`
       : `Agent Console running at http://127.0.0.1:${config.port}/auth?token=${token}`,
   );
   await startRemote({ ...shared, rawConfig: config.remote });
+  return app;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

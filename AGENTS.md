@@ -11,7 +11,8 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
 - Data directory: `~/.agent-console/` (override with `AGENT_CONSOLE_HOME`). It holds `config.json`, `token`,
   `auth.json`, `sessions.json`, `ui-settings.json`, `reconcile.json`, `tls/`, `units/` (one JSON file per review
   unit) and `units-index.json` (a cache of the unit list, checked against each file's size and mtime at start;
-  safe to delete, the next start reads every unit file again).
+  safe to delete, the next start reads every unit file again). `worktrees.json` remembers the main repository of git
+  worktrees outside it, so their sessions keep their project after the folder is deleted (`src/server/worktree-registry.ts`).
 - The `UserPromptSubmit` hooks (`src/hooks/claude-prompt.ts`, `src/hooks/codex-activity.ts`) add the panel's drawing
   rules (`src/shared/drawing.ts`) to a main session's context when a prompt mentions drawing. `config.json`
   `drawingHints` limits that: `"on"` (default), `"off"`, or `"skip-claude-desktop"` (leaves out Claude
