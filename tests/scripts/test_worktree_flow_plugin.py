@@ -62,6 +62,13 @@ class PluginTest(unittest.TestCase):
         lines = plugin.test_suites(["docs/panel.md", "src/web/App.tsx", "src/web/api.ts"], ROOT)
         self.assertEqual(lines, [f"To check: {c}" for c in ("npm run build", "npm test", THEMES)])
 
+    def test_finish_points_to_the_cleanup_steps(self):
+        self.assertIn("docs/dev/feature-flow.md, section 3 step 8", plugin.after_finish_lines()[0])
+        flow = (ROOT / "docs/dev/feature-flow.md").read_text(encoding="utf-8")
+        step = flow.split("## 3. ")[1].split("\n8. ")[1].split("\n### ")[0]
+        self.assertIn("orca worktree rm", step)
+        self.assertIn("--force-with-lease", step)
+
     def test_every_listed_path_exists(self):
         listed = {p for name, value in vars(plugin).items() if name.isupper() for p in value}
         self.assertEqual([p for p in sorted(listed) if not (ROOT / p).exists()], [])
