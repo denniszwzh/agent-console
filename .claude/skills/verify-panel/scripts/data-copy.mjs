@@ -5,7 +5,7 @@
 //   --names: print folders in failures; keep that output private.
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIVE_HOME, REPO, Report, TrialPanel, apiGet, openPanel, openSession, parseArgs, fail, readJson, readSidebar, runFeatureCheck, skipTour } from './panel.mjs';
+import { LIVE_HOME, REPO, Report, TrialPanel, apiGet, openPanel, preflight, runScript, openSession, parseArgs, fail, readJson, readSidebar, runFeatureCheck, skipTour } from './panel.mjs';
 import { Run, removeRun } from './runs.mjs';
 import { checkGrouping, checkOpening, checkProblems, short } from './view-checks.mjs';
 
@@ -84,6 +84,7 @@ async function checkDamage(trial, run, before, several, options, report) {
     for (const id of [cut, removed]) await openSession(panel.page, id);
     await panel.page.locator('section[data-unit-id]').first().waitFor({ timeout: 10_000 });
     report.check('damaged files: the affected conversations open', true);
+    checkProblems(panel, report);
   } catch (e) {
     report.check('damaged files', false, e.message.slice(0, 300));
   } finally {
@@ -91,8 +92,12 @@ async function checkDamage(trial, run, before, several, options, report) {
   }
 }
 
-/** Asking in a copied conversation would run an agent in the real project folder, so both locks are tried here. */
-async function checkReadOnly(panel, sidebar, report) {
+/**
+ * Asking in a copied conversation would run an agent in the real project folder. Two locks: the browser refuses the
+ * request, and the server could not start an agent. The second is tested by looking for the commands, never by asking.
+ */
+async function checkReadOnly(trial, panel, sidebar, report) {
+  report.check('the trial server finds no agent command', !trial.finds('claude') && !trial.finds('codex'));
   let unit;
   for (const id of sidebar.flatMap((g) => g.sessions)) if ((unit = (await panel.units(id)).at(-1))) break;
   const status = await panel.page.evaluate(async (id) => (await fetch(`/api/units/${id}/threads`, { method: 'POST', body: '{}' })).status, unit.id);
@@ -106,6 +111,7 @@ let started = 0;
 async function main() {
   const args = parseArgs({ build: REPO, port: '4398', check: '', browser: 'msedge', names: false });
   if (!fs.existsSync(path.join(LIVE_HOME, 'units'))) fail(`No conversations in ${LIVE_HOME}.`);
+  await preflight(args);
   const report = new Report('data copy');
   const run = new Run('copy');
   const trial = new TrialPanel({ build: args.build, home: run.home, agents: false });
@@ -115,10 +121,10 @@ async function main() {
   try {
     started = Date.now();
     await copyData(LIVE_HOME, run.home, Number(args.port));
+    await skipTour(run.home, args.build);
     await trial.start();
     panel = await openPanel(run.home, options);
-    await skipTour(panel.page);
-    await checkReadOnly(panel, await readSidebar(panel.page), report);
+    await checkReadOnly(trial, panel, await readSidebar(panel.page), report);
     const sidebar = await checkGrouping(panel, run.home, report, args);
     await compareWithLive(sidebar, report, args.names);
     await checkOpening(panel, sidebar, report);
@@ -129,7 +135,7 @@ async function main() {
       if (several.length === 2) break;
     }
     const changes = await lastChanges(panel);
-    await runFeatureCheck(args.check, { ...panel, panel, sidebar, report, readSidebar, openSession });
+    await runFeatureCheck(args.check, { page: panel.page, panel, sidebar, report, readSidebar, openSession });
     checkProblems(panel, report);
     await panel.close();
 
@@ -141,6 +147,7 @@ async function main() {
     const known = ids(sidebar);
     const lost = [...known].filter((id) => !ids(again).has(id));
     report.check('restart: same conversations, projects and order', lost.length === 0 && order(again, quiet) === order(sidebar, quiet), `${lost.length} lost`);
+    checkProblems(panel, report);
     await panel.close();
     await checkDamage(trial, run, known, several, options, report);
   } catch (e) {
@@ -154,4 +161,4 @@ async function main() {
   report.finish('new turns, hooks, answers from a real agent, Codex runs, the remote entry, Claude Desktop, long use.');
 }
 
-if (process.argv[1] && path.basename(process.argv[1]) === 'data-copy.mjs') await main();
+if (process.argv[1] && path.basename(process.argv[1]) === 'data-copy.mjs') await runScript(main);

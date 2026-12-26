@@ -22,6 +22,8 @@ process.env.APPDATA = sub('appdata');
 process.env.XDG_CONFIG_HOME = sub('xdg-config');
 process.env.AGENT_CONSOLE_HOME = sub('agent-console');
 process.env.CODEX_HOME = sub('codex');
+// Falls back to the throwaway home above.
+delete process.env.CLAUDE_CONFIG_DIR;
 
 afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });

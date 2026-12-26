@@ -12,7 +12,7 @@ to the live panel.
 | Step | Where | Shows | Command (from the repository root) |
 | --- | --- | --- | --- |
 | 1. Data copy | Trial panel, port 4398 | The effect on existing data: grouping, order, display, old formats, restart, deleted and damaged files | `node .claude/skills/verify-panel/scripts/data-copy.mjs` |
-| 2. Disposable sessions | Empty trial panel, port 4399 | New behaviour with real Claude sessions and the build's real hooks | `node .claude/skills/verify-panel/scripts/real-sessions.mjs` |
+| 2. Disposable sessions | New trial panel, port 4399 | New behaviour with real Claude sessions and the build's real hooks | `node .claude/skills/verify-panel/scripts/real-sessions.mjs` |
 | 3. Live panel | The user's panel, after the update | The changed feature where the user will use it | `node .claude/skills/verify-panel/scripts/live-check.mjs`, then `real-sessions.mjs --live` |
 
 Every result line names the place it was measured. Keep that in your report: never present a trial result as a live one.
@@ -41,7 +41,8 @@ The scripts only bring general checks. For each change, write down what the user
    ```
 
 3. Make sure the check can fail: run it with `--build` on a checkout from before the change.
-4. For something visual, look at it: `page.screenshot(...)`, then open the picture, in the light and the dark theme.
+4. The first-run tour is switched off in all steps. A change to the tour needs a trial panel with a new data folder.
+5. For something visual, look at it: `page.screenshot(...)`, then open the picture, in the light and the dark theme.
 
 If a check fails, report how to reproduce it and the likely cause. A failure that also happens before the change is
 reported as an older problem, not hidden.
@@ -69,8 +70,10 @@ A change in one of these areas needs its own real test. Say so in the report whe
   in before any page exists.
 - On the live panel, change only the run's own conversations. Do not change settings: `openPanel()` answers the page's
   settings changes itself.
-- Results, `--names` output and screenshots of steps 1 and 3 hold the user's own data. Never put them in a commit, issue
-  or pull request.
+- Results, `--names` output and screenshots of **every** step can hold the user's own data. Never put them in a commit,
+  issue or pull request. Step 2 too: its panel also shows conversations the user had in the last minutes, this session
+  included.
+- The write lock covers the pages of a check. Do not go around it with `page.context().request`; use `panel.send()`.
 
 ## Step 3 in detail
 
@@ -89,19 +92,21 @@ A change in one of these areas needs its own real test. Say so in the report whe
 4. Run the `restart-panel.mjs --clean <run>` command it prints, with `--apply`. The panel keeps conversations in memory, so
    deleting their files while it runs would leave empty ones in the sidebar.
 
-Restarting is allowed only when the user agreed to it for this work.
+If the new build does not start, the script says that the panel is down and prints the command that starts the previous
+build. Restarting is allowed only when the user agreed to it for this work.
 
 ### Why not `Start-Process`
 
 On Windows everything an agent session starts ends with that session, also `Start-Process` and detached processes: the
 panel would go down later, when nobody is looking. `restart-panel.mjs` lets WMI create the process, outside the session and
-without its `ORCA*` and `CLAUDE*` variables. The output goes to `panel.log` in the data folder. To start a panel that is
+without its `ORCA*` and `CLAUDE*` variables. On Linux it uses the systemd
+service when that runs the panel, otherwise a detached process (neither tried yet). The output goes to `panel.log` in the data folder. To start a panel that is
 not running: `--start-only --build <folder> --apply`.
 
 ## Clean up
 
-Each script lists what it created and then removes it: its folder in the temp folder and the transcripts of sessions that
-ran there. After an interrupted run, `cleanup.mjs` lists what is left and `cleanup.mjs --apply` removes it. An interrupted
+Each script lists what it created and then removes it: its folder in the temp folder, the transcripts of sessions started
+in there, and on the live panel the turns of the conversations it started. After an interrupted run, `cleanup.mjs` lists what is left and `cleanup.mjs --apply` removes it. An interrupted
 step 1 leaves a copy of the user's conversations behind, so always check. If its trial panel still runs (port 4398 or
 4399), stop that process first.
 

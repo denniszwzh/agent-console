@@ -7,6 +7,7 @@ import path from 'node:path';
 import { CLAUDE_HOME, LIVE_HOME, cleanEnv, readJson, sleep } from './panel.mjs';
 
 export const RUNS = path.join(fs.realpathSync.native(os.tmpdir()), 'agent-console-verify');
+const SESSIONS_FILE = 'sessions.json';
 const RUN_NAME = /^(copy|trial|live)-[0-9a-f]{8}$/;
 
 export const isInside = (p, dir) => {
@@ -15,6 +16,7 @@ export const isInside = (p, dir) => {
 };
 
 export class Run {
+  /** Ids of the conversations this run started; also saved in the run's folder, for a later clean-up. */
   sessions = new Set();
 
   constructor(purpose) {
@@ -24,7 +26,8 @@ export class Run {
     this.repo = path.join(this.root, 'verify-repo');
     this.plain = path.join(this.root, 'verify-plain');
     this.worktree = path.join(this.root, 'verify-worktree');
-    fs.mkdirSync(this.root, { recursive: true });
+    // Only for this user: a copy of the conversations may go in here.
+    fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
   }
 
   /** The folders conversations run in: a git repository, a worktree outside it, and a folder that is neither. */
@@ -38,6 +41,11 @@ export class Run {
     this.git('worktree', 'add', '-q', '-b', 'verify', this.worktree);
   }
 
+  addSession(id) {
+    this.sessions.add(id);
+    fs.writeFileSync(path.join(this.root, SESSIONS_FILE), JSON.stringify([...this.sessions]));
+  }
+
   git(...args) {
     execFileSync('git', ['-C', this.repo, ...args], { stdio: 'pipe' });
   }
@@ -47,7 +55,7 @@ export class Run {
    * report to `home`; on the live panel (`hooksFrom` unset) the user's own settings and installed hooks apply.
    */
   claude({ id, resume, cwd = this.repo, prompt, args = [], env = {}, model, hooksFrom }) {
-    this.sessions.add(id ?? resume);
+    this.addSession(id ?? resume);
     const full = ['-p', ...(resume ? ['--resume', resume] : ['--session-id', id]), '--model', model, '--strict-mcp-config', '--output-format', 'json', ...args];
     if (hooksFrom) full.push('--setting-sources', 'project,local', '--settings', this.#hookSettings(hooksFrom));
     // Hooks find their panel through this variable; without it they use the default data folder.
@@ -99,28 +107,30 @@ function transcriptFolders(root) {
 
 export const listRuns = () => (fs.existsSync(RUNS) ? fs.readdirSync(RUNS).filter((n) => RUN_NAME.test(n)) : []);
 
-/** Unit files in `home` whose turn ran inside `root`. */
-export function unitsOf(root, home) {
-  const dir = path.join(home, 'units');
-  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json')) : [];
-  return names.map((n) => path.join(dir, n)).filter((f) => {
-    const cwd = readJson(f, {}).cwd;
-    return typeof cwd === 'string' && isInside(cwd, root);
+/** The turns of these conversations in the live panel's data folder. */
+function liveUnitsOf(sessions) {
+  const dir = path.join(LIVE_HOME, 'units');
+  const names = sessions.size && fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json')) : [];
+  return names.flatMap((n) => {
+    const { sessionId, cwd } = readJson(path.join(dir, n), {});
+    return sessions.has(sessionId) ? [{ file: path.join(dir, n), sessionId, cwd }] : [];
   });
 }
 
 /**
- * Everything a run left behind. Only what lies in the run's own folder, or belongs to a conversation that ran there, is
- * listed. The live panel keeps its conversations in memory, so their unit files may only be removed while it is stopped
+ * Everything a run left behind: its own folder, the transcripts of conversations started in there, and the turns of the
+ * conversations it started. A user's conversation that only passed through the folder is not one of them. The live panel keeps its conversations in memory, so their unit files may only be removed while it is stopped
  * (restart-panel.mjs --clean); otherwise empty conversations stay in its sidebar.
  */
 export function cleanupPlan(name) {
   if (!RUN_NAME.test(name)) throw new Error(`not a run: ${name}`);
   const root = path.join(RUNS, name);
+  const sessions = new Set(readJson(path.join(root, SESSIONS_FILE), []));
   const records = readJson(path.join(LIVE_HOME, 'worktrees.json'), {}).worktrees ?? [];
   return {
     root,
-    liveUnits: unitsOf(root, LIVE_HOME),
+    sessions,
+    liveUnits: liveUnitsOf(sessions),
     liveRecords: records.filter((r) => isInside(r.folder, root)).length,
     paths: [...transcriptFolders(root), ...(fs.existsSync(root) ? [root] : [])],
   };
@@ -128,7 +138,7 @@ export function cleanupPlan(name) {
 
 export function printPlan(name, plan) {
   console.log(`\nCleanup of ${name} removes:`);
-  for (const p of plan.liveUnits) console.log(`  live unit   ${path.basename(p)}`);
+  for (const u of plan.liveUnits) console.log(`  live turn   ${path.basename(u.file)} of conversation ${u.sessionId}, in ${path.basename(u.cwd)}`);
   if (plan.liveRecords) console.log(`  live record ${plan.liveRecords} of worktrees.json`);
   for (const p of plan.paths) console.log(`  folder      ${path.basename(p)}`);
 }
@@ -141,6 +151,11 @@ export async function removeRun(name) {
     console.log(`Not removed: the live panel holds these conversations. Run restart-panel.mjs --clean ${name}`);
     return false;
   }
+  return removePaths(name);
+}
+
+/** Removes the folders and transcripts of a run. */
+export async function removePaths(name) {
   // A plugin's hook or a closing process can hold or re-create a folder for a moment.
   for (let i = 0; i < 12; i++) {
     for (const p of cleanupPlan(name).paths) {

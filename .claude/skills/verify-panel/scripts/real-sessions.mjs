@@ -6,14 +6,16 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIVE_HOME, LIVE_NAME, REPO, Report, TrialPanel, fail, openPanel, openSession, parseArgs, readJson, readSidebar, runFeatureCheck, skipTour, sleep } from './panel.mjs';
+import { LIVE_HOME, LIVE_NAME, REPO, Report, TrialPanel, fail, openPanel, openSession, parseArgs, preflight, readJson, readSidebar, runFeatureCheck, runScript, skipTour, sleep } from './panel.mjs';
 import { Run, cleanupPlan, printPlan, removeRun } from './runs.mjs';
 import { checkProblems } from './view-checks.mjs';
 
-const args = parseArgs({ build: REPO, port: '4399', only: '', check: '', model: 'haiku', browser: 'msedge', live: false });
-const report = new Report(args.live ? `${LIVE_NAME}, disposable sessions` : 'trial panel, disposable sessions');
-const run = new Run(args.live ? 'live' : 'trial');
-const home = args.live ? LIVE_HOME : run.home;
+let args;
+let report;
+let run;
+let home;
+let trial;
+
 const ask = (options) => run.claude({ model: args.model, hooksFrom: args.live ? undefined : args.build, ...options });
 const say = (line) => `Reply with exactly this one line: ${line}`;
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
@@ -22,7 +24,6 @@ const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLower
 async function withPanel(use) {
   const panel = await openPanel(home, { browser: args.browser, sessions: run.sessions });
   try {
-    await skipTour(panel.page);
     await use(panel);
     checkProblems(panel, report);
   } finally {
@@ -159,10 +160,6 @@ const checks = {
   },
 };
 
-const only = args.only ? args.only.split(',') : Object.keys(checks);
-const unknown = only.filter((n) => !checks[n]);
-if (unknown.length) fail(`Unknown check: ${unknown.join(', ')}. Checks: ${Object.keys(checks).join(', ')}`);
-
 const attempt = async (name) => {
   try {
     await checks[name]();
@@ -171,32 +168,43 @@ const attempt = async (name) => {
   }
 };
 
-let trial;
-try {
-  run.createFolders();
-  if (!args.live) {
-    fs.mkdirSync(run.home);
-    fs.writeFileSync(path.join(run.home, 'config.json'), JSON.stringify({ port: Number(args.port), drawingHints: 'skip-claude-desktop' }));
-    // "Last seen now": the start-up recovery then leaves the user's own conversations out of this empty panel.
-    const now = new Date().toISOString();
-    fs.writeFileSync(path.join(run.home, 'reconcile.json'), JSON.stringify({ version: 3, lastSeenAt: now, checkedUntil: now, retry: [] }));
-    trial = new TrialPanel({ build: args.build, home: run.home, agents: true });
-    await trial.start();
+await runScript(async () => {
+  args = parseArgs({ build: REPO, port: '4399', only: '', check: '', model: 'haiku', browser: 'msedge', live: false });
+  const only = args.only ? args.only.split(',') : Object.keys(checks);
+  const unknown = only.filter((n) => !checks[n]);
+  if (unknown.length) fail(`Unknown check: ${unknown.join(', ')}. Checks: ${Object.keys(checks).join(', ')}`);
+  if (!args.live) await preflight(args);
+  report = new Report(args.live ? `${LIVE_NAME}, disposable sessions` : 'trial panel, disposable sessions');
+  run = new Run(args.live ? 'live' : 'trial');
+  home = args.live ? LIVE_HOME : run.home;
+  try {
+    run.createFolders();
+    if (!args.live) {
+      fs.mkdirSync(run.home);
+      fs.writeFileSync(path.join(run.home, 'config.json'), JSON.stringify({ port: Number(args.port), drawingHints: 'skip-claude-desktop' }));
+      // "Last seen now": the start-up recovery then looks back five minutes only, not 30 days. Conversations the user has
+      // had in that time still show up; the browser lets nobody ask in them.
+      const now = new Date().toISOString();
+      fs.writeFileSync(path.join(run.home, 'reconcile.json'), JSON.stringify({ version: 3, lastSeenAt: now, checkedUntil: now, retry: [] }));
+      trial = new TrialPanel({ build: args.build, home: run.home, agents: true });
+      await skipTour(run.home, args.build);
+      await trial.start();
+    }
+    await Promise.all(only.filter((n) => n !== 'worktree').map(attempt));
+    if (only.includes('worktree')) await attempt('worktree');
+    if (args.check) await withPanel((panel) => runFeatureCheck(args.check, { page: panel.page, panel, report, run, ask, readSidebar, openSession }));
+    else await runFeatureCheck('', { report });
+  } catch (e) {
+    report.check('run finished', false, e.message.slice(0, 400));
+  } finally {
+    await trial?.stop();
+    const plan = cleanupPlan(run.name);
+    if (args.live && (plan.liveUnits.length || plan.liveRecords)) {
+      printPlan(run.name, plan);
+      console.log(`Not removed yet: a running panel would keep showing them as empty conversations.\nNow run: node restart-panel.mjs --clean ${run.name}`);
+    } else {
+      report.check('everything this run created is deleted', await removeRun(run.name));
+    }
   }
-  await Promise.all(only.filter((n) => n !== 'worktree').map(attempt));
-  if (only.includes('worktree')) await attempt('worktree');
-  if (args.check) await withPanel((panel) => runFeatureCheck(args.check, { ...panel, panel, report, run, ask, readSidebar, openSession }));
-  else await runFeatureCheck('', { report });
-} catch (e) {
-  report.check('run finished', false, e.message.slice(0, 400));
-} finally {
-  await trial?.stop();
-  const plan = cleanupPlan(run.name);
-  if (args.live && (plan.liveUnits.length || plan.liveRecords)) {
-    printPlan(run.name, plan);
-    console.log(`Not removed yet: a running panel would keep showing them as empty conversations.\nNow run: node restart-panel.mjs --clean ${run.name}`);
-  } else {
-    report.check('everything this run created is deleted', await removeRun(run.name));
-  }
-}
-report.finish(`existing conversations, Codex, the remote entry, Claude Desktop, long use, many active sessions${args.live ? '' : ', the hooks as installed in the user settings'}.`);
+  report.finish(`existing conversations, Codex, the remote entry, Claude Desktop, long use, many active sessions${args.live ? '' : ', the hooks as installed in the user settings'}.`);
+});

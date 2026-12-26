@@ -62,18 +62,20 @@ describe('verify-panel: expected project of a start folder', () => {
 });
 
 describe('verify-panel: cleanup', () => {
-  it('removes only the run, and refuses while the live panel holds its conversations', async () => {
+  it('removes only the conversations the run started, and refuses while the live panel holds its conversations', async () => {
     const run = new Run('live');
     const other = new Run('live');
     const slug = (p: string) => path.join(CLAUDE_HOME, 'projects', p.replace(/[^A-Za-z0-9]/g, '-'));
     const mine = path.join(LIVE_HOME, 'units', 'mine.json');
     const users = path.join(LIVE_HOME, 'units', 'users.json');
     try {
-      write(mine, { id: 'mine', cwd: run.repo });
-      write(users, { id: 'users', cwd: dir });
+      run.addSession('s-run');
+      // The run's turn ended elsewhere; the user's own conversation ended inside the run's folder.
+      write(mine, { id: 'mine', sessionId: 's-run', cwd: dir });
+      write(users, { id: 'users', sessionId: 's-user', cwd: run.repo });
       for (const p of [run.repo, other.repo, dir]) write(path.join(slug(p), 's.jsonl'), '{}');
 
-      expect(cleanupPlan(run.name).liveUnits).toEqual([mine]);
+      expect(cleanupPlan(run.name).liveUnits.map((u: { file: string }) => u.file)).toEqual([mine]);
       expect(await removeRun(run.name)).toBe(false);
       expect(fs.existsSync(run.root)).toBe(true);
 

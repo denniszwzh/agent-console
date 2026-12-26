@@ -9,18 +9,20 @@
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIVE_HOME, apiGet, cleanEnv, fail, parseArgs, portOf, processOnPort, readJson, sleep, waitForPanel } from './panel.mjs';
-import { cleanupPlan, isInside, printPlan, removeRun } from './runs.mjs';
+import { LIVE_HOME, apiGet, cleanEnv, fail, isPortFree, parseArgs, portOf, processOnPort, readJson, runScript, sleep, waitForPanel } from './panel.mjs';
+import { cleanupPlan, isInside, printPlan, removePaths } from './runs.mjs';
 
-const args = parseArgs({ home: LIVE_HOME, build: '', clean: '', 'start-only': false, ignore: '', apply: false });
-const home = path.resolve(args.home);
-const isLive = home === path.resolve(LIVE_HOME);
-if (args.clean && !isLive) fail('--clean is for the live panel.');
-const port = portOf(home);
-const running = processOnPort(port);
+const SERVICE = 'agent-console.service';
 
+let args;
+let home;
+let isLive;
+
+/** The main.js a panel's command line runs; the installed `agent-console` command is a link to it on Linux and macOS. */
 function mainOf(command) {
-  return /"([^"]*[\\/]dist[\\/]cli[\\/]main\.js)"/.exec(command)?.[1] ?? /(\S*[\\/]dist[\\/]cli[\\/]main\.js)/.exec(command)?.[1];
+  const main = /"([^"]*[\\/]dist[\\/]cli[\\/]main\.js)"/.exec(command)?.[1] ?? /(\S*[\\/]dist[\\/]cli[\\/]main\.js)/.exec(command)?.[1];
+  const link = /(\S+\/agent-console)(?:\s|$)/.exec(command)?.[1];
+  return main ?? (link && fs.existsSync(link) ? fs.realpathSync(link) : undefined);
 }
 
 /** What speaks against a restart now: sessions being answered, threads being answered, unsent drafts. */
@@ -53,7 +55,6 @@ function startDetached(main) {
     spawn(process.execPath, [main, '--no-open'], { cwd: path.dirname(main), detached: true, env, stdio: ['ignore', fd, fd] }).unref();
     return;
   }
-  for (const p of [process.execPath, main, log]) if (/["%]/.test(p)) fail(`Cannot start from a path with " or %: ${p}`);
   const setHome = !isLive || process.env.AGENT_CONSOLE_HOME ? `set "AGENT_CONSOLE_HOME=${home}"&& ` : '';
   const command = `cmd.exe /d /s /c "${setHome}"${process.execPath}" "${main}" --no-open > "${log}" 2>&1"`;
   const script =
@@ -65,7 +66,7 @@ function startDetached(main) {
 
 /** Removes a run's conversations and worktree records from the stopped panel's data folder. */
 function cleanStopped(plan) {
-  for (const f of plan.liveUnits) fs.rmSync(f, { force: true });
+  for (const u of plan.liveUnits) fs.rmSync(u.file, { force: true });
   const file = path.join(home, 'worktrees.json');
   const data = readJson(file, null);
   if (data?.version === 1 && Array.isArray(data.worktrees) && plan.liveRecords) {
@@ -75,36 +76,71 @@ function cleanStopped(plan) {
   }
 }
 
-if (args['start-only'] ? running : !running) fail(args['start-only'] ? `Port ${port} is already in use.` : `Nothing listens on port ${port}; use --start-only with --build.`);
-const current = running && mainOf(running.command);
-if (running && !current) fail(`The process on port ${port} is not an Agent Console.`);
-const main = args.build ? path.resolve(args.build, 'dist', 'cli', 'main.js') : current;
-if (!main || !fs.existsSync(main)) fail('No build to start: pass --build <folder with dist/>.');
-
-const waits = running ? await reasonsToWait() : [];
-console.log(running ? `Running now: PID ${running.pid}, port ${port}` : `Port ${port} is free`);
-if (args.clean) printPlan(args.clean, cleanupPlan(args.clean));
-if (waits.length) {
-  console.log(`Not now: ${waits.join('; ')}. Wait and try again.`);
-  process.exit(1);
-}
-if (!args.apply) {
-  console.log('Ready. Nothing was changed; add --apply to do it.');
-  process.exit(0);
+/** The systemd service that `agent-console setup --autostart` installs on Linux, if it runs this panel. */
+function serviceActive() {
+  if (process.platform !== 'linux' || !isLive) return false;
+  try {
+    execFileSync('systemctl', ['--user', 'is-active', '--quiet', SERVICE], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-const before = running ? (await apiGet(home, '/api/sessions')).map((s) => s.sessionId) : [];
-if (running) {
-  process.kill(running.pid);
-  for (let i = 0; i < 40 && processOnPort(port); i++) await sleep(250);
-}
-const plan = args.clean ? cleanupPlan(args.clean) : null;
-if (plan) cleanStopped(plan);
-startDetached(main);
-await waitForPanel(home);
-const now = processOnPort(port);
-const after = new Set((await apiGet(home, '/api/sessions')).map((s) => s.sessionId));
-const gone = before.filter((id) => !after.has(id));
-console.log(`Running: PID ${now.pid}, ${after.size} conversations, ${gone.length} fewer than before`);
-if (gone.length && !args.clean) process.exitCode = 1;
-if (args.clean) await removeRun(args.clean);
+await runScript(async () => {
+  args = parseArgs({ home: LIVE_HOME, build: '', clean: '', 'start-only': false, ignore: '', apply: false });
+  home = path.resolve(args.home);
+  isLive = home === path.resolve(LIVE_HOME);
+  if (args.clean && !isLive) fail('--clean is for the live panel.');
+  const port = portOf(home);
+  const running = processOnPort(port);
+  if (!running && !(await isPortFree(port))) fail(`Port ${port} answers, but its process cannot be found${process.platform === 'win32' ? '' : ' (is lsof installed?)'}.`);
+  if (args['start-only'] && running) fail(`Port ${port} is already in use.`);
+  if (!args['start-only'] && !running) fail(`Nothing listens on port ${port}; use --start-only with --build.`);
+  const current = running && mainOf(running.command);
+  if (running && !current) fail(`The process on port ${port} is not an Agent Console.`);
+  const main = args.build ? path.resolve(args.build, 'dist', 'cli', 'main.js') : current;
+  if (!main || !fs.existsSync(main)) fail('No build to start: pass --build <folder with dist/>.');
+  const service = Boolean(running) && serviceActive();
+  if (service && args.build) fail(`The panel runs as the systemd service ${SERVICE}, which has its own build; restart it without --build.`);
+  for (const p of [process.execPath, main, home]) if (/["%]/.test(p)) fail(`Cannot start from a path with " or %: ${p}`);
+
+  const plan = args.clean ? cleanupPlan(args.clean) : null;
+  console.log(running ? `Running now: PID ${running.pid}, port ${port}` : `Port ${port} is free`);
+  if (plan) printPlan(args.clean, plan);
+  const waits = running ? await reasonsToWait() : [];
+  if (waits.length) {
+    console.log(`Not now: ${waits.join('; ')}. Wait and try again.`);
+    process.exitCode = 1;
+    return;
+  }
+  if (!args.apply) return console.log('Ready. Nothing was changed; add --apply to do it.');
+
+  const before = running ? (await apiGet(home, '/api/sessions')).map((s) => s.sessionId) : [];
+  try {
+    if (service) execFileSync('systemctl', ['--user', 'stop', SERVICE]);
+    else if (running) process.kill(running.pid);
+    for (let i = 0; i < 40 && !(await isPortFree(port)); i++) await sleep(250);
+    if (plan) {
+      // All of it before the start: the start-up recovery would bring back a conversation that still has a transcript.
+      cleanStopped(plan);
+      if (!(await removePaths(args.clean))) process.exitCode = 1;
+    }
+    if (service) execFileSync('systemctl', ['--user', 'start', SERVICE]);
+    else startDetached(main);
+    await waitForPanel(home);
+  } catch (e) {
+    console.error(`THE PANEL IS DOWN: ${e.message}`);
+    console.error(`Its output: ${path.join(home, 'panel.log')}. Start the previous build again with:`);
+    console.error(`node restart-panel.mjs --start-only --build "${path.resolve(current || main, '..', '..', '..')}"${isLive ? '' : ` --home "${home}"`} --apply`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const after = new Set((await apiGet(home, '/api/sessions')).map((s) => s.sessionId));
+  const lost = before.filter((id) => !after.has(id) && !plan?.sessions.has(id));
+  const back = [...(plan?.sessions ?? [])].filter((id) => after.has(id));
+  console.log(`Running: PID ${processOnPort(port)?.pid}, ${after.size} conversations, ${lost.length} lost${plan ? `, ${back.length} of the run still listed` : ''}`);
+  if (lost.length) console.log(`Lost: ${lost.join(', ')}`);
+  if (lost.length || back.length) process.exitCode = 1;
+});

@@ -1,10 +1,10 @@
 // Shared by the scripts of this skill: find, start and stop panels, sign a browser in, and print results.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 export const LIVE_HOME = process.env.AGENT_CONSOLE_HOME || path.join(os.homedir(), '.agent-console');
@@ -36,9 +36,21 @@ export function parseArgs(spec, argv = process.argv.slice(2)) {
   return out;
 }
 
+class UsageError extends Error {}
+
+/** Throws, so that the caller's clean-up still runs. */
 export function fail(message) {
-  console.error(message);
-  process.exit(2);
+  throw new UsageError(message);
+}
+
+/** Runs a script: a wrong call or missing tool prints one line and ends with 2, anything unexpected with 1. */
+export async function runScript(main) {
+  try {
+    await main();
+  } catch (e) {
+    console.error(e instanceof UsageError ? e.message : e);
+    process.exitCode = e instanceof UsageError ? 2 : 1;
+  }
 }
 
 /** Collects results. Every line names the place it was measured, so a report cannot mix up trial and live results. */
@@ -129,7 +141,6 @@ export async function isPortFree(port) {
 export class TrialPanel {
   constructor({ build, home, agents }) {
     Object.assign(this, { build: path.resolve(build), home, agents });
-    if (!fs.existsSync(this.main)) fail(`No build in ${this.build}: run "npm run build" there first.`);
     if (path.resolve(home) === path.resolve(LIVE_HOME)) fail('A trial panel must not use the live data folder.');
   }
 
@@ -137,15 +148,22 @@ export class TrialPanel {
     return path.join(this.build, 'dist', 'cli', 'main.js');
   }
 
+  get env() {
+    const env = cleanEnv({ AGENT_CONSOLE_HOME: this.home });
+    if (this.agents) return env;
+    for (const k of Object.keys(env)) if (/^path$/i.test(k)) delete env[k];
+    return { ...env, PATH: path.join(this.home, 'no-commands') };
+  }
+
+  /** Whether the server could start this command. */
+  finds(command) {
+    return spawnSync(command, ['--version'], { cwd: this.home, env: this.env, stdio: 'ignore', windowsHide: true }).error?.code !== 'ENOENT';
+  }
+
   async start() {
     if (!(await isPortFree(portOf(this.home)))) fail(`Port ${portOf(this.home)} is in use; pass another --port.`);
-    const env = cleanEnv({ AGENT_CONSOLE_HOME: this.home });
-    if (!this.agents) {
-      for (const k of Object.keys(env)) if (/^path$/i.test(k)) delete env[k];
-      env.PATH = path.join(this.home, 'no-commands');
-    }
     const log = fs.openSync(path.join(this.home, 'trial.log'), 'a');
-    this.child = spawn(process.execPath, [this.main, '--no-open'], { cwd: this.home, env, stdio: ['ignore', log, log], windowsHide: true });
+    this.child = spawn(process.execPath, [this.main, '--no-open'], { cwd: this.home, env: this.env, stdio: ['ignore', log, log], windowsHide: true });
     fs.closeSync(log);
     await waitForPanel(this.home);
   }
@@ -161,6 +179,21 @@ export class TrialPanel {
     await this.stop();
     await this.start();
   }
+}
+
+/** Everything a trial needs, checked before anything is created. */
+export async function preflight({ build, port }) {
+  if (!fs.existsSync(path.join(path.resolve(build), 'dist', 'cli', 'main.js'))) fail(`No build in ${path.resolve(build)}: run "npm run build" there first.`);
+  if (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535) fail('Invalid --port.');
+  if (!(await isPortFree(port))) fail(`Port ${port} is in use; pass another --port.`);
+  loadChromium();
+}
+
+/** Switches the first-run tour off in a trial's data folder: it would cover the page. */
+export async function skipTour(home, build) {
+  const file = path.join(home, 'ui-settings.json');
+  const { DEFAULT_UI_SETTINGS } = await import(pathToFileURL(path.join(path.resolve(build), 'dist', 'shared', 'ui-settings.js')).href);
+  fs.writeFileSync(file, JSON.stringify({ ...DEFAULT_UI_SETTINGS, ...readJson(file, {}), tourSkipped: true }));
 }
 
 /** The process listening on a local port: { pid, command }, or null. */
@@ -258,13 +291,17 @@ export async function openPanel(home, { browser: channel = 'msedge', sessions = 
   };
 
   let settings;
-  await page.route('**/api/**', async (route) => {
+  // On the context, so that a second page a check opens is covered too.
+  await context.route('**/api/**', async (route) => {
     const req = route.request();
     const { pathname } = new URL(req.url());
+    if (req.method() === 'GET' && pathname === '/api/ui-settings' && !saveSettings) {
+      settings ??= { ...(await get('/api/ui-settings')), tourSkipped: true };
+      return route.fulfill({ json: settings });
+    }
     if (req.method() === 'GET') return route.continue();
     if (pathname === '/api/ui-settings') {
       if (saveSettings) return route.continue();
-      settings ??= await get('/api/ui-settings');
       settings = { ...settings, ...req.postDataJSON(), revision: settings.revision + 1 };
       return route.fulfill({ json: settings });
     }
@@ -274,13 +311,7 @@ export async function openPanel(home, { browser: channel = 'msedge', sessions = 
   });
 
   await page.goto(`${url}/`);
-  return { browser, context, page, url, problems, refused, missingImages, get, units, send, close: () => browser.close() };
-}
-
-/** Closes the first-run tour, which covers the page in a new data folder. */
-export async function skipTour(page) {
-  const skip = page.getByRole('button', { name: 'Skip tour' });
-  await skip.click({ timeout: 2500 }).catch(() => undefined);
+  return { page, url, problems, refused, missingImages, get, units, send, close: () => browser.close() };
 }
 
 /** Every project the sidebar shows, in order, after "All time" and "Expand all": [{ name, root, sessions: [id] }]. */
@@ -306,7 +337,6 @@ export async function openSession(page, sessionId) {
 /** Runs the feature's own check, if one was given: a module whose default export gets the open panel and the report. */
 export async function runFeatureCheck(file, context) {
   if (!file) return context.report.info('feature check', 'none given (--check <file.mjs>); only the general checks ran');
-  const { pathToFileURL } = await import('node:url');
   try {
     await (await import(pathToFileURL(path.resolve(file)).href)).default(context);
   } catch (e) {
