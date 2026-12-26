@@ -1469,3 +1469,82 @@ describe('unit routes on an expired turn (issue #48)', () => {
     expect((await a.inject({ method: 'DELETE', url: `/api/threads/${child.id}`, headers })).statusCode).toBe(409);
   });
 });
+
+describe('a turn whose folder was deleted', () => {
+  const NOTE = 'no longer exists';
+  /** unit-1 ran in a folder that is gone; `repo` is the main repository known for it. */
+  function setupGone(repo: string | undefined, over: Partial<ReviewUnit> = {}, script: Script = (_r, n) => answer(`fork-${n}`)) {
+    const store = new UnitStore();
+    const adapter = new FakeAdapter(script);
+    const probed: string[] = [];
+    const gitStatus = async (cwd: string) => (probed.push(cwd), null);
+    const engine = new ThreadEngine(store, new EventBus(), { claude: adapter }, 3, { gitStatus, repoOfDeletedWorktree: () => repo });
+    const gone = join(home, 'gone');
+    makeUnit(store, { cwd: gone, ...over });
+    return { store, adapter, engine, probed, gone, thread: (i = 0) => store.get('unit-1')!.threads[i] };
+  }
+
+  it('first question, follow-up, nested question and retry all run in the main repository', async () => {
+    const { engine, adapter, probed, thread } = setupGone(home, {}, (_r, n) =>
+      n === 4 ? [{ type: 'error', message: 'boom' }] : answer(`fork-${n}`),
+    );
+    const t = engine.ask('unit-1', anchor, 'why?');
+    await engine.whenIdle();
+    engine.followUp(t.id, 'and?');
+    await engine.whenIdle();
+    const inner = { ...anchor, sourceId: `msg:${thread().messages[1].id}` };
+    engine.ask('unit-1', inner, 'nested?', t.id);
+    await engine.whenIdle();
+    engine.followUp(t.id, 'fails');
+    await engine.whenIdle();
+    engine.retry(t.id);
+    await engine.whenIdle();
+    expect(adapter.requests).toHaveLength(5);
+    for (const r of adapter.requests) {
+      expect(r).toMatchObject({ cwd: home, folderGone: true });
+      expect(r.prompt).toContain(NOTE);
+    }
+    expect(new Set(probed)).toEqual(new Set([home]));
+  });
+
+  it('follows up an expired turn in the main repository', async () => {
+    const { engine, adapter, store, thread } = setupGone(home);
+    const t = engine.ask('unit-1', anchor, 'why?');
+    await engine.whenIdle();
+    store.save({ ...store.get('unit-1')!, status: 'stale' });
+    engine.followUp(t.id, 'and?');
+    await engine.whenIdle();
+    expect(adapter.requests[1]).toMatchObject({ cwd: home, fork: false, folderGone: true });
+    expect(thread().status).toBe('awaiting');
+  });
+
+  it('says so once per thread, at the start of the answer', async () => {
+    const { engine, thread } = setupGone(home);
+    const t = engine.ask('unit-1', anchor, 'why?');
+    await engine.whenIdle();
+    engine.followUp(t.id, 'and?');
+    await engine.whenIdle();
+    const [first, second] = thread().messages.filter((m) => m.role === 'assistant');
+    expect(first.content).toMatch(/^> .*no longer exists.*main folder.*\n\nAn answer$/s);
+    expect(first.blocks!.length).toBeGreaterThan(1);
+    expect(second.content).toBe('An answer');
+  });
+
+  it('says that the folder is gone when there is no other', async () => {
+    const { engine, adapter, thread, gone } = setupGone(undefined);
+    engine.ask('unit-1', anchor, 'why?');
+    await engine.whenIdle();
+    expect(adapter.requests).toHaveLength(0);
+    expect(thread()).toMatchObject({ status: 'error', error: `The folder of this conversation no longer exists: ${gone}` });
+  });
+
+  it('changes nothing while the folder exists', async () => {
+    const { engine, adapter, thread } = setupGone(join(home, 'other'), { cwd: home });
+    engine.ask('unit-1', anchor, 'why?');
+    await engine.whenIdle();
+    expect(adapter.requests[0].cwd).toBe(home);
+    expect(adapter.requests[0].folderGone).toBeUndefined();
+    expect(adapter.requests[0].prompt).not.toContain(NOTE);
+    expect(thread().messages[1].content).toBe('An answer');
+  });
+});

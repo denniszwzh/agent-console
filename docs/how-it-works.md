@@ -103,6 +103,12 @@ repository, read from the worktree's own `.git` file.
   written by another version is neither used nor changed. The file can be deleted: worktrees that still exist are
   recorded again at the next start.
 
+Questions, follow-ups and retries on a turn whose worktree was deleted run from its main repository, and the first such
+answer in a thread says so. This needs a known worktree: one recorded as above, or in `.claude/worktrees/`. Any other
+deleted folder may have been a repository of its own, so the thread fails with "The folder of this conversation no longer
+exists". That includes a worktree elsewhere inside its repository, such as `.worktrees/<name>`, which is not recorded. What
+the agent may do in the main repository is described in [Security](security.md#read-only-forks).
+
 ## Known limitations
 
 - Claude plan-mode plans (ExitPlanMode) are not captured; plans written to files are.

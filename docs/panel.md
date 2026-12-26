@@ -9,6 +9,9 @@ Select text in a reply, a changed file or an answer (or use the Ask button besid
 forked from that answer's session. In an answered thread, **Follow up** continues in the same fork. Each thread is sent on
 its own, whenever you like; there are no drafts to collect first.
 
+If the conversation ran in a git worktree that was deleted since, the question runs from its main repository, and the first
+answer in the thread says so (see [Deleted worktrees](how-it-works.md#deleted-worktrees)).
+
 Sent the wrong question? Press **Stop** while the thread is answering. Its fork is killed at once (or, if it was still
 waiting for a free slot, never starts), and whatever answer arrived so far stays. A stopped thread can be followed up
 (the fork is told its previous reply was stopped, so it does not carry on with it), retried, or deleted when no other

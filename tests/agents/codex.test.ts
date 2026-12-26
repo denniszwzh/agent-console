@@ -182,6 +182,20 @@ describe('createCodexAdapter.run', () => {
     expect(argv.join(' ')).toContain('-c mcp_servers.node_repl.enabled=false --json resume p -');
   });
 
+  it('looks for MCP servers in the folder that takes the place of a deleted worktree', async () => {
+    const asked: (string | undefined)[] = [];
+    const file = path.join(home, 'fake-codex.mjs');
+    fs.writeFileSync(file, `
+      console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: process.argv.slice(2).join(' ') } }));
+      console.log(JSON.stringify({ type: 'turn.completed' }));`);
+    const adapter = createCodexAdapter({ bin: process.execPath, binArgs: [file], listMcpServers: async (cwd) => (asked.push(cwd), ['proj']) });
+    const text = async (folderGone?: boolean) =>
+      ((await collect(adapter.run({ parentSessionId: 'p', fork: true, prompt: 'x', cwd: home, folderGone }))).at(-1) as { finalText: string }).finalText;
+    await text();
+    expect(await text(true)).toContain('-c mcp_servers.proj.enabled=false');
+    expect(asked).toEqual([undefined, home]);
+  });
+
   it('fails closed (no exec spawned) when the MCP servers cannot be listed', async () => {
     const marker = path.join(home, 'spawned.txt');
     const file = path.join(home, 'fake-codex.mjs');

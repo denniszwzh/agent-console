@@ -5,7 +5,8 @@ import { canAskUnder, canContinueThread, forksFromThread } from '../shared/conti
 import type { AgentKind, Anchor, Message, ReviewUnit, Thread } from '../shared/types.js';
 import type { EventBus } from './events.js';
 import { changedPaths, defaultGitStatus, defaultStat, fingerprint, type Fingerprints, type GitStatusProbe, type StatFn } from './postcheck.js';
-import { afterInterruptPrompt, afterStopPrompt, questionPrompt } from './prompts.js';
+import { isGone } from './project.js';
+import { afterInterruptPrompt, afterStopPrompt, FOLDER_GONE_NOTE, folderGonePrompt, questionPrompt } from './prompts.js';
 import type { UnitStore } from './store.js';
 
 export class ConflictError extends Error {}
@@ -26,6 +27,13 @@ export interface ThreadEngineOptions {
   statPath?: StatFn;
   /** Upper bound for one fork run; defaults to 10 minutes. */
   runTimeoutMs?: number;
+  /** Where to run once a turn's folder is gone (ProjectResolver.repoOfDeletedWorktree). */
+  repoOfDeletedWorktree?: (cwd: string) => string | undefined;
+}
+
+interface RunFolder {
+  cwd: string;
+  folderGone?: boolean;
 }
 
 /** One run of a thread; gets the run's number. */
@@ -342,12 +350,24 @@ export class ThreadEngine {
     });
   }
 
+  /**
+   * The folder a run starts in: the turn's own, or the main repository of a worktree that is gone. Starting an agent in
+   * a missing folder fails with the same ENOENT as a missing program.
+   */
+  private runFolder(cwd: string): RunFolder {
+    if (!isGone(cwd)) return { cwd };
+    const instead = this.opts.repoOfDeletedWorktree?.(cwd);
+    if (!instead) throw new Error(`The folder of this conversation no longer exists: ${cwd}`);
+    return { cwd: instead, folderGone: true };
+  }
+
   /** Runs the adapter bracketed by git-status checks, feeding events to the handler. */
   private async runAgent(
     threadId: string,
     run: number,
     prompt: string,
     fork: boolean,
+    { cwd, folderGone }: RunFolder,
     onEvent: (e: AgentEvent) => void,
   ): Promise<void> {
     const { unit, thread } = this.locate(threadId);
@@ -358,6 +378,7 @@ export class ThreadEngine {
     const adapter = this.adapters[unit.agent];
     if (!adapter) throw new Error(`No adapter for agent '${unit.agent}' yet`);
     const parentSessionId = fork ? thread.forkFromSessionId : (thread.sessionId as string);
+    const sent = folderGone ? folderGonePrompt(prompt) : prompt;
     const ctl = new AbortController();
     this.runs.set(threadId, ctl);
     const timer = setTimeout(() => ctl.abort(TIMEOUT), this.runTimeoutMs);
@@ -366,9 +387,9 @@ export class ThreadEngine {
       ctl.signal.addEventListener('abort', () => reject(ctl.signal.reason), { once: true });
     });
     aborted.catch(() => {});
-    const before = await this.snapshot(unit.cwd);
+    const before = await this.snapshot(cwd);
     try {
-      const it = adapter.run({ parentSessionId, fork, prompt, cwd: unit.cwd }, ctl.signal)[Symbol.asyncIterator]();
+      const it = adapter.run({ parentSessionId, fork, prompt: sent, cwd, folderGone }, ctl.signal)[Symbol.asyncIterator]();
       try {
         for (;;) {
           const next = it.next();
@@ -388,7 +409,7 @@ export class ThreadEngine {
     } finally {
       clearTimeout(timer);
       if (this.runs.get(threadId) === ctl) this.runs.delete(threadId);
-      const after = await this.snapshot(unit.cwd);
+      const after = await this.snapshot(cwd);
       if (before !== null && after !== null) {
         const paths = changedPaths(before, after);
         if (paths.length) {
@@ -413,7 +434,11 @@ export class ThreadEngine {
     const texts: string[] = [];
     let messageId: string | null = null;
     let finished = false;
-    const setContent = (content: string) => {
+    const { unit, thread } = this.locate(threadId);
+    const folder = this.runFolder(unit.cwd);
+    const addNote = folder.folderGone && !thread.messages.some((m) => m.role === 'assistant' && m.content.startsWith(FOLDER_GONE_NOTE));
+    const setContent = (text: string) => {
+      const content = addNote ? `${FOLDER_GONE_NOTE}\n\n${text}` : text;
       this.mutate(threadId, (t) => {
         let m = messageId ? t.messages.find((x) => x.id === messageId) : undefined;
         if (!m) {
@@ -425,7 +450,7 @@ export class ThreadEngine {
         m.blocks = splitBlocks(content, 'markdown');
       });
     };
-    await this.runAgent(threadId, run, prompt, fork, (ev) => {
+    await this.runAgent(threadId, run, prompt, fork, folder, (ev) => {
       // A stopped run that is still unwinding must not write into a newer run's thread.
       if (finished || !this.isCurrentRun(threadId, run)) return;
       if (ev.type === 'session') {

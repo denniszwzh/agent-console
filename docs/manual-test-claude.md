@@ -157,3 +157,19 @@ Not covered (not tested): managed (policy) settings, which per the documented pr
 guard off (the PowerShell/Bash default-mode permission checks and the post-check warning remain).
 The scratch repo and temporary home were deleted. The runs left their transcripts under
 `~/.claude/projects/<encoded temp folder>/` (new files only; nothing existing was modified).
+
+## Addendum (2026-12-27): questions after the folder was deleted
+
+Claude Code 2.1.356, `--model haiku`, scratch repositories under `%TEMP%`, conversations made in a git worktree that was then deleted.
+
+| Started from | Result |
+| --- | --- |
+| The deleted folder | `spawn claude ENOENT`, the same as for a missing program |
+| The main folder, `--resume <id> --fork-session` | conversation found, also with the worktree unregistered (`git worktree remove`) or its folder only deleted |
+| The main folder, `--resume <id>` of a fork made before the deletion | found and continued |
+| An unrelated repository | found |
+
+Access from the main folder with the normal arguments: Read opened files there that it was refused from the worktree, and a
+SessionStart hook in the main folder's `.claude/settings.local.json` ran. The shell command `cat <full path>` read the same files
+from the worktree already. With `--setting-sources project` that hook did not run. With the guard's `folder-gone` argument Read, Grep and
+Glob were refused while `cat` and `git log` ran.

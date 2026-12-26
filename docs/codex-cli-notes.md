@@ -318,3 +318,11 @@ ends with an error and Codex is not started. The compiled adapter was run once a
 
 Not covered: ChatGPT apps connectors other than via `--disable apps` (verified only through the model's tool list), and
 plugin-bundled skills (no observable side effect; `--disable plugins` removes them from the effective config).
+
+## Addendum (2026-12-27): questions after the folder was deleted
+
+Tested with `codex-cli 0.180.0`, a session made in a git worktree that was then deleted, through the compiled adapter from the main
+repository:
+
+- `exec ... fork <id>` finds the session, and `resume` of that fork works. VERIFIED.
+- `codex mcp list` run in a trusted project also lists the servers of its `.codex/config.toml`. VERIFIED.

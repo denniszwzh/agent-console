@@ -17,6 +17,11 @@ What a read-only fork may do, who can reach the panel, and which files it will s
   guard against the real CLI (it costs real tokens).
 - Codex forks run with `-s read-only`, `--disable plugins`, `--disable apps`, `-c features.hooks=false` and every
   configured MCP server disabled by name.
+- When a conversation's git worktree was deleted, its questions run from the main repository (see [Deleted
+  worktrees](how-it-works.md#deleted-worktrees)) and must not get more access than before. The guard then also refuses Read,
+  Grep and Glob, which Claude Code would now allow there, and the main folder's `.claude/settings.local.json` is not loaded.
+  Its `.claude/settings.json` is, with the hooks and deny rules in it; local deny rules of the deleted worktree are gone with
+  it. For Codex, MCP servers configured in the main folder are disabled too.
 - Before and after every run the server fingerprints `git status`; any change shows as a warning in the turn.
 
 ## Access and file previews

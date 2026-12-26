@@ -33,14 +33,18 @@ const UNC_OR_DEVICE = /^[\\/]{2}/;
 
 /**
  * Maps the raw PreToolUse hook stdin to the hook's stdout object, or null for "no decision" (the
- * normal permission flow applies). Fails closed on any error.
+ * normal permission flow applies). Fails closed on any error. With `folderGone` the fork runs in the main
+ * repository of a deleted worktree: Claude Code would let the file tools read there, which it refused before.
  */
-export function guardFromStdin(raw: string): GuardOutput | null {
+export function guardFromStdin(raw: string, folderGone = false): GuardOutput | null {
   try {
     const input = JSON.parse(raw) as { tool_name?: unknown; tool_input?: Record<string, unknown> } | null;
     const toolName = input?.tool_name;
     if (typeof toolName !== 'string') return output(false, 'agent-console guard: malformed hook input');
     if (READ_ONLY_TOOLS.has(toolName)) {
+      if (folderGone) {
+        return output(false, `blocked by agent-console: the folder of this conversation no longer exists, so ${toolName} is not available`);
+      }
       for (const field of PATH_FIELDS) {
         const value = input?.tool_input?.[field];
         if (value === undefined) continue;
@@ -72,7 +76,7 @@ async function readStdin(): Promise<string> {
 async function main(): Promise<void> {
   let result: GuardOutput | null;
   try {
-    result = guardFromStdin(await readStdin());
+    result = guardFromStdin(await readStdin(), process.argv.length > 2);
   } catch {
     result = output(false, 'agent-console guard: could not read the request');
   }

@@ -391,3 +391,20 @@ describe('guardFromStdin tool allowlist', () => {
     expect(decide(tool)?.permissionDecision).toBe('deny');
   });
 });
+
+describe('guardFromStdin in the place of a deleted worktree', () => {
+  const decision = (tool_name: string, tool_input: object) =>
+    guardFromStdin(JSON.stringify({ tool_name, tool_input }), true)?.hookSpecificOutput.permissionDecision;
+
+  it('refuses the file tools, which could not read the main folder before', () => {
+    expect(decision('Read', { file_path: 'a.txt' })).toBe('deny');
+    expect(decision('Grep', { pattern: 'x' })).toBe('deny');
+    expect(decision('Glob', { pattern: '*' })).toBe('deny');
+    expect(decision('Write', { file_path: 'a.txt' })).toBe('deny');
+  });
+
+  it('keeps the checked shell commands', () => {
+    expect(decision('Bash', { command: 'git log --oneline' })).toBe('allow');
+    expect(decision('Bash', { command: 'rm a.txt' })).toBe('deny');
+  });
+});

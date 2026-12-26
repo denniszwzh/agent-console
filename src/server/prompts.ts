@@ -56,3 +56,18 @@ export function afterStopPrompt(text: string): string {
     text,
   ].join('\n');
 }
+
+/** Tells the agent that its run takes place in the main repository of the deleted worktree the conversation was in. */
+export function folderGonePrompt(prompt: string): string {
+  return [
+    "(The folder this conversation worked in no longer exists. You now run in the project's main folder, which may be on",
+    'another branch: its files can differ from the ones discussed here. The Read, Grep and Glob tools are not available;',
+    'simple read-only commands such as cat, ls, git log and git show are.)',
+    '',
+    prompt,
+  ].join('\n');
+}
+
+/** Tells the user the same, at the start of a thread's first answer from there. */
+export const FOLDER_GONE_NOTE =
+  "> The folder of this conversation no longer exists. Answered from the project's main folder, whose files may differ.";
