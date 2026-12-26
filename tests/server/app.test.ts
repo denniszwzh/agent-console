@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
@@ -331,6 +331,24 @@ describe('GET /api/sessions with transcript meta', () => {
       // Claude Code's own worktrees sit under their repository, which is still known.
       const gone = join(repo, '.claude', 'worktrees', 'abc');
       expect((await listed(other, claudeStart(gone))).project).toEqual({ key: pathKey(repo), root: repo, worktree: 'abc' });
+    });
+
+    it('stays with its start project after its worktree was deleted and the server restarted', async () => {
+      const wt = linkedWorktree('wt');
+      const scratch = folder('scratch');
+      await listed(scratch, claudeStart(wt) + claudeStart(scratch));
+      rmSync(wt, { recursive: true });
+      // Another buildApp reads the records from disk, as a restarted server does.
+      expect((await listed(scratch, claudeStart(wt))).project).toEqual({ key: pathKey(repo), root: repo, worktree: 'wt' });
+    });
+
+    it('writes the worktree records once, not at every listing', async () => {
+      const wt = linkedWorktree('wt');
+      await listed(wt, claudeStart(wt));
+      const file = join(home, 'worktrees.json');
+      utimesSync(file, 1000, 1000);
+      await listed(wt, claudeStart(wt));
+      expect(statSync(file).mtimeMs).toBe(1_000_000);
     });
 
     it('takes the start folder of a Codex session from session_meta', async () => {

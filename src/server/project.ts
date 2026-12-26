@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathKey } from './paths.js';
+import { isLocalFolder, type WorktreeRegistry } from './worktree-registry.js';
 
 export interface ProjectInfo {
   /** Same-folder key (case-insensitive on Windows), for grouping. */
@@ -16,8 +17,6 @@ const WORKTREE_PATH = /[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+)/;
 /** gitdir of a linked worktree: <repo>/.git/worktrees/<name>. */
 const GITDIR_WORKTREE = /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$/;
 
-const cache = new Map<string, ProjectInfo | undefined>();
-
 function info(root: string, worktree?: string): ProjectInfo {
   return worktree ? { key: pathKey(root), root, worktree } : { key: pathKey(root), root };
 }
@@ -31,19 +30,33 @@ function statKind(p: string): 'dir' | 'file' | null {
   }
 }
 
-/** Main repository of a linked worktree, from its `.git` file; undefined when the file is not one. */
-function mainRepoOf(gitFile: string): string | undefined {
+/** Where a `.git` file points; undefined when it cannot be read or is not one. */
+function gitdirOf(gitFile: string): string | undefined {
   try {
     const m = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(gitFile, 'utf8'));
-    if (!m) return undefined;
-    const gitdir = path.resolve(path.dirname(gitFile), m[1]);
-    return GITDIR_WORKTREE.exec(gitdir)?.[1];
+    return m ? path.resolve(path.dirname(gitFile), m[1]) : undefined;
   } catch {
     return undefined;
   }
 }
 
-function resolveProject(cwd: string): ProjectInfo | undefined {
+/** Main repository of a linked worktree, from its `.git` file; undefined when the file is not one. */
+function mainRepoOf(gitFile: string): string | undefined {
+  return GITDIR_WORKTREE.exec(gitdirOf(gitFile) ?? '')?.[1];
+}
+
+/** The recorded project of a deleted worktree that held `start`, if its main repository still exists. */
+function deletedWorktree(start: string, registry: WorktreeRegistry): ProjectInfo | undefined {
+  for (let dir = start; ; ) {
+    const main = registry.repoOf(dir);
+    if (main !== undefined && isGone(dir) && statKind(path.join(main, '.git')) === 'dir') return info(main, path.basename(dir));
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+function resolveProject(cwd: string, registry?: WorktreeRegistry): ProjectInfo | undefined {
   // UNC paths could block on the network; relative paths have no place to start from.
   if (!cwd || cwd.startsWith('\\\\') || cwd.startsWith('//') || !path.isAbsolute(cwd)) return undefined;
   const start = path.resolve(cwd);
@@ -52,8 +65,18 @@ function resolveProject(cwd: string): ProjectInfo | undefined {
     const kind = statKind(git);
     if (kind === 'file') {
       const main = mainRepoOf(git);
-      if (main) return info(main, path.basename(dir));
+      if (main) {
+        // Inside its repository, a deleted worktree is still found by walking up.
+        const outside = isLocalFolder(main) && !isInside(dir, main) && statKind(path.join(main, '.git')) === 'dir';
+        if (outside) registry?.remember(dir, main);
+        return info(main, path.basename(dir));
+      }
+      // A repository that keeps its data elsewhere took the place of a worktree recorded here.
+      if (registry?.repoOf(dir) !== undefined && gitdirOf(git) !== undefined) registry.forget(dir);
     } else if (kind === 'dir') {
+      // A repository of its own took the place of a worktree recorded here. A folder without .git may just be
+      // what a failed removal left behind, so that alone does not end a record.
+      registry?.forget(dir);
       // A deleted Claude worktree still sits under the repository it came from.
       const below = path.relative(dir, start);
       const deleted = WORKTREE_PATH.exec(`${path.sep}${below}`);
@@ -63,36 +86,90 @@ function resolveProject(cwd: string): ProjectInfo | undefined {
     if (parent === dir) break;
     dir = parent;
   }
+  const deleted = registry && deletedWorktree(start, registry);
+  if (deleted) return deleted;
   const m = WORKTREE_PATH.exec(cwd);
   if (m) return info(cwd.slice(0, m.index), m[1]);
   return info(cwd);
 }
 
-/** The project (and worktree) a session's folder belongs to; cached per folder. Never throws. */
-export function projectOf(cwd: string): ProjectInfo | undefined {
-  const k = pathKey(cwd || '.');
-  if (cache.has(k)) return cache.get(k);
-  let result: ProjectInfo | undefined;
+/** Whether nothing exists at `p`; false when that cannot be told. */
+function isGone(p: string): boolean {
   try {
-    result = resolveProject(cwd);
+    return fs.statSync(p, { throwIfNoEntry: false }) === undefined;
   } catch {
-    result = undefined;
+    return false;
   }
-  cache.set(k, result);
-  return result;
+}
+
+function isInside(p: string, dir: string): boolean {
+  const rel = path.relative(dir, p);
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
 /**
- * The project of a session that started in `startCwd` and whose newest turn ended in `cwd`. The start folder
- * decides the project, so a later cd elsewhere does not move the session. Within one project the newest
- * folder wins: it names a worktree entered later. Without a usable start folder, the newest one is used;
- * that includes a deleted folder whose repository is unknown (a removed worktree outside its repository),
- * which would otherwise be listed as a project of its own.
+ * Finds the project (and worktree) a folder belongs to. Results are cached per folder. With a registry, it also
+ * remembers the main repository of every worktree outside it, for when the folder is deleted. Never throws.
  */
-export function sessionProjectOf(startCwd: string | undefined, cwd: string): ProjectInfo | undefined {
-  const newest = projectOf(cwd);
-  const start = startCwd ? projectOf(startCwd) : undefined;
-  return start && start.key !== newest?.key && statKind(start.root) === 'dir' ? start : newest;
+export class ProjectResolver {
+  private readonly cache = new Map<string, ProjectInfo | undefined>();
+
+  constructor(private readonly registry?: WorktreeRegistry) {}
+
+  projectOf(cwd: string): ProjectInfo | undefined {
+    if (typeof cwd !== 'string') return undefined; // A damaged unit file can hold anything.
+    const k = pathKey(cwd || '.');
+    if (this.cache.has(k)) return this.cache.get(k);
+    let result: ProjectInfo | undefined;
+    try {
+      result = resolveProject(cwd, this.registry);
+    } catch {
+      result = undefined;
+    }
+    this.cache.set(k, result);
+    return result;
+  }
+
+  /**
+   * The project of a session that started in `startCwd` and whose newest turn ended in `cwd`. The start folder
+   * decides the project, so a later cd elsewhere does not move the session. Within one project the newest
+   * folder wins: it names a worktree entered later. Without a usable start folder, the newest one is used;
+   * that includes a deleted folder whose repository is unknown (a worktree outside its repository that was
+   * never seen), which would otherwise be listed as a project of its own.
+   */
+  sessionProjectOf(startCwd: string | undefined, cwd: string): ProjectInfo | undefined {
+    const newest = this.projectOf(cwd);
+    const start = startCwd ? this.projectOf(startCwd) : undefined;
+    return start && start.key !== newest?.key && statKind(start.root) === 'dir' ? start : newest;
+  }
+
+  /**
+   * Looks again at a folder a session is working in right now. When its project is new or changed, folders above
+   * or below it may have changed too, so all are looked at again. Otherwise the cache stays: some folders can be
+   * slow to look at, such as those on a disconnected drive.
+   */
+  refresh(cwd: string): void {
+    const k = pathKey(cwd || '.');
+    const before = this.cache.get(k);
+    this.cache.delete(k);
+    const after = this.projectOf(cwd);
+    if (!before || before.key !== after?.key || before.worktree !== after.worktree) {
+      this.cache.clear();
+      this.cache.set(k, after);
+    }
+    this.save();
+  }
+
+  /** Remembers the worktrees among these folders while they still exist. */
+  learn(cwds: Iterable<string>): void {
+    for (const cwd of cwds) this.projectOf(cwd);
+    this.save();
+  }
+
+  /** Saves what was remembered since the last save; writes nothing when that is nothing new. */
+  save(): void {
+    this.registry?.save();
+  }
 }
 
 const workTreeCache = new Map<string, string | undefined>();

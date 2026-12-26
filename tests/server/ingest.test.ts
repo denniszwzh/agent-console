@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { appendFileSync, copyFileSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -262,6 +262,48 @@ describe('stop hook ingestion', () => {
       expect(activity.list().map((a) => a.sessionId)).toEqual(['sess-1']);
       activity.close();
     });
+  });
+});
+
+describe('hooks record the main repository of an outside worktree', () => {
+  let repo: string;
+  let wt: string;
+  beforeEach(() => {
+    repo = join(work, 'repo');
+    wt = join(work, 'wt');
+    mkdirSync(join(repo, '.git', 'worktrees', 'wt'), { recursive: true });
+    mkdirSync(wt);
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'wt')}\n`);
+  });
+  const records = () => (JSON.parse(readFileSync(join(home, 'worktrees.json'), 'utf8')) as { worktrees: unknown[] }).worktrees;
+  const mkApp = () => {
+    const bus = new EventBus();
+    return buildApp({ store: new UnitStore(), token: TOKEN, port: PORT, bus, activity: new ActivityTracker(bus) });
+  };
+
+  it('at the end of a turn', async () => {
+    const res = await mkApp().inject({ method: 'POST', url: '/api/hooks/claude/stop', headers, payload: { session_id: 's', cwd: wt, last_assistant_message: 'x' } });
+    expect(res.statusCode).toBe(200);
+    expect(records()).toEqual([{ folder: wt, repo }]);
+  });
+
+  it('at a Claude prompt', async () => {
+    await mkApp().inject({ method: 'GET', url: `/api/hooks/claude/prompt?session=s&cwd=${encodeURIComponent(wt)}`, headers });
+    expect(records()).toEqual([{ folder: wt, repo }]);
+  });
+
+  it('at a Codex prompt', async () => {
+    await mkApp().inject({ method: 'POST', url: '/api/hooks/codex/prompt', headers, payload: { session_id: 's', cwd: wt } });
+    expect(records()).toEqual([{ folder: wt, repo }]);
+  });
+
+  it('and still store the turn when the records cannot be saved', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mkdirSync(join(home, 'worktrees.json'));
+    const res = await mkApp().inject({ method: 'POST', url: '/api/hooks/claude/stop', headers, payload: { session_id: 's', cwd: wt, last_assistant_message: 'x' } });
+    expect(res.statusCode).toBe(200);
+    expect(new UnitStore().listSessions()).toHaveLength(1);
+    vi.restoreAllMocks();
   });
 });
 

@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { projectOf, workTreeOf } from '../../src/server/project.js';
+import { ProjectResolver, workTreeOf } from '../../src/server/project.js';
+import { WorktreeRegistry } from '../../src/server/worktree-registry.js';
 import { pathKey } from '../../src/server/paths.js';
 
 let root: string;
@@ -15,6 +16,8 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
+
+const projectOf = (cwd: string) => new ProjectResolver().projectOf(cwd);
 
 describe('projectOf', () => {
   it('uses the folder holding .git', () => {
@@ -68,6 +71,143 @@ describe('projectOf', () => {
     expect(projectOf('relative/dir')).toBeUndefined();
     expect(projectOf('\\\\server\\share\\x')).toBeUndefined();
     expect(projectOf('//server/share/x')).toBeUndefined();
+  });
+});
+
+describe('projectOf after a worktree outside its repository was deleted', () => {
+  let file: string;
+  let wt: string;
+  /** A resolver as a newly started server has it. */
+  const started = () => new ProjectResolver(new WorktreeRegistry(file));
+  const link = (folder: string, main = repo) => {
+    mkdirSync(join(main, '.git', 'worktrees', 'x'), { recursive: true });
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, '.git'), `gitdir: ${join(main, '.git', 'worktrees', 'x')}\n`);
+  };
+  const seen = (...cwds: string[]) => started().learn(cwds);
+  const remove = (folder: string) => rmSync(folder, { recursive: true, force: true });
+  beforeEach(() => {
+    file = join(root, 'data', 'worktrees.json');
+    wt = join(root, 'ws', '功能');
+    link(wt);
+  });
+
+  it('keeps the main repository and the worktree name, also for a folder inside it', () => {
+    seen(join(wt, 'src'));
+    remove(wt);
+    const want = { key: pathKey(repo), root: repo, worktree: '功能' };
+    expect(started().projectOf(wt)).toEqual(want);
+    expect(started().projectOf(join(wt, 'src', 'web'))).toEqual(want);
+  });
+
+  it('does not guess without a record', () => {
+    remove(wt);
+    expect(started().projectOf(wt)).toEqual({ key: pathKey(wt), root: wt });
+  });
+
+  it('uses no record while the folder exists', () => {
+    seen(wt);
+    rmSync(join(wt, '.git'));
+    expect(started().projectOf(wt)).toEqual({ key: pathKey(wt), root: wt });
+  });
+
+  it('uses no record when the main repository is gone', () => {
+    seen(wt);
+    remove(wt);
+    remove(join(repo, '.git'));
+    expect(started().projectOf(wt)).toEqual({ key: pathKey(wt), root: wt });
+  });
+
+  it('prefers a repository found above the deleted folder', () => {
+    const outer = join(root, 'outer');
+    mkdirSync(join(outer, '.git'), { recursive: true });
+    link(join(outer, 'feat'));
+    seen(join(outer, 'feat'));
+    remove(join(outer, 'feat'));
+    expect(started().projectOf(join(outer, 'feat'))).toEqual({ key: pathKey(outer), root: outer });
+  });
+
+  it('records only worktrees outside their repository', () => {
+    link(join(repo, '.claude', 'worktrees', 'inside'));
+    link(join(repo, '..feat'));
+    seen(join(repo, '.claude', 'worktrees', 'inside'), join(repo, '..feat'), repo, root);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it('forgets the record once a repository of its own sits in the folder', () => {
+    seen(wt);
+    remove(wt);
+    mkdirSync(join(wt, '.git'), { recursive: true });
+    seen(wt);
+    remove(wt);
+    expect(started().projectOf(wt)).toEqual({ key: pathKey(wt), root: wt });
+  });
+
+  it('forgets the record once the folder is a repository with its data elsewhere', () => {
+    seen(wt);
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(root, 'data', 'separate')}\n`);
+    seen(wt);
+    remove(wt);
+    expect(started().projectOf(wt)).toEqual({ key: pathKey(wt), root: wt });
+  });
+
+  it('keeps the record while .git cannot be understood', () => {
+    seen(wt);
+    writeFileSync(join(wt, '.git'), '');
+    seen(wt);
+    remove(wt);
+    expect(started().projectOf(wt)).toMatchObject({ root: repo });
+  });
+
+  it('gives nothing for a folder that is not text', () => {
+    const odd = 123 as unknown as string;
+    expect(started().projectOf(odd)).toBeUndefined();
+    expect(() => started().learn([odd, wt])).not.toThrow();
+    expect(started().projectOf(wt)).toMatchObject({ root: repo });
+  });
+
+  it('looks again only at the folder of a hook when nothing changed there', () => {
+    const server = started();
+    server.learn([wt, repo]);
+    server.refresh(wt);
+    const stat = vi.spyOn(fs, 'statSync');
+    expect(server.projectOf(repo)).toEqual({ key: pathKey(repo), root: repo });
+    expect(stat).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('uses the record after a leftover folder without .git was finally deleted, also in a running server', () => {
+    seen(wt);
+    rmSync(join(wt, '.git'));
+    const server = started();
+    server.learn([wt]);
+    remove(wt);
+    server.refresh(root);
+    expect(server.projectOf(wt)).toEqual({ key: pathKey(repo), root: repo, worktree: '功能' });
+  });
+
+  it('notices a worktree added again for the same repository from a prompt in a folder inside it', () => {
+    seen(wt);
+    remove(wt);
+    mkdirSync(wt);
+    const server = started();
+    expect(server.projectOf(wt)).toEqual({ key: pathKey(wt), root: wt });
+    link(wt);
+    server.refresh(join(wt, 'src'));
+    expect(server.projectOf(wt)).toEqual({ key: pathKey(repo), root: repo, worktree: '功能' });
+  });
+
+  it('follows a live folder that now belongs to another repository, also in a running server', () => {
+    const other = join(root, 'other');
+    const server = started();
+    server.learn([wt]);
+    remove(wt);
+    link(wt, other);
+    server.refresh(join(wt, 'src'));
+    const want = { key: pathKey(other), root: other, worktree: '功能' };
+    expect(server.projectOf(wt)).toEqual(want);
+    remove(wt);
+    expect(started().projectOf(wt)).toEqual(want);
   });
 });
 

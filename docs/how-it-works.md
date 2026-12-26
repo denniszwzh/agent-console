@@ -84,6 +84,25 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
   twice. A transcript that cannot be read is tried again on later starts, five attempts in all; after that its session
   is recovered from its other copies, if any.
 
+## Deleted worktrees
+
+A worktree inside its repository, such as Claude Code's `.claude/worktrees/<name>`, is still found under it after it was
+deleted. Nothing on disk tells where a deleted worktree outside its repository belonged, so the server remembers it
+while the folder exists: `~/.agent-console/worktrees.json` holds the folder of each such worktree and its main
+repository, read from the worktree's own `.git` file.
+
+- Recorded: at every start (also for turns recovered then), when sessions are listed, and at each prompt and end of a
+  turn.
+- Used: only when the folder is gone, no repository is found above it, and the main repository still exists. A folder
+  that exists always counts as it is. If it is now a worktree of another repository, its record is updated; if it is a
+  repository of its own, the record is dropped. A folder without `.git` keeps the record, as a failed removal can leave
+  one behind.
+- Not recorded: a worktree that was created and deleted while the server was off, or deleted before this file
+  existed. Its sessions are listed under the deleted folder's own name, as nothing is guessed.
+- A damaged file is set aside as `worktrees.json.damaged-<time>` at the next save and a new one is started. A file
+  written by another version is neither used nor changed. The file can be deleted: worktrees that still exist are
+  recorded again at the next start.
+
 ## Known limitations
 
 - Claude plan-mode plans (ExitPlanMode) are not captured; plans written to files are.

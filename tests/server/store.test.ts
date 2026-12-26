@@ -80,6 +80,14 @@ describe('UnitStore', () => {
     read.mockRestore();
   });
 
+  it('folders lists every folder of every session once', () => {
+    const store = new UnitStore();
+    store.save({ ...makeUnit('u1', 's1', '2026-01-01T00:00:00.000Z'), cwd: '/a' });
+    store.save({ ...makeUnit('u2', 's1', '2026-01-02T00:00:00.000Z'), cwd: '/b' });
+    store.save({ ...makeUnit('u3', 's2', '2026-01-03T00:00:00.000Z'), cwd: '/a' });
+    expect(store.folders().sort()).toEqual(['/a', '/b']);
+  });
+
   it('listSessions aggregates per session, newest first', () => {
     const store = new UnitStore();
     store.save(makeUnit('a1', 'sa', '2026-01-01T00:00:00.000Z'));

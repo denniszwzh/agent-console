@@ -50,7 +50,7 @@ export async function probeRunningConsole(): Promise<boolean> {
 }
 
 export interface LaunchDeps {
-  start: (opts: { showToken: boolean }) => Promise<void>;
+  start: (opts: { showToken: boolean }) => Promise<unknown>;
   probe: () => Promise<boolean>;
   openBrowser: (url: string) => Promise<void> | void;
   log: (s: string) => void;
