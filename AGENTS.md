@@ -29,6 +29,9 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
 - The README's pictures are in `docs/images/`. The screenshots and the demo animation are made by
   `node scripts/readme-media.mjs` from made-up sessions (see the header of that script); run it again after a
   visible change to the panel. `banner.svg` and `how-it-works.svg` are written by hand.
+- Before you call a change to the panel, the hooks or the stored data done, verify it in a real browser with the
+  `verify-panel` skill: [.claude/skills/verify-panel/SKILL.md](.claude/skills/verify-panel/SKILL.md). It also has the
+  reliable way to restart the live panel from an agent session.
 
 ## Installing Agent Console for a user
 

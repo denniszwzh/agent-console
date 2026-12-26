@@ -1,0 +1,104 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+// @ts-expect-error plain ESM script without type declarations
+import { copyData } from '../../.claude/skills/verify-panel/scripts/data-copy.mjs';
+// @ts-expect-error plain ESM script without type declarations
+import { CLAUDE_HOME, LIVE_HOME, cleanEnv } from '../../.claude/skills/verify-panel/scripts/panel.mjs';
+// @ts-expect-error plain ESM script without type declarations
+import { Run, cleanupPlan, removeRun } from '../../.claude/skills/verify-panel/scripts/runs.mjs';
+// @ts-expect-error plain ESM script without type declarations
+import { expectedRoot } from '../../.claude/skills/verify-panel/scripts/view-checks.mjs';
+
+let dir: string;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-verify-skill-'));
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const write = (file: string, content: unknown) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+};
+
+describe('verify-panel: copy of the data folder', () => {
+  it('leaves out secrets, logs and the live addresses, and keeps the other settings', async () => {
+    const from = path.join(dir, 'live');
+    const to = path.join(dir, 'copy');
+    for (const f of ['token', 'auth.json', 'sessions.json', 'server.json', 'panel.log', 'tls/key.pem', 'units/.x.tmp']) write(path.join(from, f), 'secret');
+    write(path.join(from, 'units/u1.json'), { id: 'u1' });
+    write(path.join(from, 'worktrees.json'), { version: 1, worktrees: [] });
+    write(path.join(from, 'config.json'), { port: 4317, remote: { enabled: true }, drawingHints: 'off' });
+    fs.utimesSync(path.join(from, 'units/u1.json'), 1000, 1000);
+
+    await copyData(from, to, 4398);
+
+    expect(fs.readdirSync(to).sort()).toEqual(['config.json', 'units', 'worktrees.json']);
+    expect(fs.readdirSync(path.join(to, 'units'))).toEqual(['u1.json']);
+    expect(fs.statSync(path.join(to, 'units/u1.json')).mtimeMs).toBe(1_000_000);
+    expect(JSON.parse(fs.readFileSync(path.join(to, 'config.json'), 'utf8'))).toEqual({ port: 4398, drawingHints: 'off' });
+    await expect(copyData(from, from, 4398)).rejects.toThrow();
+  });
+});
+
+describe('verify-panel: expected project of a start folder', () => {
+  it('follows git, then the records of deleted worktrees, and does not guess', () => {
+    const repo = path.join(dir, 'repo');
+    const worktree = path.join(dir, 'wt');
+    const gone = path.join(dir, 'gone');
+    const plain = path.join(dir, 'plain');
+    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+    fs.mkdirSync(plain);
+    write(path.join(worktree, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'wt')}\n`);
+
+    expect(expectedRoot(path.join(repo, 'src'), [])).toBe(repo);
+    expect(expectedRoot(worktree, [])).toBe(repo);
+    expect(expectedRoot(plain, [])).toBe(plain);
+    expect(expectedRoot(path.join(gone, 'src'), [{ folder: gone, repo }])).toBe(repo);
+    expect(expectedRoot(gone, [])).toBeUndefined();
+    expect(expectedRoot(gone, [{ folder: gone, repo: path.join(dir, 'no-repo') }])).toBeUndefined();
+  });
+});
+
+describe('verify-panel: cleanup', () => {
+  it('removes only the run, and refuses while the live panel holds its conversations', async () => {
+    const run = new Run('live');
+    const other = new Run('live');
+    const slug = (p: string) => path.join(CLAUDE_HOME, 'projects', p.replace(/[^A-Za-z0-9]/g, '-'));
+    const mine = path.join(LIVE_HOME, 'units', 'mine.json');
+    const users = path.join(LIVE_HOME, 'units', 'users.json');
+    try {
+      write(mine, { id: 'mine', cwd: run.repo });
+      write(users, { id: 'users', cwd: dir });
+      for (const p of [run.repo, other.repo, dir]) write(path.join(slug(p), 's.jsonl'), '{}');
+
+      expect(cleanupPlan(run.name).liveUnits).toEqual([mine]);
+      expect(await removeRun(run.name)).toBe(false);
+      expect(fs.existsSync(run.root)).toBe(true);
+
+      fs.rmSync(mine);
+      expect(await removeRun(run.name)).toBe(true);
+      expect([run.root, slug(run.repo)].map((p) => fs.existsSync(p))).toEqual([false, false]);
+      expect([other.root, slug(other.repo), slug(dir), users].map((p) => fs.existsSync(p))).toEqual([true, true, true, true]);
+    } finally {
+      for (const p of [run.root, other.root]) fs.rmSync(p, { recursive: true, force: true });
+    }
+    for (const name of ['', '..', 'live-1', '../live-12345678']) expect(() => cleanupPlan(name)).toThrow('not a run');
+  });
+});
+
+describe('verify-panel: environment of started processes', () => {
+  it('has no variables of the agent session', () => {
+    process.env.ORCA_PANE_KEY = 'x';
+    process.env.CLAUDECODE = '1';
+    try {
+      const env = cleanEnv({ AGENT_CONSOLE_HOME: 'trial' });
+      expect(Object.keys(env).filter((k) => /^(ORCA|CLAUDE)/i.test(k) && k !== 'CLAUDE_CONFIG_DIR')).toEqual([]);
+      expect(env.AGENT_CONSOLE_HOME).toBe('trial');
+    } finally {
+      delete process.env.ORCA_PANE_KEY;
+      delete process.env.CLAUDECODE;
+    }
+  });
+});
