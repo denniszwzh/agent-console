@@ -94,9 +94,9 @@ repository, read from the worktree's own `.git` file.
 - Recorded: at every start (also for turns recovered then), when sessions are listed, and at each prompt and end of a
   turn.
 - Used: only when the folder is gone or a leftover (see below), no repository is found above it, and the main repository
-  still exists. Any other folder that exists counts as it is. If it is now a worktree of another repository, its record is updated; if it is a
-  repository of its own, the record is dropped. A folder without `.git` keeps the record, as a failed removal can leave
-  one behind.
+  still exists. Any other folder that exists counts as it is. If it is now a worktree of another repository, its record
+  is updated; if it is a repository of its own, the record is dropped. A folder without `.git` keeps the record, as a
+  failed removal can leave one behind.
 - Not recorded: a worktree that was created and deleted while the server was off, or deleted before this file
   existed. Its sessions are listed under the deleted folder's own name, as nothing is guessed.
 - A damaged file is set aside as `worktrees.json.damaged-<time>` at the next save and a new one is started. A file
@@ -107,7 +107,8 @@ A plugin can create the folder again after the worktree was deleted: `remember` 
 conversation ends, into the folder that conversation started in. A known worktree whose folder holds nothing but
 `.remember`, directly or in subfolders that hold nothing else, is therefore a leftover and counts as deleted. Everything
 else is a folder in use and is treated as before: one with a `.git` (damaged ones too), with any other file, with a link,
-an empty one, and one that cannot be read. The server only reads these folders and never deletes them.
+an empty one, and one that cannot be read. The server only reads these folders and never deletes them. One case cannot be
+told apart: a new folder made at the path of a deleted worktree counts as a leftover while `.remember` is all it holds.
 
 Questions, follow-ups and retries on a turn whose worktree was deleted run from its main repository, and the first such
 answer in a thread says so. This needs a known worktree: one recorded as above, or in `.claude/worktrees/`. Any other

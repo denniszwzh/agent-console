@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { ProjectResolver, workTreeOf } from '../../src/server/project.js';
@@ -293,7 +293,10 @@ describe('repoOfDeletedWorktree', () => {
     vi.stubEnv('HOME', repo);
     vi.stubEnv('USERPROFILE', repo);
     try {
-      expect(resolver().repoOfDeletedWorktree(join(repo, '.claude', 'worktrees', 'abc'))).toBeUndefined();
+      const inside = join(repo, '.claude', 'worktrees', 'abc');
+      expect(resolver().repoOfDeletedWorktree(inside)).toBeNull();
+      mkdirSync(join(inside, '.remember'), { recursive: true });
+      expect(resolver().repoOfDeletedWorktree(inside)).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }
@@ -307,7 +310,9 @@ describe('repoOfDeletedWorktree', () => {
     r.learn([wt]);
     rmSync(wt, { recursive: true });
     rmSync(repo, { recursive: true });
-    expect(r.repoOfDeletedWorktree(wt)).toBeUndefined();
+    expect(r.repoOfDeletedWorktree(wt)).toBeNull();
+    mkdirSync(join(wt, '.remember'), { recursive: true }); // Created again by a plugin.
+    expect(r.repoOfDeletedWorktree(wt)).toBeNull();
     expect(r.repoOfDeletedWorktree('')).toBeUndefined();
   });
 });
@@ -363,6 +368,7 @@ describe('a deleted worktree whose folder a plugin created again', () => {
     ['a file of the user', () => writeFileSync(join(wt, 'notes.txt'), 'x')],
     ['a file of the user in a subfolder', () => (mkdirSync(join(wt, 'src')), writeFileSync(join(wt, 'src', 'a.ts'), ''))],
     ['an empty folder', () => mkdirSync(join(wt, 'src'))],
+    ['a link', () => symlinkSync(join(wt, '.remember'), join(wt, 'link'), 'junction')],
   ])('is a folder in use once it also holds %s', (_name, add) => {
     const r = after(() => (pluginFiles(wt), add()));
     expect(r.projectOf(wt)).toEqual(own());
@@ -384,11 +390,17 @@ describe('a deleted worktree whose folder a plugin created again', () => {
     expect(new ProjectResolver(new WorktreeRegistry(file())).repoOfDeletedWorktree(wt)).toBeUndefined();
   });
 
-  it('is a folder in use when it cannot be read', () => {
-    const r = after(() => pluginFiles(wt));
+  it('is a folder in use when .remember is a link', () => {
+    const r = after(() => (mkdirSync(wt), symlinkSync(repo, join(wt, '.remember'), 'junction')));
+    expect(r.repoOfDeletedWorktree(wt)).toBeUndefined();
+  });
+
+  it.each(['.', 'sub'])('is a folder in use when %s in it cannot be read', (unreadable) => {
+    const r = after(() => (pluginFiles(wt), pluginFiles(join(wt, 'sub'))));
+    expect(r.repoOfDeletedWorktree(wt)).toBe(repo);
     const real = fs.readdirSync;
     const spy = vi.spyOn(fs, 'readdirSync').mockImplementation(((p: string, ...a: never[]) => {
-      if (pathKey(String(p)) === pathKey(wt)) throw Object.assign(new Error('denied'), { code: 'EPERM' });
+      if (pathKey(String(p)) === pathKey(join(wt, unreadable))) throw Object.assign(new Error('denied'), { code: 'EPERM' });
       return (real as (...x: unknown[]) => unknown)(p, ...a);
     }) as unknown as typeof fs.readdirSync);
     try {

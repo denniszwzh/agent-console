@@ -28,7 +28,7 @@ export interface ThreadEngineOptions {
   /** Upper bound for one fork run; defaults to 10 minutes. */
   runTimeoutMs?: number;
   /** Where to run when a turn's folder was a worktree that is gone (ProjectResolver.repoOfDeletedWorktree). */
-  repoOfDeletedWorktree?: (cwd: string) => string | undefined;
+  repoOfDeletedWorktree?: (cwd: string) => string | null | undefined;
 }
 
 interface RunFolder {
@@ -357,7 +357,7 @@ export class ThreadEngine {
   private runFolder(cwd: string): RunFolder {
     const instead = this.opts.repoOfDeletedWorktree?.(cwd);
     if (instead) return { cwd: instead, folderGone: true };
-    if (isGone(cwd)) throw new Error(`The folder of this conversation no longer exists: ${cwd}`);
+    if (instead === null || isGone(cwd)) throw new Error(`The folder of this conversation no longer exists: ${cwd}`);
     return { cwd };
   }
 

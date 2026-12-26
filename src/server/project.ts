@@ -185,17 +185,20 @@ export class ProjectResolver {
 
   /**
    * Main repository of the deleted worktree that `cwd` was or was in, also when a plugin created the folder again.
-   * Undefined for any other folder, also for one below a repository: it may have been a repository of its own. Never
-   * throws.
+   * Null when that repository cannot be used. Undefined for any other folder, also for one below a repository: it may
+   * have been a repository of its own. Never throws.
    */
-  repoOfDeletedWorktree(cwd: string): string | undefined {
+  repoOfDeletedWorktree(cwd: string): string | null | undefined {
     if (!isLocalFolder(cwd)) return undefined;
     for (let dir = path.resolve(cwd); dir !== path.dirname(dir) && isGoneOrLeftover(dir); dir = path.dirname(dir)) {
       const m = WORKTREE_PATH.exec(dir);
-      const repo = this.registry?.repoOf(dir) ?? (m && m.index + m[0].length === dir.length ? dir.slice(0, m.index) : undefined);
+      const recorded = this.registry?.repoOf(dir);
+      const repo = recorded ?? (m && m.index + m[0].length === dir.length ? dir.slice(0, m.index) : undefined);
       if (repo === undefined) continue;
+      // Without a record or a repository, only the name of the folder says that this was a worktree.
+      if (statKind(path.join(repo, '.git')) !== 'dir') return recorded === undefined ? undefined : null;
       // The home folder's .claude holds the user's own settings, which must not apply to a fork.
-      return statKind(path.join(repo, '.git')) === 'dir' && pathKey(repo) !== pathKey(os.homedir()) ? repo : undefined;
+      return pathKey(repo) === pathKey(os.homedir()) ? null : repo;
     }
     return undefined;
   }

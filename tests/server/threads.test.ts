@@ -1473,7 +1473,7 @@ describe('unit routes on an expired turn (issue #48)', () => {
 describe('a turn whose folder was deleted', () => {
   const NOTE = 'no longer exists';
   /** unit-1 ran in a folder that is gone; `repo` is the main repository known for it. */
-  function setupGone(repo: string | undefined, over: Partial<ReviewUnit> = {}, script: Script = (_r, n) => answer(`fork-${n}`)) {
+  function setupGone(repo: string | null | undefined, over: Partial<ReviewUnit> = {}, script: Script = (_r, n) => answer(`fork-${n}`)) {
     const store = new UnitStore();
     const adapter = new FakeAdapter(script);
     const probed: string[] = [];
@@ -1541,6 +1541,15 @@ describe('a turn whose folder was deleted', () => {
 
   it('says that the folder is gone when there is no other', async () => {
     const { engine, adapter, thread, gone } = setupGone(undefined);
+    engine.ask('unit-1', anchor, 'why?');
+    await engine.whenIdle();
+    expect(adapter.requests).toHaveLength(0);
+    expect(thread()).toMatchObject({ status: 'error', error: `The folder of this conversation no longer exists: ${gone}` });
+  });
+
+  it('says the same when the folder exists again but its repository cannot be used', async () => {
+    const { engine, adapter, thread, gone } = setupGone(null);
+    mkdirSync(gone);
     engine.ask('unit-1', anchor, 'why?');
     await engine.whenIdle();
     expect(adapter.requests).toHaveLength(0);
