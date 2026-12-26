@@ -142,9 +142,9 @@ export async function waitForPanel(home, tries = 120) {
   throw new Error(`no panel answered on ${urlOf(home)} within ${tries / 4} seconds`);
 }
 
-/** Writes this process into `file` and keeps the file's time fresh while the process runs. */
+/** Creates `file` with the id of this process, which fails when it exists, and keeps the file's time fresh while the process runs. */
 export function holdFile(file) {
-  fs.writeFileSync(file, String(process.pid));
+  fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
   setInterval(() => {
     try {
       fs.utimesSync(file, new Date(), new Date());

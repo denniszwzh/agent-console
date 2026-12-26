@@ -154,6 +154,7 @@ await runScript(async () => {
     const lock = path.join(home, 'restart-panel.lock');
     const other = holderOf(lock);
     if (other) fail(`Another restart-panel.mjs is at work or waiting (PID ${other}). Wait for it to end.`);
+    fs.rmSync(lock, { force: true });
     holdFile(lock);
     process.on('exit', () => fs.rmSync(lock, { force: true }));
   }
@@ -245,7 +246,11 @@ await runScript(async () => {
   };
   // Plugins in the user's settings can write to a session's folder some seconds after it ended, and so re-create it.
   const sweep = async () => {
-    for (const { name } of plans) if (cleanupPlan(name).paths.length && !(await removePaths(name))) process.exitCode = 1;
+    for (const { name } of plans) {
+      const left = cleanupPlan(name);
+      // While the panel holds conversations of a run, its folder stays: it has the ids that the next clean-up needs.
+      if (!needsRestart(left) && left.paths.length && !(await removePaths(name))) process.exitCode = 1;
+    }
   };
   const ofRuns = (id) => plans.some((p) => p.sessions.has(id));
 
@@ -275,7 +280,7 @@ await runScript(async () => {
       if (!running) break;
       // Again, as the build took a while; and as the last thing before the stop.
       target = processOnPort(port);
-      if (await isFree(args.rebuild ? 0 : deadline)) break;
+      if (await isFree(0)) break;
       // Not with the new dist/ in place: the running server would serve the new page and the new hooks.
       putBack();
       dropKept();
@@ -316,7 +321,12 @@ await runScript(async () => {
   const back = sessions.filter((s) => ofRuns(s.sessionId) || plans.some((p) => isInside(s.cwd ?? '', p.root)));
   console.log(`Running: PID ${pid}, ${sessions.length} conversations, ${lost.length} lost${plans.length ? `, ${back.length} of the runs still listed` : ''}`);
   if (lost.length) console.log(`Lost: ${lost.join(', ')}`);
-  if (args.rebuild && lost.length) console.log(`The previous dist/ is kept in ${kept}; delete it when it is no longer needed.`);
-  else if (args.rebuild) dropKept();
+  if (args.rebuild && lost.length) {
+    // Under another name: the next update must not take it for the copy of an interrupted run.
+    const previous = path.join(home, 'dist-previous');
+    fs.rmSync(previous, { recursive: true, force: true });
+    fs.renameSync(kept, previous);
+    console.log(`The previous dist/ is kept in ${previous}; delete it when it is no longer needed.`);
+  } else if (args.rebuild) dropKept();
   if (lost.length || back.length) process.exitCode = 1;
 });
