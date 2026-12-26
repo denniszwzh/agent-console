@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentAdapter, AgentEvent } from '../agents/adapter.js';
 import { splitBlocks } from '../shared/blocks.js';
+import { canAskUnder, canContinueThread, forksFromThread } from '../shared/continuation.js';
 import type { AgentKind, Anchor, Message, ReviewUnit, Thread } from '../shared/types.js';
 import type { EventBus } from './events.js';
 import { changedPaths, defaultGitStatus, defaultStat, fingerprint, type Fingerprints, type GitStatusProbe, type StatFn } from './postcheck.js';
-import { afterStopPrompt, questionPrompt } from './prompts.js';
+import { afterInterruptPrompt, afterStopPrompt, questionPrompt } from './prompts.js';
 import type { UnitStore } from './store.js';
 
 export class ConflictError extends Error {}
@@ -76,8 +77,8 @@ export class ThreadEngine {
       if (!u) continue;
       let dirty = false;
       for (const t of u.threads) {
-        // Runs do not survive a restart; unstick threads that were mid-run.
-        if (u.status === 'open' && t.status === 'answering') {
+        // Runs do not survive a restart; unstick threads that were mid-run, on expired turns too.
+        if (t.status === 'answering') {
           t.status = 'error';
           t.error = 'Interrupted by server restart';
           dirty = true;
@@ -91,11 +92,12 @@ export class ThreadEngine {
     return this.forkSessions.has(sessionId);
   }
 
-  /** Aborts the in-flight runs of a unit's threads (called when the unit expires). */
-  abortUnitRuns(unitId: string): void {
-    for (const [threadId, ctl] of this.runs) {
-      if (this.threadUnit.get(threadId) === unitId) ctl.abort(EXPIRED);
-    }
+  /**
+   * Aborts the in-flight runs of threads that expired with their turn. A thread still answering in its own fork
+   * session is not among them and keeps running.
+   */
+  abortThreadRuns(threadIds: string[]): void {
+    for (const id of threadIds) this.runs.get(id)?.abort(EXPIRED);
   }
 
   /** Resolves once every queued or running branch has finished. */
@@ -109,14 +111,20 @@ export class ThreadEngine {
 
   // ---- actions -------------------------------------------------------------
 
-  /** Creates an unsent thread; `ask` sends it at once. */
+  /**
+   * Creates an unsent thread; `ask` sends it at once. On an expired turn only a child under an answer of a thread
+   * with its own session can be made: it forks from that session, never from the main one.
+   */
   addDraft(unitId: string, anchor: Anchor, question: string, parentThreadId?: string): Thread {
-    const unit = this.openUnit(unitId);
+    const unit = this.loadUnit(unitId);
+    if (!parentThreadId) this.assertOpen(unit);
     let forkFrom = unit.sessionId;
     if (parentThreadId) {
       const parent = unit.threads.find((t) => t.id === parentThreadId);
       if (!parent) throw new NotFoundError('parent thread not found');
+      if (!canAskUnder(unit, parent)) this.assertOpen(unit);
       if (!parent.sessionId) throw new ConflictError('parent thread has no session yet');
+      if (unit.status !== 'open' && !this.isAnswerOf(parent, anchor)) this.assertOpen(unit);
       forkFrom = parent.sessionId;
     }
     const thread: Thread = {
@@ -135,10 +143,13 @@ export class ThreadEngine {
     return thread;
   }
 
-  /** Deletes an unsent thread, or a stopped one that no other thread hangs from. */
+  /**
+   * Deletes an unsent thread, or a stopped one that no other thread hangs from. On an expired turn only a child
+   * draft made after it expired can go: nothing else expires it.
+   */
   deleteThread(threadId: string): void {
     const { unit, thread } = this.locate(threadId);
-    this.assertOpen(unit);
+    if (!(thread.status === 'draft' && forksFromThread(unit, thread))) this.assertOpen(unit);
     if (thread.status !== 'draft' && thread.status !== 'stopped') {
       throw new ConflictError('only unsent or stopped threads can be deleted');
     }
@@ -150,7 +161,7 @@ export class ThreadEngine {
 
   /** Creates a thread and sends it at once: its fork starts answering right away. */
   ask(unitId: string, anchor: Anchor, question: string, parentThreadId?: string): Thread {
-    if (parentThreadId) this.assertParentIdle(this.openUnit(unitId), parentThreadId);
+    if (parentThreadId) this.assertParentIdle(this.loadUnit(unitId), parentThreadId);
     const thread = this.addDraft(unitId, anchor, question, parentThreadId);
     this.sendThread(thread.id);
     return this.getThread(thread.id);
@@ -159,7 +170,7 @@ export class ThreadEngine {
   /** Sends one unsent thread (a draft left from before questions were sent at once). */
   sendThread(threadId: string): void {
     const { unit, thread } = this.locate(threadId);
-    this.assertOpen(unit);
+    this.assertContinuable(unit, thread);
     if (thread.status !== 'draft') throw new ConflictError('only unsent threads can be sent');
     if (thread.parentThreadId) this.assertParentIdle(unit, thread.parentThreadId);
     thread.status = 'answering';
@@ -168,12 +179,14 @@ export class ThreadEngine {
     this.enqueue(threadId, (run) => this.runAnswer(threadId, run, prompt, true));
   }
 
+  /** Resumes the thread's own fork session, also once its turn expired. */
   followUp(threadId: string, text: string): void {
     const { unit, thread } = this.locate(threadId);
-    this.assertOpen(unit);
+    this.assertContinuable(unit, thread);
     if (!thread.sessionId) throw new ConflictError('thread has no session yet');
     if (thread.status === 'draft' || thread.status === 'answering') throw new ConflictError('thread is busy');
-    const prompt = thread.status === 'stopped' ? afterStopPrompt(text) : text;
+    const prompt =
+      thread.status === 'stopped' ? afterStopPrompt(text) : thread.status === 'expired' ? afterInterruptPrompt(text) : text;
     thread.messages.push(this.userMessage(text));
     thread.status = 'answering';
     delete thread.error;
@@ -183,7 +196,7 @@ export class ThreadEngine {
 
   retry(threadId: string): void {
     const { unit, thread } = this.locate(threadId);
-    this.assertOpen(unit);
+    this.assertContinuable(unit, thread);
     if (thread.status !== 'error' && thread.status !== 'stopped') {
       throw new ConflictError('only failed or stopped threads can be retried');
     }
@@ -205,7 +218,7 @@ export class ThreadEngine {
    */
   stop(threadId: string): Thread {
     const { unit, thread } = this.locate(threadId);
-    this.assertOpen(unit);
+    this.assertContinuable(unit, thread);
     if (thread.status !== 'answering') throw new ConflictError('only an answering thread can be stopped');
     thread.status = 'stopped';
     delete thread.error;
@@ -241,14 +254,18 @@ export class ThreadEngine {
     return unit;
   }
 
-  private openUnit(unitId: string): ReviewUnit {
-    const unit = this.loadUnit(unitId);
-    this.assertOpen(unit);
-    return unit;
-  }
-
   private assertOpen(unit: ReviewUnit): void {
     if (unit.status !== 'open') throw new ConflictError(`unit is ${unit.status}`);
+  }
+
+  /** An expired turn's thread can only go on in its own session, or in a fork of another thread's. */
+  private assertContinuable(unit: ReviewUnit, thread: Thread): void {
+    if (!canContinueThread(unit, thread)) this.assertOpen(unit);
+  }
+
+  /** The anchor lies in one of the thread's answers. */
+  private isAnswerOf(thread: Thread, anchor: Anchor): boolean {
+    return thread.messages.some((m) => m.role === 'assistant' && anchor.sourceId === `msg:${m.id}`);
   }
 
   private locate(threadId: string): { unit: ReviewUnit; thread: Thread } {
@@ -310,10 +327,10 @@ export class ThreadEngine {
     }
   }
 
-  /** Status-changing mutation of a running thread; skipped once it was stopped or expired, or its unit closed. */
+  /** Status-changing mutation of a running thread; skipped once it was stopped or expired. */
   private mutateStatus(threadId: string, fn: (t: Thread, u: ReviewUnit) => void): void {
     this.mutate(threadId, (t, u) => {
-      if (t.status !== 'answering' || u.status !== 'open') return;
+      if (t.status !== 'answering') return;
       fn(t, u);
     });
   }
@@ -334,8 +351,10 @@ export class ThreadEngine {
     onEvent: (e: AgentEvent) => void,
   ): Promise<void> {
     const { unit, thread } = this.locate(threadId);
-    // The unit may have been superseded, or the thread stopped, while this job waited for a slot.
-    if (unit.status !== 'open' || thread.status !== 'answering' || !this.isCurrentRun(threadId, run)) return;
+    // The thread may have expired or been stopped while this job waited for a slot.
+    if (thread.status !== 'answering' || !this.isCurrentRun(threadId, run)) return;
+    // Once the turn expired, the main session holds later turns: only a thread's own session may be resumed or forked.
+    if (fork && !canContinueThread(unit, thread)) throw new Error('The turn expired before this question got its own session');
     const adapter = this.adapters[unit.agent];
     if (!adapter) throw new Error(`No adapter for agent '${unit.agent}' yet`);
     const parentSessionId = fork ? thread.forkFromSessionId : (thread.sessionId as string);

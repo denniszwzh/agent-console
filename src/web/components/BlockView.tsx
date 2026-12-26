@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { canAskUnder } from '../../shared/continuation.js';
 import type { Anchor, Block } from '../../shared/types.js';
 import { OpenFileLinkContext } from '../file-link-context.js';
 import { useUnit } from '../unit-context.js';
@@ -50,6 +51,8 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const [selectionAsk, setSelectionAsk] = useState<SelectionAsk | null>(null);
   const threads = threadsAt(sourceId, block.id);
+  // On an expired turn only an answer of a thread with its own fork session takes questions (as child threads).
+  const canAsk = !readOnly || (!!parentThreadId && canAskUnder(unit, unit.threads.find((t) => t.id === parentThreadId)));
   const askLabel =
     threads.length === 0
       ? 'Ask about this paragraph'
@@ -67,7 +70,7 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
   }, [showingSelectionAsk]);
 
   const onPointerUp = () => {
-    if (readOnly) return;
+    if (!canAsk) return;
     const range = selectedRangeIn(bodyRef.current);
     const quote = range ? range.toString().trim() : '';
     if (!range || !quote || !rootRef.current) {
@@ -119,7 +122,7 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
           />
         )}
       </div>
-      {!readOnly && (
+      {canAsk && (
         <button
           type="button"
           className={`ask-btn${threads.length ? ' has-threads' : ''}`}
@@ -131,7 +134,7 @@ export function BlockView({ block, sourceId, parentThreadId, mode = 'markdown', 
           {threads.length > 0 && <span className="ask-count">{threads.length}</span>}
         </button>
       )}
-      {!readOnly && selectionAsk && (
+      {canAsk && selectionAsk && (
         <button
           type="button"
           className="ask-selection"

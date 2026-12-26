@@ -23,7 +23,10 @@ export interface UnitActions {
 
 export interface UnitContextValue {
   unit: ReviewUnit;
-  /** Anything but an open unit is browse-only history. */
+  /**
+   * Anything but an open unit is history: its reply and files are browse-only. Its threads with their own fork
+   * session can still go on (see shared/continuation.ts).
+   */
   readOnly: boolean;
   actions: UnitActions;
   /** Threads anchored on one block of one source (a reply, a file, or 'msg:<id>'). */

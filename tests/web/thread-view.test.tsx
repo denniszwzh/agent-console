@@ -64,23 +64,106 @@ describe('ThreadView', () => {
     expect(actions.deleteThread).toHaveBeenCalledWith('t1');
   });
 
-  it('nothing can be changed once the turn is no longer open, and its threads start folded', () => {
+  it('a thread without a fork session cannot be changed once the turn is no longer open, and threads start folded', () => {
     const unit = makeUnit();
-    const t = makeThread('t1', anchorOn(unit));
+    const t = makeThread('t1', anchorOn(unit), { status: 'error', sessionId: null });
     unit.threads = [t];
     const actions = fakeActions();
     const { rerender } = renderInUnit(<ThreadView thread={t} />, unit, actions);
-    expect(screen.getByRole('button', { name: 'Follow up' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     rerender(
       <UnitProvider unit={{ ...unit, status: 'stale' }} actions={actions}>
         <ThreadView thread={t} />
       </UnitProvider>,
     );
     expect(screen.getByText('Question t1?', { selector: '.msg-user-text' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Follow up' })).toBeNull();
     cleanup();
     renderInUnit(<ThreadView thread={t} />, { ...unit, status: 'stale' }, actions);
     expect(document.querySelector('.thread-toggle')!.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('an answered thread of an expired turn can still be followed up (issue #48)', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const t = makeThread('t1', anchorOn(unit));
+    unit.threads = [t];
+    const actions = fakeActions();
+    renderInUnit(<ThreadView thread={t} />, unit, actions);
+    fireEvent.click(document.querySelector('.thread-toggle')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Follow up' }));
+    fireEvent.change(screen.getByPlaceholderText('Follow up in this thread…'), { target: { value: 'More?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(actions.followUp).toHaveBeenCalledWith('t1', 'More?');
+  });
+
+  it('an expired thread offers a follow-up only when it has a fork session', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const resumable = makeThread('t1', anchorOn(unit), { status: 'expired' });
+    const dead = makeThread('t2', anchorOn(unit), { status: 'expired', sessionId: null });
+    unit.threads = [resumable, dead];
+    renderInUnit(
+      <>
+        <ThreadView thread={resumable} />
+        <ThreadView thread={dead} />
+      </>,
+      unit,
+    );
+    for (const toggle of document.querySelectorAll<HTMLButtonElement>('.thread-toggle')) fireEvent.click(toggle);
+    const [first, second] = document.querySelectorAll('section.thread');
+    expect(first.querySelector('.thread-actions')?.textContent).toContain('Follow up');
+    expect(second.querySelector('.thread-actions')).toBeNull();
+  });
+
+  it('a failed thread of an expired turn offers a retry only when it has a fork session', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const t = makeThread('t1', anchorOn(unit), { status: 'error', error: 'boom' });
+    unit.threads = [t];
+    const actions = fakeActions();
+    renderInUnit(<ThreadView thread={t} />, unit, actions);
+    fireEvent.click(document.querySelector('.thread-toggle')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(actions.retry).toHaveBeenCalledWith('t1');
+  });
+
+  it('a question asked or still answering on an expired turn starts open; its other threads start folded', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const asked = makeThread('t1', anchorOn(unit), { status: 'answering', parentThreadId: 'p', forkFromSessionId: 'fork-p', sessionId: null });
+    unit.threads = [asked];
+    renderInUnit(<ThreadView thread={asked} />, unit);
+    expect(document.querySelector('.thread-toggle')!.getAttribute('aria-expanded')).toBe('true');
+    cleanup();
+    const answered = makeThread('t2', anchorOn(unit));
+    renderInUnit(<ThreadView thread={answered} />, { ...unit, threads: [answered] });
+    expect(document.querySelector('.thread-toggle')!.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('a stopped thread of an expired turn cannot be deleted', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const t = makeThread('t1', anchorOn(unit), { status: 'stopped' });
+    unit.threads = [t];
+    renderInUnit(<ThreadView thread={t} />, unit);
+    fireEvent.click(document.querySelector('.thread-toggle')!);
+    expect(screen.getByRole('button', { name: 'Follow up' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('a child draft made on an expired turn can be sent or deleted', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const parent = makeThread('t1', anchorOn(unit), { messages: [{ id: 'q', role: 'user', content: 'Q?', createdAt: '' }, assistant('m1', 'Because.')] });
+    const child = makeThread('t2', { sourceId: 'msg:m1', blockId: 'b', quote: 'Because.', headingPath: [], startLine: 1, endLine: 1 }, {
+      parentThreadId: 't1',
+      forkFromSessionId: 'fork-t1',
+      status: 'draft',
+      sessionId: null,
+    });
+    unit.threads = [parent, child];
+    const actions = fakeActions();
+    renderInUnit(<ThreadView thread={child} />, unit, actions);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(actions.sendThread).toHaveBeenCalledWith('t2');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(actions.deleteThread).toHaveBeenCalledWith('t2');
   });
 
   it('an answered thread starts open, offers a follow-up and has no conclusion', () => {
@@ -141,12 +224,24 @@ describe('ThreadView', () => {
     expect(screen.getByRole('button', { name: 'Stop' }).hasAttribute('disabled')).toBe(true);
   });
 
-  it('a read-only turn offers no Stop', () => {
+  it('an expired turn offers Stop only for a thread that keeps running in its own fork session', () => {
     const unit = { ...makeUnit(), status: 'stale' as const };
     const t = makeThread('t1', anchorOn(unit), { status: 'answering' });
     unit.threads = [t];
-    renderInUnit(<ThreadView thread={t} />, unit);
+    const actions = fakeActions();
+    renderInUnit(<ThreadView thread={t} />, unit, actions);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(actions.stop).toHaveBeenCalledWith('t1');
+    cleanup();
+    const noSession = makeThread('t1', anchorOn(unit), { status: 'answering', sessionId: null });
+    renderInUnit(<ThreadView thread={noSession} />, { ...unit, threads: [noSession] });
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    cleanup();
+    // A child forks from its parent's session, so it keeps running (and can be stopped) before it has its own.
+    const child = makeThread('t2', anchorOn(unit), { status: 'answering', sessionId: null, parentThreadId: 't1', forkFromSessionId: 'fork-t1' });
+    renderInUnit(<ThreadView thread={child} />, { ...unit, threads: [t, child] }, actions);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(actions.stop).toHaveBeenCalledWith('t2');
   });
 
   it('a stopped thread says so and offers a follow-up, a retry and deleting it', () => {

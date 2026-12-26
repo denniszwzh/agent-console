@@ -131,4 +131,32 @@ describe('BlockView ask entry', () => {
     renderInUnit(<BlockView block={unit.reply.blocks[1]} sourceId={unit.reply.id} />, unit);
     expect(document.querySelector('.ask-btn')).toBeNull();
   });
+
+  it('on an expired turn, an answer of a thread with a fork session can still take a child question (issue #48)', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const block = splitBlocks('Because of latency.', 'markdown')[0];
+    unit.threads = [makeThread('t1', anchorOn(unit))];
+    const actions = fakeActions();
+    renderInUnit(<BlockView block={block} sourceId="msg:m1" parentThreadId="t1" />, unit, actions);
+    selectStartOf(screen.getByText('Because of latency.'), 7);
+    expect(screen.queryByTitle('Ask about the selected text')).not.toBeNull();
+    expect(document.querySelector('.ask-btn')).not.toBeNull();
+  });
+
+  it('on an expired turn, an answer of a thread without a fork session takes no question', () => {
+    const unit = makeUnit({ status: 'stale' });
+    const block = splitBlocks('Because of latency.', 'markdown')[0];
+    unit.threads = [makeThread('t1', anchorOn(unit), { status: 'expired', sessionId: null })];
+    renderInUnit(<BlockView block={block} sourceId="msg:m1" parentThreadId="t1" />, unit);
+    selectStartOf(screen.getByText('Because of latency.'), 7);
+    expect(screen.queryByTitle('Ask about the selected text')).toBeNull();
+    expect(document.querySelector('.ask-btn')).toBeNull();
+  });
+
+  it('on an expired turn, the main reply takes no question from a selection', () => {
+    const unit = makeUnit({ status: 'stale' });
+    renderInUnit(<BlockView block={unit.reply.blocks[1]} sourceId={unit.reply.id} />, unit);
+    selectStartOf(screen.getByText('First paragraph.'), 5);
+    expect(screen.queryByTitle('Ask about the selected text')).toBeNull();
+  });
 });

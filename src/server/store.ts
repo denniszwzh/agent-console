@@ -73,7 +73,7 @@ function entryOf(u: ReviewUnit): IndexEntry {
     needsPrompts: u.prompts === undefined,
     threadIds: threads.map((t) => t.id),
     forkSessionIds: threads.flatMap((t) => (t.sessionId ? [t.sessionId] : [])),
-    interrupted: u.status === 'open' && threads.some((t) => t.status === 'answering'),
+    interrupted: threads.some((t) => t.status === 'answering'),
   };
 }
 
