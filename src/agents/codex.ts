@@ -36,11 +36,12 @@ export function buildCodexArgs(req: RunRequest, mcpServers: string[] = []): stri
 
 const MCP_LIST_TIMEOUT_MS = 15_000;
 
-/** Names of the MCP servers configured for Codex (user config; plugin servers are off via --disable plugins). */
-export function listCodexMcpServers(opts: { bin?: string; binArgs?: string[] } = {}): Promise<string[]> {
+/** Names of the MCP servers configured for Codex (user config, and the project's with `cwd`; plugin servers are off via --disable plugins). */
+export function listCodexMcpServers(opts: { bin?: string; binArgs?: string[]; cwd?: string } = {}): Promise<string[]> {
   const bin = opts.bin ?? 'codex';
   return new Promise((resolve, reject) => {
     const child = spawn(bin, [...(opts.binArgs ?? []), 'mcp', 'list', '--json', '--disable', 'plugins'], {
+      cwd: opts.cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, AGENT_CONSOLE_FORK: '1' },
       windowsHide: true,
@@ -125,7 +126,7 @@ export interface CodexAdapterOptions {
   /** Arguments placed before the Codex arguments (lets tests run a fake CLI through node). */
   binArgs?: string[];
   /** Lists the configured MCP servers to disable in each run; defaults to `codex mcp list --json`. */
-  listMcpServers?: () => Promise<string[]>;
+  listMcpServers?: (cwd?: string) => Promise<string[]>;
 }
 
 export function createCodexAdapter(opts: CodexAdapterOptions = {}): AgentAdapter {
@@ -140,7 +141,9 @@ export function createCodexAdapter(opts: CodexAdapterOptions = {}): AgentAdapter
       // Fail closed: a fork must never run with the user's MCP servers attached.
       let servers: string[];
       try {
-        servers = await (opts.listMcpServers ?? (() => listCodexMcpServers({ bin, binArgs: opts.binArgs })))();
+        const list = opts.listMcpServers ?? ((cwd) => listCodexMcpServers({ bin, binArgs: opts.binArgs, cwd }));
+        // The main folder can define servers the deleted worktree did not have.
+        servers = await list(req.folderGone ? req.cwd : undefined);
       } catch (e) {
         yield { type: 'error', message: `Could not list Codex MCP servers to disable them: ${(e as Error).message}` };
         return;

@@ -257,3 +257,57 @@ describe('workTreeOf', () => {
     expect(workTreeOf('//server/share/x')).toBeUndefined();
   });
 });
+
+describe('repoOfDeletedWorktree', () => {
+  const worktree = (dir: string) => {
+    mkdirSync(join(dir, 'sub'), { recursive: true });
+    writeFileSync(join(dir, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'feat-x')}\n`);
+  };
+  const resolver = () => new ProjectResolver(new WorktreeRegistry(join(root, 'worktrees.json')));
+
+  it('gives the main repository of a deleted worktree outside it, also for a folder in it', () => {
+    const wt = join(root, 'wt');
+    worktree(wt);
+    const r = resolver();
+    r.learn([wt]);
+    rmSync(wt, { recursive: true });
+    expect(r.repoOfDeletedWorktree(wt)).toBe(repo);
+    expect(r.repoOfDeletedWorktree(join(wt, 'sub'))).toBe(repo);
+    expect(resolver().repoOfDeletedWorktree(wt)).toBe(repo); // After a restart.
+  });
+
+  it('gives the repository of a deleted Claude worktree', () => {
+    expect(resolver().repoOfDeletedWorktree(join(repo, '.claude', 'worktrees', 'abc', 'src'))).toBe(repo);
+  });
+
+  it('gives nothing for another deleted folder below a repository: it may have been a repository of its own', () => {
+    expect(resolver().repoOfDeletedWorktree(join(repo, '.worktrees', 'x'))).toBeUndefined();
+    const wt = join(root, 'wt');
+    worktree(wt);
+    const r = resolver();
+    r.learn([wt]);
+    expect(r.repoOfDeletedWorktree(join(wt, 'gone'))).toBeUndefined();
+  });
+
+  it('gives nothing when the repository is the home folder: its .claude holds the user settings', () => {
+    vi.stubEnv('HOME', repo);
+    vi.stubEnv('USERPROFILE', repo);
+    try {
+      expect(resolver().repoOfDeletedWorktree(join(repo, '.claude', 'worktrees', 'abc'))).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('gives nothing outside a repository or when the main repository is gone too', () => {
+    expect(resolver().repoOfDeletedWorktree(join(root, 'plain', 'gone'))).toBeUndefined();
+    const wt = join(root, 'wt');
+    worktree(wt);
+    const r = resolver();
+    r.learn([wt]);
+    rmSync(wt, { recursive: true });
+    rmSync(repo, { recursive: true });
+    expect(r.repoOfDeletedWorktree(wt)).toBeUndefined();
+    expect(r.repoOfDeletedWorktree('')).toBeUndefined();
+  });
+});

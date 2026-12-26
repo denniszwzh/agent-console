@@ -107,13 +107,14 @@ export async function start(opts: { showToken?: boolean } = {}): Promise<Fastify
   const token = ensureToken();
   const store = new UnitStore();
   const bus = new EventBus();
+  const projects = new ProjectResolver(new WorktreeRegistry());
   const engine = new ThreadEngine(store, bus, { claude: createClaudeAdapter(), codex: createCodexAdapter() }, config.concurrency, {
     runTimeoutMs: config.runTimeoutMs,
+    repoOfDeletedWorktree: (cwd) => projects.repoOfDeletedWorktree(cwd),
   });
   const sessionMeta = new SessionMetaService(defaultSessionMetaOptions());
   const activity = new ActivityTracker(bus);
   const uiSettings = new UiSettingsStore();
-  const projects = new ProjectResolver(new WorktreeRegistry());
   // Both entries share every service; only the local one serves hooks.
   const queue = new SessionQueue();
   const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings, queue, projects };

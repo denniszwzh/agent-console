@@ -25,7 +25,8 @@ export function buildClaudeArgs(req: RunRequest, guardSettingsPath: string): str
     '--settings', guardSettingsPath,
     // Skip user-level settings so the user's own hooks/plugins (e.g. SessionStart hooks that write
     // files into the cwd) never run inside a read-only fork. The --settings guard above still applies.
-    '--setting-sources', 'project,local',
+    // The main folder's local settings never applied in a worktree, so they stay out when it takes a deleted one's place.
+    '--setting-sources', req.folderGone ? 'project' : 'project,local',
   ];
 }
 
@@ -79,17 +80,17 @@ export interface ClaudeAdapterOptions {
   binArgs?: string[];
 }
 
-function writeGuardSettings(guardScript: string): string {
+function writeGuardSettings(guardScript: string, folderGone = false): string {
   // Never run a fork without its read-only hook: a missing script would make the hook fail open.
   if (!fs.existsSync(guardScript)) throw new Error(`guard script not found: ${guardScript} (run npm run build)`);
-  const file = path.join(dataDir(), 'guard-settings.json');
+  const file = path.join(dataDir(), folderGone ? 'guard-settings-folder-gone.json' : 'guard-settings.json');
   const script = path.resolve(guardScript).replace(/\\/g, '/');
   const settings = {
     // Flag settings outrank project and local settings: a repo's "disableAllHooks": true must not disable the guard.
     disableAllHooks: false,
     hooks: {
       // Every tool: the guard allows only the read-only tools and checked shell commands.
-      PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `node "${script}"` }] }],
+      PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `node "${script}"${folderGone ? ' folder-gone' : ''}` }] }],
     },
   };
   fs.writeFileSync(file, JSON.stringify(settings, null, 2));
@@ -100,11 +101,12 @@ export function createClaudeAdapter(opts: ClaudeAdapterOptions = {}): AgentAdapt
   const bin = opts.bin ?? 'claude';
   const guardScript = opts.guardScript ?? fileURLToPath(new URL('../hooks/claude-guard.js', import.meta.url));
   const guardSettingsPath = writeGuardSettings(guardScript);
+  const folderGoneSettingsPath = writeGuardSettings(guardScript, true);
 
   return {
     kind: 'claude',
     async *run(req, signal) {
-      const args = [...(opts.binArgs ?? []), ...buildClaudeArgs(req, guardSettingsPath)];
+      const args = [...(opts.binArgs ?? []), ...buildClaudeArgs(req, req.folderGone ? folderGoneSettingsPath : guardSettingsPath)];
       const child = spawn(bin, args, {
         cwd: req.cwd,
         env: { ...process.env, AGENT_CONSOLE_FORK: '1', GIT_OPTIONAL_LOCKS: '0' },

@@ -208,6 +208,22 @@ describe('createClaudeAdapter.run', () => {
     expect(ev[ev.length - 1].type).toBe('error');
   });
 
+  it('takes less along when it runs in the place of a deleted worktree', async () => {
+    const adapter = fake(`
+      process.stdin.resume();
+      console.log(JSON.stringify({ type: 'result', is_error: false, result: JSON.stringify(process.argv.slice(2)), session_id: 'i' }));`);
+    const runWith = async (folderGone?: boolean) => {
+      const ev = await collect(adapter.run({ parentSessionId: 'p', fork: true, prompt: 'x', cwd: home, folderGone }));
+      const argv = JSON.parse((ev.at(-1) as { finalText: string }).finalText) as string[];
+      const settings = JSON.parse(fs.readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8'));
+      return { sources: argv[argv.indexOf('--setting-sources') + 1], guard: settings.hooks.PreToolUse[0].hooks[0].command as string };
+    };
+    const script = `node "${guardStub.split(path.sep).join('/')}"`;
+    expect(await runWith()).toEqual({ sources: 'project,local', guard: script });
+    // The main folder's own local settings never applied in the worktree.
+    expect(await runWith(true)).toEqual({ sources: 'project', guard: `${script} folder-gone` });
+  });
+
   it('kills the child when the signal aborts', async () => {
     const adapter = fake(`setInterval(() => {}, 1000); process.stdin.resume();`);
     const ac = new AbortController();

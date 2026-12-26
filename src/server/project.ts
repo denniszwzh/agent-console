@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathKey } from './paths.js';
 import { isLocalFolder, type WorktreeRegistry } from './worktree-registry.js';
@@ -94,7 +95,7 @@ function resolveProject(cwd: string, registry?: WorktreeRegistry): ProjectInfo |
 }
 
 /** Whether nothing exists at `p`; false when that cannot be told. */
-function isGone(p: string): boolean {
+export function isGone(p: string): boolean {
   try {
     return fs.statSync(p, { throwIfNoEntry: false }) === undefined;
   } catch {
@@ -158,6 +159,22 @@ export class ProjectResolver {
       this.cache.set(k, after);
     }
     this.save();
+  }
+
+  /**
+   * Main repository of the deleted worktree that `cwd` was or was in. Undefined for any other folder, also for one
+   * below a repository: it may have been a repository of its own. Never throws.
+   */
+  repoOfDeletedWorktree(cwd: string): string | undefined {
+    if (!isLocalFolder(cwd)) return undefined;
+    for (let dir = path.resolve(cwd); isGone(dir) && dir !== path.dirname(dir); dir = path.dirname(dir)) {
+      const m = WORKTREE_PATH.exec(dir);
+      const repo = this.registry?.repoOf(dir) ?? (m && m.index + m[0].length === dir.length ? dir.slice(0, m.index) : undefined);
+      if (repo === undefined) continue;
+      // The home folder's .claude holds the user's own settings, which must not apply to a fork.
+      return statKind(path.join(repo, '.git')) === 'dir' && pathKey(repo) !== pathKey(os.homedir()) ? repo : undefined;
+    }
+    return undefined;
   }
 
   /** Remembers the worktrees among these folders while they still exist. */
