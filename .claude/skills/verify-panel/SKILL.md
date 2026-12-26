@@ -92,7 +92,8 @@ A change in one of these areas needs its own real test. Say so in the report whe
    It checks, builds and restarts in this order. Do not build there by hand before: the running panel would serve the new
    page and hooks with the old server, and the previous build would be gone. It takes one to two minutes: run it in the
    background or with a timeout of ten minutes, so that it is not cut off half way. If it was, run it again: it still has
-   the previous build.
+   the previous build. If the panel is already stopped then, copy `dist-before-rebuild` from the data folder over the
+   checkout's `dist/` and use `--start-only --build <checkout> --apply`.
    It refuses while another conversation or a thread is being answered, or a draft is unsent. Wait then. A conversation
    whose terminal was closed counts as responding for up to an hour; if you are sure, pass `--ignore <session id>`.
 2. `live-check.mjs --check <file>`: read-only. It prints the commit of

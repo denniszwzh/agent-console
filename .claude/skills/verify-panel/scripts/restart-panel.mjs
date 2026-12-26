@@ -141,7 +141,13 @@ await runScript(async () => {
       if (f.isFile() && !fs.existsSync(path.join(kept, path.relative(dist, file)))) fs.rmSync(file, { force: true });
     }
   };
-  const dropKept = () => fs.rmSync(kept, { recursive: true, force: true });
+  const dropKept = () => {
+    if (!args.rebuild || !fs.existsSync(kept)) return;
+    // Renamed first: a half deleted folder must never look like a good build.
+    fs.rmSync(`${kept}.tmp`, { recursive: true, force: true });
+    fs.renameSync(kept, `${kept}.tmp`);
+    fs.rmSync(`${kept}.tmp`, { recursive: true, force: true });
+  };
   if (args.rebuild) {
     // One that is already there comes from an interrupted run: then it is the good build and dist/ may be half built.
     if (fs.existsSync(kept)) console.log('Using the build kept by an earlier, interrupted run as the previous one.');
@@ -224,7 +230,7 @@ await runScript(async () => {
       await sweep();
       return stopWith(`THE PREVIOUS BUILD RUNS AGAIN: PID ${processOnPort(port)?.pid}. Output of the failed start: ${log}.failed`);
     } catch (again) {
-      const old = args.rebuild ? ` The previous dist/ is in ${kept}.` : '';
+      const old = fs.existsSync(kept) ? ` The previous dist/ is in ${kept}: copy it over ${dist}.` : '';
       return stopWith(`THE PANEL IS DOWN: ${again.message}.${old} Start a working build with:\nnode restart-panel.mjs --start-only --build <folder>${isLive ? '' : ` --home "${home}"`} --apply`);
     }
   }
