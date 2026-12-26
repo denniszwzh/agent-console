@@ -1,0 +1,4 @@
+core_api = 1
+mode = "pr"
+main_branch = "main"
+plugin = "scripts/worktree_flow_plugin.py"
