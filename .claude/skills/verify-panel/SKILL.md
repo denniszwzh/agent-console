@@ -16,13 +16,17 @@ to the live panel.
 | 3. Live panel | The user's panel, after the update | The changed feature where the user will use it | `node .claude/skills/verify-panel/scripts/live-check.mjs`, then `real-sessions.mjs --live` |
 
 Every result line names the place it was measured. Keep that in your report: never present a trial result as a live one.
-Exit code 0 means all checks passed, 1 a failed check, 2 a usage problem.
+Exit code 0 means all checks passed, 1 a failed check, 2 a usage problem, 3 that a check only timed out.
+
+**One at a time.** Run no step next to another one, the test suite, a build or `real-sessions.mjs` of another session: they
+slow each other down until checks time out (`TIME`). That is no result: run it again alone, and treat a second timeout as
+a failure. Only the comparison of two versions below may run in parallel, when nothing else does.
 
 ## Prepare
 
 - `npm run build` in the version to test. Steps 1 and 2 test this repository, or another checkout with `--build <folder>`.
 - `npm install --no-save playwright-core` once per checkout. The browser is the installed Edge; `--browser chrome` for Chrome.
-- Step 2 and `--live` use a little of the user's Claude quota (about ten short turns on `--model haiku`): ask first,
+- Step 2 and `--live` use a little of the user's Claude quota (about fifteen short turns on `--model haiku`): ask first,
   unless the user already agreed to it for this work.
 - To let the user try a change on made-up data, use the demo panel instead:
   [docs/dev/feature-flow.md](../../../docs/dev/feature-flow.md), "Trial panel".
@@ -31,7 +35,9 @@ Exit code 0 means all checks passed, 1 a failed check, 2 a usage problem.
 
 The scripts only bring general checks. For each change, write down what the user should now see, then cover it:
 
-1. Pick the general checks that touch it (`real-sessions.mjs --only turns,folders,expired,drawing,worktree`).
+1. Pick the general checks that touch it (`real-sessions.mjs --only turns,folders,expired,drawing,deleted,worktree`).
+   `deleted` asks on conversations whose folder is gone. `codex` does so on a real Codex conversation; it runs only when
+   named, uses the user's Codex quota and needs the installed hooks, trusted in `/hooks`.
 2. Write a check for the rest, in a temporary folder, and pass it with `--check <file.mjs>` to every step that can show it:
 
    ```js
@@ -43,9 +49,23 @@ The scripts only bring general checks. For each change, write down what the user
    }
    ```
 
-3. Make sure the check can fail: run it with `--build` on a checkout from before the change.
+   While developing it, add `--check-only` to skip the general checks. The final verification needs both.
+3. Make sure the check can fail: run it on the version from before the change, which must fail.
+
+   ```bash
+   git worktree add --detach ../before "$(git merge-base origin/main HEAD)"
+   (cd ../before && npm ci)      # also builds
+   node .claude/skills/verify-panel/scripts/real-sessions.mjs --build ../before --port 4497 --check <file.mjs> --check-only
+   git worktree remove --force ../before      # afterwards
+   ```
+
+   Its own `--port` lets it run at the same time as the new version. The hooks come from that build too, except for Codex.
 4. The first-run tour is switched off in all steps. A change to the tour needs a trial panel with a new data folder.
 5. For something visual, look at it: `page.screenshot(...)`, then open the picture, in the light and the dark theme.
+
+A check that deletes a folder uses `run.deleteFolder()`, which waits until Windows lets go of it, and passes `hooksFrom` to
+`ask` on the live panel: a user's plugin can write into the folder when a conversation ends and so create it again.
+`scripts/deleted-folder.mjs` is an example.
 
 If a check fails, report how to reproduce it and the likely cause. A failure that also happens before the change is
 reported as an older problem, not hidden.
@@ -56,7 +76,7 @@ A change in one of these areas needs its own real test. Say so in the report whe
 
 | Area | Why the scripts do not show it | What to do |
 | --- | --- | --- |
-| Codex | Only Claude sessions are started; Codex runs only hooks trusted by the user in `/hooks` | A real Codex turn on the live panel, after the user trusted the hooks |
+| Codex | Not started by default, and `--only codex` uses the installed hooks, not those of the build | `real-sessions.mjs --live --only codex`, after the user trusted changed hooks |
 | Remote entry (4318) | The copy leaves out passwords, certificates and addresses | [docs/remote-access.md](../../../docs/remote-access.md); the user types the password |
 | Claude Desktop, Orca | Step 2 only sets Orca's variable | A real session opened by that app |
 | Long use, many active sessions | The runs last about a minute | Watch the live panel over time, or run several sessions at once |
@@ -89,21 +109,38 @@ A change in one of these areas needs its own real test. Say so in the report whe
    node .claude/skills/verify-panel/scripts/restart-panel.mjs --rebuild --apply
    ```
 
-   It checks, builds and restarts in this order. Do not build there by hand before: the running panel would serve the new
-   page and hooks with the old server, and the previous build would be gone. It takes one to two minutes: run it in the
-   background or with a timeout of ten minutes, so that it is not cut off half way. If it was, run it again: it still has
-   the previous build. If the panel is already stopped then, copy `dist-before-rebuild` from the data folder over the
-   checkout's `dist/` and use `--start-only --build <checkout> --apply`.
-   It refuses while another conversation or a thread is being answered, or a draft is unsent. Wait then. A conversation
-   whose terminal was closed counts as responding for up to an hour; if you are sure, pass `--ignore <session id>`.
+   It checks, backs the data up, builds and restarts in this order. Do not build there by hand before: the running panel
+   would serve the new page and hooks with the old server, and the previous build would be gone. It takes one to two
+   minutes: run it in the background or with a timeout of ten minutes, so that it is not cut off half way. If it was, run
+   it again: it still has the previous build. If the panel is already stopped then, copy `dist-before-rebuild` from the
+   data folder over the checkout's `dist/` and use `--start-only --build <checkout> --apply`.
 2. `live-check.mjs --check <file>`: read-only. It prints the commit of
    the panel's folder and the build time: make sure the change is in that commit and was built after it.
 3. `real-sessions.mjs --live --check <file>`: the changed behaviour, with disposable sessions only.
-4. Run the `restart-panel.mjs --clean <run>` command it prints, with `--apply`. The panel keeps conversations in memory, so
-   deleting their files while it runs would leave empty ones in the sidebar.
+4. When **all** live runs are done, remove them together: `restart-panel.mjs --clean all --apply`. The panel keeps
+   conversations in memory and has no way to delete one, so this takes one restart; do not do it after each run. If another
+   update follows soon, add `--clean all` to its `--rebuild` instead.
 
 If the new build does not start, the script puts the previous build back and starts it, and says so. Only when that fails
 too it says `THE PANEL IS DOWN`: tell the user at once.
+
+### When the panel is busy
+
+`restart-panel.mjs` never interrupts an answer or drops a draft. It names the conversations it waits for, with how long
+they have been going. `--wait 30` tries again for 30 minutes; run it in the background. If it is still busy then, stop and
+tell the user which conversation it is and since when. They can let it finish, end it themselves, or have the update later;
+do not stop it for them. Only a conversation whose terminal was closed is not really busy: it counts as responding for up
+to an hour, and `--ignore <session id>` skips it when the user confirms that.
+
+### Backups
+
+`--rebuild` puts a backup next to the data folder (`<data folder>-backup-<time>`): conversations, settings and the worktree
+list, without token, passwords, sign-ins and certificates. Files that did not change since the newest backup share its
+space, so another one costs little, and each can be deleted on its own. A restart without `--rebuild` makes none.
+
+A backup can go once the update after it was verified and the user has worked with it for a few days. The script lists the
+older ones; deleting them is up to the user. To restore one, stop the panel, copy its files over the data folder and start
+the panel with `--start-only`.
 
 ### Why not `Start-Process`
 
@@ -116,7 +153,7 @@ running: `--start-only --build <folder> --apply`.
 ## Clean up
 
 Each script lists what it created and then removes it: its folder in the temp folder, the transcripts of sessions started
-in there, and on the live panel the turns of the conversations it started. After an interrupted run, `cleanup.mjs` lists
+in there, Codex conversations it started, and on the live panel the turns of its conversations. After an interrupted run, `cleanup.mjs` lists
 what is left and `cleanup.mjs --apply` removes it. An interrupted step 1 leaves a copy of the user's conversations behind,
 so always check. If its trial panel still runs (port 4398 or 4399), stop that process first.
 

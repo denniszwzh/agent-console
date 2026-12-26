@@ -57,6 +57,9 @@ export async function runScript(main) {
 export class Report {
   failed = 0;
 
+  /** Checks that ran out of time: a slow computer and a broken feature look the same there, so they get their own word. */
+  timedOut = 0;
+
   #started = Date.now();
 
   constructor(place) {
@@ -69,6 +72,15 @@ export class Report {
     return ok;
   }
 
+  /** A check that ended with an exception. */
+  error(name, e) {
+    const message = String(e.message).slice(0, 400);
+    if (e.name !== 'TimeoutError' && !/Timeout \d+ms|within \d+ seconds/.test(message)) return this.check(name, false, message);
+    this.timedOut++;
+    this.#print('TIME', name, message);
+    return false;
+  }
+
   info(name, detail = '') {
     this.#print('INFO', name, detail);
   }
@@ -79,10 +91,13 @@ export class Report {
   }
 
   /** Prints the verdict and what this step cannot show, and sets the exit code. */
-  finish(notShown) {
-    console.log(`\n[${this.place}] ${this.failed ? `${this.failed} FAILED` : 'all checks passed'}`);
+  finish(notShown, { checkOnly = false } = {}) {
+    const verdict = [this.failed && `${this.failed} FAILED`, this.timedOut && `${this.timedOut} TIMED OUT`].filter(Boolean).join(', ');
+    console.log(`\n[${this.place}] ${verdict || 'all checks passed'}`);
+    if (this.timedOut) console.log('Timed out is no result: run it again with nothing else running. When it times out again, treat it as failed.');
+    if (checkOnly) console.log('Only the given check ran. The final verification needs the general checks too: run it once more without --check-only.');
     console.log(`Not shown by this step: ${notShown}`);
-    process.exitCode = this.failed ? 1 : 0;
+    process.exitCode = this.failed ? 1 : this.timedOut ? 3 : 0;
   }
 }
 
@@ -121,7 +136,7 @@ export async function waitForPanel(home, tries = 120) {
       await sleep(250);
     }
   }
-  throw new Error(`no panel answered on ${urlOf(home)}`);
+  throw new Error(`no panel answered on ${urlOf(home)} within ${tries / 4} seconds`);
 }
 
 export async function isPortFree(port) {
@@ -351,12 +366,20 @@ export async function openSession(page, sessionId) {
   await page.locator(`.session.selected .session-btn[title$="${sessionId}"]`).waitFor();
 }
 
+/** The two arguments about the feature's own check, shared by the steps. */
+export const CHECK_ARGS = { check: '', 'check-only': false };
+
+export function requireCheck(args) {
+  if (args.check && !fs.existsSync(args.check)) fail(`No such check: ${args.check}`);
+  if (args['check-only'] && !args.check) fail('--check-only needs --check <file.mjs>.');
+}
+
 /** Runs the feature's own check, if one was given: a module whose default export gets the open panel and the report. */
 export async function runFeatureCheck(file, context) {
   if (!file) return context.report.info('feature check', 'none given (--check <file.mjs>); only the general checks ran');
   try {
     await (await import(pathToFileURL(path.resolve(file)).href)).default(context);
   } catch (e) {
-    context.report.check('feature check finished', false, e.message.slice(0, 400));
+    context.report.error('feature check finished', e);
   }
 }

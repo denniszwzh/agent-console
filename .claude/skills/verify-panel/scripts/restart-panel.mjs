@@ -1,18 +1,21 @@
 // Restarts a panel so that it outlives the session that restarts it, and removes disposable conversations meanwhile.
 // Without --apply it only checks and prints what it would do.
 //
-// Usage: node restart-panel.mjs [--home <data folder>] [--rebuild | --build <folder with dist/>] [--clean <run name>]
-//                              [--start-only] [--ignore <session id>,...] [--apply]
-//   --rebuild: first run "npm run build" in the checkout the panel runs from. When that build does not start, its dist/
+// Usage: node restart-panel.mjs [--home <data folder>] [--rebuild | --build <folder with dist/>] [--clean all|<run>,...]
+//                              [--wait <minutes>] [--start-only] [--ignore <session id>,...] [--apply]
+//   --rebuild: first back the data up and run "npm run build" in the checkout the panel runs from. When that build does not start, its dist/
 //              is put back and the panel starts again as it was.
 //   --home: default is the live panel. --build: default is the build that is running now.
+//   --clean: remove the conversations of these finished runs; all: of every finished --live run. One restart for all.
+//   --wait: when the panel is busy, try again for so many minutes instead of ending.
 //   --start-only: start a panel that is not running (needs --build).
 //   --ignore: a conversation that only looks busy. One whose terminal was closed counts as responding for up to an hour.
 import { execFileSync, execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LIVE_HOME, apiGet, checkoutOf, cleanEnv, fail, isPortFree, mainOf, parseArgs, portOf, processOnPort, readJson, runScript, sleep, waitForPanel } from './panel.mjs';
-import { cleanupPlan, isInside, printPlan, removePaths } from './runs.mjs';
+import { backupData } from './data-copy.mjs';
+import { cleanupPlan, isGoing, isInside, listRuns, needsRestart, printPlan, removeCodex, removePaths } from './runs.mjs';
 
 const SERVICE = 'agent-console.service';
 
@@ -20,20 +23,38 @@ let args;
 let home;
 let isLive;
 
-/** What speaks against a restart now: sessions being answered, threads being answered, unsent drafts. */
+/** What speaks against a restart now: conversations and threads being answered, and unsent drafts. */
 async function reasonsToWait() {
   // The session that runs this script is always "responding"; its turn is recovered from its transcript if it ends meanwhile.
   const ignored = [process.env.CLAUDE_CODE_SESSION_ID, ...args.ignore.split(',')];
-  const active = (await apiGet(home, '/api/activity')).filter((a) => !ignored.includes(a.sessionId));
   const minutes = (at) => Math.round((Date.now() - Date.parse(at)) / 60_000);
-  const reasons = active.map((a) => `conversation ${a.sessionId} is being answered (last change ${minutes(a.lastChange)} min ago)`);
-  const threads = { answering: 0, draft: 0 };
+  const reasons = (await apiGet(home, '/api/activity')).filter((a) => !ignored.includes(a.sessionId)).map((a) =>
+    `the ${a.agent} conversation ${a.sessionId} in "${path.basename(a.cwd)}": answering for ${minutes(a.since)} min, last output ${minutes(a.lastChange)} min ago`);
   const dir = path.join(home, 'units');
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json')) : []) {
-    for (const t of readJson(path.join(dir, f), {}).threads ?? []) if (t.status in threads) threads[t.status]++;
+    const unit = readJson(path.join(dir, f), {});
+    for (const t of unit.threads ?? []) {
+      const where = `in the panel, on conversation ${unit.sessionId} in "${path.basename(unit.cwd)}"`;
+      if (t.status === 'answering') reasons.push(`a question asked ${where}: being answered`);
+      if (t.status === 'draft') reasons.push(`a question written ${where}: not sent yet`);
+    }
   }
-  for (const [status, n] of Object.entries(threads)) if (n) reasons.push(`${n} thread(s) with status ${status}`);
   return reasons;
+}
+
+/** Whether nothing speaks against a restart, now or before `deadline`. Prints what it waits for whenever that changes. */
+async function isFree(deadline) {
+  let shown;
+  for (;;) {
+    const reasons = await reasonsToWait();
+    if (!reasons.length) return true;
+    const key = reasons.map((r) => r.split(': answering')[0]).join();
+    const last = Date.now() >= deadline;
+    if (key !== shown || last) console.log(`${last ? 'Not now' : 'Waiting'}, the panel is busy with:\n${reasons.map((r) => `  ${r}`).join('\n')}`);
+    if (last) return false;
+    shown = key;
+    await sleep(Math.min(15_000, Math.max(0, deadline - Date.now())));
+  }
 }
 
 /**
@@ -70,16 +91,25 @@ function endStarted(pid) {
   }
 }
 
-/** Removes a run's conversations and worktree records from the stopped panel's data folder. */
-function cleanStopped(plan) {
-  for (const u of plan.liveUnits) fs.rmSync(u.file, { force: true });
+/** Removes the conversations and worktree records of runs from the stopped panel's data folder. */
+function cleanStopped(plans) {
+  for (const u of plans.flatMap((p) => p.liveUnits)) fs.rmSync(u.file, { force: true });
   const file = path.join(home, 'worktrees.json');
   const data = readJson(file, null);
-  if (data?.version === 1 && Array.isArray(data.worktrees) && plan.liveRecords) {
+  if (data?.version === 1 && Array.isArray(data.worktrees) && plans.some((p) => p.liveRecords)) {
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ ...data, worktrees: data.worktrees.filter((r) => !isInside(r.folder, plan.root)) }, null, 2));
+    fs.writeFileSync(tmp, JSON.stringify({ ...data, worktrees: data.worktrees.filter((r) => !plans.some((p) => isInside(r.folder, p.root))) }, null, 2));
     fs.renameSync(tmp, file);
   }
+}
+
+/** The runs to clean up. "all" leaves out runs that are still going, a named one is refused then. */
+function plansOf(clean) {
+  const names = clean === 'all' ? listRuns().filter((n) => n.startsWith('live-')) : clean.split(',').filter(Boolean);
+  const going = names.filter(isGoing);
+  if (going.length && clean !== 'all') fail(`Still going: ${going.join(', ')}. Wait for it to end.`);
+  if (going.length) console.log(`Left out, still going: ${going.join(', ')}`);
+  return names.filter((n) => !going.includes(n)).map(cleanupPlan);
 }
 
 /** The systemd service that `agent-console setup --autostart` installs on Linux, if it runs this panel. */
@@ -99,10 +129,11 @@ function stopWith(message) {
 }
 
 await runScript(async () => {
-  args = parseArgs({ home: LIVE_HOME, rebuild: false, build: '', clean: '', 'start-only': false, ignore: '', apply: false });
+  args = parseArgs({ home: LIVE_HOME, rebuild: false, build: '', clean: '', wait: '0', 'start-only': false, ignore: '', apply: false });
   home = path.resolve(args.home);
   isLive = home === path.resolve(LIVE_HOME);
   if (args.clean && !isLive) fail('--clean is for the live panel.');
+  if (!(Number(args.wait) >= 0)) fail('Invalid --wait: a number of minutes.');
   const port = portOf(home);
   const running = processOnPort(port);
   if (!running && !(await isPortFree(port))) fail(`Port ${port} answers, but its process cannot be found${process.platform === 'win32' ? '' : ' (is lsof installed?)'}.`);
@@ -118,16 +149,31 @@ await runScript(async () => {
   if (service && args.build) fail(`The panel runs as the systemd service ${SERVICE}, which has its own build; restart it without --build.`);
   for (const p of [process.execPath, main, home]) if (/["%]/.test(p)) fail(`Cannot start from a path with " or %: ${p}`);
 
-  const plan = args.clean ? cleanupPlan(args.clean) : null;
+  const plans = plansOf(args.clean);
   console.log(running ? `Running now: PID ${running.pid}, port ${port}` : `Port ${port} is free`);
-  if (plan) printPlan(args.clean, plan);
-  const waits = running ? await reasonsToWait() : [];
-  if (waits.length) {
-    console.log(`Not now: ${waits.join('; ')}. Wait and try again.`);
+  plans.forEach(printPlan);
+  if (args.clean && !args.rebuild && !args.build && !plans.some(needsRestart)) {
+    if (!plans.length) return console.log('Nothing to clean up.');
+    console.log('\nNo restart is needed: the panel holds nothing of these runs.');
+    if (!args.apply) return console.log('Nothing was changed; add --apply to do it.');
+    for (const p of plans) if (!(await removeCodex(p)) || !(await removePaths(p.name))) process.exitCode = 1;
+    return;
+  }
+  if (args.rebuild) console.log(`The data is backed up first, next to ${home}.`);
+  const deadline = Date.now() + (args.apply ? Number(args.wait) * 60_000 : 0);
+  if (running && !(await isFree(deadline))) {
     process.exitCode = 1;
     return;
   }
   if (!args.apply) return console.log('Ready. Nothing was changed; add --apply to do it.');
+
+  if (args.rebuild) {
+    const backup = await backupData(home);
+    console.log(`Backup: ${backup.folder} (${backup.total} files, ${Math.round(backup.copied / 1e6)} MB new)`);
+    if (backup.older.length) console.log(`Older backups, for the user to delete when no longer needed:\n${backup.older.map((b) => `  ${b}`).join('\n')}`);
+  }
+  // Before the panel stops, as it is slow. Its start would bring a conversation back whose transcript still exists.
+  for (const p of plans) if (!(await removeCodex(p))) return stopWith('Nothing else was changed.');
 
   const before = running ? (await apiGet(home, '/api/sessions')).map((s) => s.sessionId) : [];
   const dist = path.dirname(path.dirname(fs.realpathSync(main)));
@@ -189,8 +235,16 @@ await runScript(async () => {
   };
   // Plugins in the user's settings can write to a session's folder some seconds after it ended, and so re-create it.
   const sweep = async () => {
-    if (plan && cleanupPlan(args.clean).paths.length && !(await removePaths(args.clean))) process.exitCode = 1;
+    for (const { name } of plans) if (cleanupPlan(name).paths.length && !(await removePaths(name))) process.exitCode = 1;
   };
+  const ofRuns = (id) => plans.some((p) => p.sessions.has(id));
+
+  // Again: the build and the clean-up took a while.
+  if (running && !(await isFree(deadline))) {
+    putBack();
+    dropKept();
+    return stopWith('The panel was not restarted. No conversation was deleted from it.');
+  }
 
   if (running && !(await stop())) {
     putBack();
@@ -201,11 +255,9 @@ await runScript(async () => {
   let lost;
   let pid;
   try {
-    if (plan) {
-      // All of it before the start: the start-up recovery would bring back a conversation that still has a transcript.
-      cleanStopped(plan);
-      await sweep();
-    }
+    // All of it before the start, for the same reason as above.
+    cleanStopped(plans);
+    await sweep();
     await start(main);
     // Watched for a while: a build can also fail in its background work. And conversations that are being answered have
     // nothing stored yet, so the panel finds them only some seconds after a start.
@@ -214,7 +266,7 @@ await runScript(async () => {
       await sweep();
     }
     const listed = new Set(sessions.map((s) => s.sessionId));
-    lost = before.filter((id) => !listed.has(id) && !plan?.sessions.has(id));
+    lost = before.filter((id) => !listed.has(id) && !ofRuns(id));
     pid = processOnPort(port)?.pid;
     if (!pid || pid === running?.pid) throw new Error('no new process listens');
   } catch (e) {
@@ -234,8 +286,8 @@ await runScript(async () => {
       return stopWith(`THE PANEL IS DOWN: ${again.message}.${old} Start a working build with:\nnode restart-panel.mjs --start-only --build <folder>${isLive ? '' : ` --home "${home}"`} --apply`);
     }
   }
-  const back = plan ? sessions.filter((s) => plan.sessions.has(s.sessionId) || isInside(s.cwd ?? '', plan.root)) : [];
-  console.log(`Running: PID ${pid}, ${sessions.length} conversations, ${lost.length} lost${plan ? `, ${back.length} of the run still listed` : ''}`);
+  const back = sessions.filter((s) => ofRuns(s.sessionId) || plans.some((p) => isInside(s.cwd ?? '', p.root)));
+  console.log(`Running: PID ${pid}, ${sessions.length} conversations, ${lost.length} lost${plans.length ? `, ${back.length} of the runs still listed` : ''}`);
   if (lost.length) console.log(`Lost: ${lost.join(', ')}`);
   if (args.rebuild && lost.length) console.log(`The previous dist/ is kept in ${kept}; delete it when it is no longer needed.`);
   else if (args.rebuild) dropKept();

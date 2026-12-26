@@ -1,13 +1,15 @@
 // Step 2: new behaviour with real, disposable Claude conversations through the real hooks, on a new trial panel.
 // With --live, the same checks on the live panel, for step 3. Uses a small amount of the user's Claude quota.
 //
-// Usage: node real-sessions.mjs [--build <folder with dist/>] [--port 4399] [--only turns,folders,expired,drawing,worktree]
-//                               [--check <file.mjs>] [--model haiku] [--browser msedge|chrome] [--live]
+// Usage: node real-sessions.mjs [--build <folder with dist/>] [--port 4399] [--only <check>,...] [--model haiku]
+//                               [--check <file.mjs> [--check-only]] [--browser msedge|chrome] [--live]
+//   Checks: turns, folders, expired, drawing, deleted, worktree; and codex, which runs only when named (--only codex).
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIVE_HOME, LIVE_NAME, REPO, Report, TrialPanel, fail, openPanel, openSession, parseArgs, preflight, readJson, readSidebar, runFeatureCheck, runScript, skipTour, sleep } from './panel.mjs';
-import { Run, cleanupPlan, printPlan, removeRun } from './runs.mjs';
+import { CHECK_ARGS, LIVE_HOME, LIVE_NAME, REPO, Report, TrialPanel, checkoutOf, fail, mainOf, openPanel, openSession, parseArgs, portOf, preflight, processOnPort, readJson, readSidebar, requireCheck, runFeatureCheck, runScript, skipTour, sleep } from './panel.mjs';
+import { codexCheck, deletedFolders } from './deleted-folder.mjs';
+import { Run, cleanupPlan, needsRestart, printPlan, removeRun } from './runs.mjs';
 import { checkProblems } from './view-checks.mjs';
 
 let args;
@@ -95,7 +97,7 @@ const checks = {
     await question(page, first, 'Write a story of about 1200 words about that colour, no tools. End with the line STORY-END.');
     const thread = async () => (await panel.units(id))[0].threads[0];
     for (let i = 0; i < 80 && !(await thread())?.sessionId; i++) await sleep(250);
-    await ask({ resume: id, prompt: say('SECOND the number is 41.') });
+    await ask({ resume: id, prompt: say('SECOND the number is 7319.') });
     await first.locator('.turn-status', { hasText: 'Expired' }).waitFor({ timeout: 10_000 });
     const running = (await thread()).status === 'answering';
     await first.locator('.thread.status-awaiting').waitFor({ timeout: 120_000 });
@@ -108,7 +110,7 @@ const checks = {
     await first.locator('.thread.status-answering').waitFor({ timeout: 10_000 });
     await first.locator('.thread.status-awaiting').waitFor({ timeout: 90_000 });
     const followUp = (await thread()).messages.at(-1).content;
-    report.check('a follow-up on an expired turn is answered without the later turn', /teal/i.test(followUp) && !/41/.test(followUp));
+    report.check('a follow-up on an expired turn is answered without the later turn', /teal/i.test(followUp) && !/7319/.test(followUp));
 
     await first.getByRole('button', { name: 'Follow up' }).click();
     await question(page, first, 'Write another story of about 1200 words, no tools.');
@@ -145,6 +147,19 @@ const checks = {
     report.check('a session marked as opened by Orca gets none (its variable is set here, Orca did not open it)', !orca);
   },
 
+  /**
+   * Questions on conversations whose folder was deleted. Without the user's plugins, also on the live panel: one that
+   * writes into the folder when a conversation ends creates it again, and the panel then rightly takes it as existing.
+   */
+  deleted: () => withPanel((panel) => {
+    const live = args.live && processOnPort(portOf(home));
+    const askBare = (options) => ask({ ...options, hooksFrom: live ? checkoutOf(mainOf(live.command)) : args.build });
+    return deletedFolders({ panel, report, run, ask: askBare });
+  }),
+
+  /** The same on a Codex conversation. Not by default: it needs Codex, and hooks the user trusted. */
+  codex: () => withPanel((panel) => codexCheck({ panel, report, run })),
+
   /** A deleted worktree's conversation stays under its repository after a restart. Restarts the trial panel, so it runs last. */
   worktree: async () => {
     if (args.live) return report.info('deleted worktree', 'not tried on the live panel: it needs a restart');
@@ -164,13 +179,16 @@ const attempt = async (name) => {
   try {
     await checks[name]();
   } catch (e) {
-    report.check(`${name} finished`, false, e.message.slice(0, 400));
+    report.error(`${name} finished`, e);
   }
 };
 
 await runScript(async () => {
-  args = parseArgs({ build: REPO, port: '4399', only: '', check: '', model: 'haiku', browser: 'msedge', live: false });
-  const only = args.only ? args.only.split(',') : Object.keys(checks);
+  args = parseArgs({ build: REPO, port: '4399', only: '', ...CHECK_ARGS, model: 'haiku', browser: 'msedge', live: false });
+  requireCheck(args);
+  const checkOnly = args['check-only'];
+  if (checkOnly && args.only) fail('Pass --only or --check-only, not both.');
+  const only = checkOnly ? [] : args.only ? args.only.split(',') : Object.keys(checks).filter((n) => n !== 'codex');
   const unknown = only.filter((n) => !checks[n]);
   if (unknown.length) fail(`Unknown check: ${unknown.join(', ')}. Checks: ${Object.keys(checks).join(', ')}`);
   if (!args.live) await preflight(args);
@@ -190,22 +208,24 @@ await runScript(async () => {
       await skipTour(run.home, args.build);
       await trial.start();
     }
-    await Promise.all(only.filter((n) => n !== 'worktree').map(attempt));
-    if (only.includes('worktree')) await attempt('worktree');
+    // These start many conversations or restart the panel, so not next to the others.
+    const alone = ['deleted', 'codex', 'worktree'].filter((n) => only.includes(n));
+    await Promise.all(only.filter((n) => !alone.includes(n)).map(attempt));
+    for (const name of alone) await attempt(name);
     if (args.check) await withPanel((panel) => runFeatureCheck(args.check, { page: panel.page, panel, report, run, ask, readSidebar, openSession }));
     else await runFeatureCheck('', { report });
   } catch (e) {
-    report.check('run finished', false, e.message.slice(0, 400));
+    report.error('run finished', e);
   } finally {
     await run.finished();
     await trial?.stop();
     const plan = cleanupPlan(run.name);
-    if (args.live && (plan.liveUnits.length || plan.liveRecords)) {
-      printPlan(run.name, plan);
-      console.log(`Not removed yet: a running panel would keep showing them as empty conversations.\nNow run: node restart-panel.mjs --clean ${run.name}`);
+    if (args.live && needsRestart(plan)) {
+      printPlan(plan);
+      console.log(`Not removed yet: a running panel would keep showing them as empty conversations.\nWhen all live runs are done, remove them with one restart: node restart-panel.mjs --clean all`);
     } else {
       report.check('everything this run created is deleted', await removeRun(run.name));
     }
   }
-  report.finish(`existing conversations, Codex, the remote entry, Claude Desktop, long use, many active sessions${args.live ? '' : ', the hooks as installed in the user settings'}.`);
+  report.finish(`existing conversations, ${only.includes('codex') ? '' : 'Codex, '}the remote entry, Claude Desktop, long use, many active sessions${args.live ? '' : ', the hooks as installed in the user settings'}.`, { checkOnly });
 });

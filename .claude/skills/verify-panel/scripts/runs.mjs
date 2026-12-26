@@ -1,13 +1,14 @@
 // A run: one temporary folder that holds everything a script creates, disposable Claude conversations, and their removal.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLAUDE_HOME, LIVE_HOME, cleanEnv, readJson, sleep } from './panel.mjs';
+import { CLAUDE_HOME, CODEX_HOME, LIVE_HOME, cleanEnv, readJson, sleep } from './panel.mjs';
 
 export const RUNS = path.join(fs.realpathSync.native(os.tmpdir()), 'agent-console-verify');
 const SESSIONS_FILE = 'sessions.json';
+const PID_FILE = 'pid';
 const RUN_NAME = /^(copy|trial|live)-[0-9a-f]{8}$/;
 
 export const isInside = (p, dir) => {
@@ -22,6 +23,7 @@ export class Run {
   #running = new Set();
 
   constructor(purpose) {
+    this.live = purpose === 'live';
     this.name = `${purpose}-${randomUUID().slice(0, 8)}`;
     this.root = path.join(RUNS, this.name);
     this.home = path.join(this.root, 'data');
@@ -30,6 +32,7 @@ export class Run {
     this.worktree = path.join(this.root, 'verify-worktree');
     // Only for this user: a copy of the conversations may go in here.
     fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(this.root, PID_FILE), String(process.pid));
   }
 
   /** The folders conversations run in: a git repository, a worktree outside it, and a folder that is neither. */
@@ -40,7 +43,27 @@ export class Run {
     this.git('init', '-q', '-b', 'main');
     this.git('add', '.');
     this.git('-c', 'user.name=verify', '-c', 'user.email=verify@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'init');
-    this.git('worktree', 'add', '-q', '-b', 'verify', this.worktree);
+    this.addWorktree('verify-worktree');
+  }
+
+  addWorktree(name) {
+    const folder = path.join(this.root, name);
+    this.git('worktree', 'add', '-q', '-b', name, folder);
+    return folder;
+  }
+
+  /** Deletes a folder of this run. Windows holds a folder for some seconds after a process in it ended. */
+  async deleteFolder(folder) {
+    if (!isInside(folder, this.root)) throw new Error('refused: not a folder of this run');
+    for (let i = 0; fs.existsSync(folder); i++) {
+      try {
+        fs.rmSync(folder, { recursive: true, force: true });
+      } catch (e) {
+        if (i > 60) throw e;
+        await sleep(500);
+      }
+    }
+    this.git('worktree', 'prune');
   }
 
   addSession(id) {
@@ -53,19 +76,15 @@ export class Run {
   }
 
   /**
-   * One turn of a real Claude conversation (`claude -p`). On a trial panel the hooks come from the build under test and
-   * report to `home`; on the live panel (`hooksFrom` unset) the user's own settings and installed hooks apply.
+   * One turn of a real Claude conversation (`claude -p`). With `hooksFrom` only the hooks of that build run, and none of
+   * the user's plugins; without it the user's own settings and installed hooks apply.
    */
   claude(options) {
     const { id, resume } = options;
     // The browser may write to the run's conversations and the clean-up deletes them, so none of the user's may get in.
     if (resume && !this.sessions.has(resume)) throw new Error('refused: only conversations this run started can be continued');
     if (!resume && (!id || hasTranscript(id))) throw new Error('refused: a new conversation needs a new id');
-    const turn = this.#start(options);
-    this.#running.add(turn);
-    const done = () => this.#running.delete(turn);
-    turn.then(done, done);
-    return turn;
+    return this.#track(this.#start(options));
   }
 
   /** Waits for every conversation still running: its hook could report a turn after the clean-up. */
@@ -77,10 +96,8 @@ export class Run {
     this.addSession(id ?? resume);
     const full = ['-p', ...(resume ? ['--resume', resume] : ['--session-id', id]), '--model', model, '--strict-mcp-config', '--output-format', 'json', ...args];
     if (hooksFrom) full.push('--setting-sources', 'project,local', '--settings', this.#hookSettings(hooksFrom));
-    // Hooks find their panel through this variable; without it they use the default data folder.
-    const home = hooksFrom ? { AGENT_CONSOLE_HOME: this.home } : process.env.AGENT_CONSOLE_HOME ? { AGENT_CONSOLE_HOME: LIVE_HOME } : {};
     return new Promise((resolve, reject) => {
-      const child = spawn('claude', full, { cwd, env: cleanEnv({ ...home, ...env }), windowsHide: true });
+      const child = spawn('claude', full, { cwd, env: cleanEnv({ ...this.#panelHome(), ...env }), windowsHide: true });
       let out = '';
       let err = '';
       child.stdout.on('data', (d) => (out += d));
@@ -98,6 +115,41 @@ export class Run {
       });
       child.stdin.end(prompt);
     });
+  }
+
+  /** Hooks find their panel through this variable; without it they use the default data folder. */
+  #panelHome() {
+    if (!this.live) return { AGENT_CONSOLE_HOME: this.home };
+    return process.env.AGENT_CONSOLE_HOME ? { AGENT_CONSOLE_HOME: LIVE_HOME } : {};
+  }
+
+  /**
+   * A new Codex conversation of one turn (`codex exec`); resolves to its id. Codex runs only hooks the user trusted, so
+   * the installed ones report it, also to a trial panel.
+   */
+  codex({ prompt, cwd = this.repo }) {
+    const turn = new Promise((resolve, reject) => {
+      const child = spawn('codex', ['exec', '-s', 'read-only', '--json', '-'], { cwd, env: cleanEnv(this.#panelHome()), windowsHide: true });
+      let out = '';
+      let id;
+      child.stdout.on('data', (d) => {
+        out += d;
+        if (id || !(id = /"thread_id":"([0-9a-f-]{36})"/.exec(out)?.[1])) return;
+        this.addSession(id);
+      });
+      child.stderr.resume();
+      child.on('error', reject);
+      child.on('close', (code) => (code === 0 && id ? resolve(id) : reject(new Error(`codex ended with ${code}`))));
+      child.stdin.end(prompt);
+    });
+    return this.#track(turn);
+  }
+
+  #track(turn) {
+    this.#running.add(turn);
+    const done = () => this.#running.delete(turn);
+    turn.then(done, done);
+    return turn;
   }
 
   #hookSettings(build) {
@@ -129,21 +181,47 @@ function transcriptFolders(root) {
   return names.filter((n) => n === prefix || n.startsWith(`${prefix}-`)).map((n) => path.join(projects, n));
 }
 
+/** The process of a run that is still going, or 0. Its conversations must not be removed under it. */
+function goingPid(name) {
+  const pid = readJson(path.join(RUNS, name, PID_FILE), 0);
+  if (!pid || pid === process.pid) return 0;
+  try {
+    process.kill(pid, 0);
+    return pid;
+  } catch (e) {
+    return e.code === 'EPERM' ? pid : 0;
+  }
+}
+
+export const isGoing = (name) => goingPid(name) !== 0;
+
 export const listRuns = () => (fs.existsSync(RUNS) ? fs.readdirSync(RUNS).filter((n) => RUN_NAME.test(n)) : []);
 
-/** The turns of these conversations in the live panel's data folder. */
-function liveUnitsOf(sessions) {
-  const dir = path.join(LIVE_HOME, 'units');
+/** The turns of these conversations in a panel's data folder. */
+function unitsOf(sessions, home) {
+  const dir = path.join(home, 'units');
   const names = sessions.size && fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json')) : [];
   return names.flatMap((n) => {
-    const { sessionId, cwd } = readJson(path.join(dir, n), {});
-    return sessions.has(sessionId) ? [{ file: path.join(dir, n), sessionId, cwd }] : [];
+    const { sessionId, cwd, threads = [] } = readJson(path.join(dir, n), {});
+    return sessions.has(sessionId) ? [{ file: path.join(dir, n), sessionId, cwd, threads: threads.map((t) => t.sessionId).filter(Boolean) }] : [];
   });
 }
 
+/** The saved Codex conversations with these ids, if they ran inside `root`: Codex keeps all of them in one place. */
+function codexSessions(ids, root) {
+  const dirs = ids.size ? ['sessions', 'archived_sessions'].map((d) => path.join(CODEX_HOME, d)).filter((d) => fs.existsSync(d)) : [];
+  return dirs.flatMap((dir) => fs.readdirSync(dir, { recursive: true }).flatMap((name) => {
+    const id = /([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/.exec(name)?.[1];
+    if (!id || !ids.has(id)) return [];
+    const cwd = /"cwd":("(?:[^"\\]|\\.)*")/.exec(fs.readFileSync(path.join(dir, name), 'utf8'))?.[1];
+    return cwd && isInside(JSON.parse(cwd).replace(/^\\\\\?\\/, ''), root) ? [id] : [];
+  }));
+}
+
 /**
- * Everything a run left behind: its own folder, the transcripts of conversations started in there, and the turns of the
- * conversations it started. A user's conversation that only passed through the folder is not one of them.
+ * Everything a run left behind: its own folder, the transcripts of conversations started in there, the Codex
+ * conversations it started with the threads asked on them, and the turns of the conversations it started. A user's
+ * conversation that only passed through the folder is not one of them.
  *
  * The live panel keeps its conversations in memory, so their unit files may only be removed while it is stopped
  * (restart-panel.mjs --clean); otherwise empty conversations stay in its sidebar.
@@ -153,31 +231,59 @@ export function cleanupPlan(name) {
   const root = path.join(RUNS, name);
   const sessions = new Set(readJson(path.join(root, SESSIONS_FILE), []));
   const records = readJson(path.join(LIVE_HOME, 'worktrees.json'), {}).worktrees ?? [];
+  const liveUnits = unitsOf(sessions, LIVE_HOME);
+  const threads = [...liveUnits, ...unitsOf(sessions, path.join(root, 'data'))].flatMap((u) => u.threads);
   return {
+    name,
     root,
     sessions,
-    liveUnits: liveUnitsOf(sessions),
+    liveUnits,
     liveRecords: records.filter((r) => isInside(r.folder, root)).length,
+    codex: codexSessions(new Set([...sessions, ...threads]), root),
     paths: [...transcriptFolders(root), ...(fs.existsSync(root) ? [root] : [])],
   };
 }
 
-export function printPlan(name, plan) {
-  console.log(`\nCleanup of ${name} removes:`);
+/** Whether removing it needs a stopped live panel. */
+export const needsRestart = (plan) => plan.liveUnits.length > 0 || plan.liveRecords > 0;
+
+export function printPlan(plan) {
+  console.log(`\nCleanup of ${plan.name} removes:`);
   for (const u of plan.liveUnits) console.log(`  live turn   ${path.basename(u.file)} of conversation ${u.sessionId}, in ${path.basename(u.cwd)}`);
   if (plan.liveRecords) console.log(`  live record ${plan.liveRecords} of worktrees.json`);
+  for (const id of plan.codex) console.log(`  Codex       conversation ${id}`);
   for (const p of plan.paths) console.log(`  folder      ${path.basename(p)}`);
 }
 
-/** Removes a run's folders and transcripts. Refuses while the live panel still holds conversations of the run. */
+/**
+ * Deletes a run's saved Codex conversations with Codex's own command, which also updates its list of them. It refuses a
+ * conversation that others were forked from, so this takes some rounds.
+ */
+export async function removeCodex(plan) {
+  let left = plan.codex;
+  for (let round = 0; left.length && round < 5; round++) {
+    await Promise.all(left.map((id) => new Promise((resolve) => {
+      execFile('codex', ['delete', '--force', id], { env: cleanEnv(), windowsHide: true, timeout: 60_000 }, resolve).stdin.end();
+    })));
+    left = codexSessions(new Set(left), plan.root);
+  }
+  if (left.length) console.log(`Codex conversations left behind: ${left.join(', ')}. Try "codex delete --force <id>", then the clean-up again.`);
+  return left.length === 0;
+}
+
+/** Removes a run. Refuses while it is still going, or while the live panel holds conversations of it. */
 export async function removeRun(name) {
   const plan = cleanupPlan(name);
-  printPlan(name, plan);
-  if (plan.liveUnits.length || plan.liveRecords) {
+  printPlan(plan);
+  if (isGoing(name)) {
+    console.log(`Not removed: this run is still going (PID ${goingPid(name)}).`);
+    return false;
+  }
+  if (needsRestart(plan)) {
     console.log(`Not removed: the live panel holds these conversations. Run restart-panel.mjs --clean ${name}`);
     return false;
   }
-  return removePaths(name);
+  return (await removeCodex(plan)) && removePaths(name);
 }
 
 /** Removes the folders and transcripts of a run. */

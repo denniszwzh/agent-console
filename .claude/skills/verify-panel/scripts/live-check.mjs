@@ -1,8 +1,8 @@
 // Step 3, read-only part: the signed-in live panel after an update. Changes nothing and asks nothing.
-// Usage: node live-check.mjs [--check <file.mjs>] [--browser msedge|chrome] [--names]
+// Usage: node live-check.mjs [--check <file.mjs> [--check-only]] [--browser msedge|chrome] [--names]
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { LIVE_HOME, LIVE_NAME, Report, checkoutOf, mainOf, openPanel, openSession, parseArgs, portOf, processOnPort, readSidebar, runFeatureCheck, runScript } from './panel.mjs';
+import { CHECK_ARGS, LIVE_HOME, LIVE_NAME, Report, checkoutOf, mainOf, openPanel, openSession, parseArgs, portOf, processOnPort, readSidebar, requireCheck, runFeatureCheck, runScript } from './panel.mjs';
 import { checkGrouping, checkOpening, checkProblems } from './view-checks.mjs';
 
 /** The commit of the panel's folder and when it was built there: together they show whether a change can be in the build. */
@@ -21,7 +21,9 @@ function buildOf(command) {
 }
 
 await runScript(async () => {
-  const args = parseArgs({ check: '', browser: 'msedge', names: false });
+  const args = parseArgs({ ...CHECK_ARGS, browser: 'msedge', names: false });
+  requireCheck(args);
+  const checkOnly = args['check-only'];
   const report = new Report(LIVE_NAME);
   let panel;
   try {
@@ -29,15 +31,15 @@ await runScript(async () => {
     report.check('the panel is running', running !== null, running ? `PID ${running.pid}${args.names ? `, ${running.command}` : ''}` : '');
     if (running) report.info('build', buildOf(running.command));
     panel = await openPanel(LIVE_HOME, { browser: args.browser });
-    const sidebar = await checkGrouping(panel, LIVE_HOME, report, args);
-    await checkOpening(panel, sidebar, report);
+    const sidebar = checkOnly ? await readSidebar(panel.page) : await checkGrouping(panel, LIVE_HOME, report, args);
+    if (!checkOnly) await checkOpening(panel, sidebar, report);
     await runFeatureCheck(args.check, { page: panel.page, panel, sidebar, report, readSidebar, openSession });
     checkProblems(panel, report);
     report.check('nothing was changed', panel.refused.length === 0, panel.refused.join(', '));
   } catch (e) {
-    report.check('run finished', false, e.message.slice(0, 400));
+    report.error('run finished', e);
   } finally {
     await panel?.close();
   }
-  report.finish('new turns and answers (use real-sessions.mjs --live), Codex runs, the remote entry, Claude Desktop, long use.');
+  report.finish('new turns and answers (use real-sessions.mjs --live), Codex runs, the remote entry, Claude Desktop, long use.', { checkOnly });
 });
