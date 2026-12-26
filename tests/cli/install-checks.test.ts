@@ -1,0 +1,95 @@
+import { describe, expect, it, vi } from 'vitest';
+import { claudeHookProblem, claudeOnPath, hookPathProblem } from '../../src/cli/install-checks.js';
+import type { CommandResult, Exec } from '../../src/cli/platform.js';
+
+const script = (folder: string) => `C:\\${folder}\\dist\\hooks\\claude-stop.js`;
+
+describe('hookPathProblem', () => {
+  it.each(['^', '%', '$', '`', '“', '”', '„'])('refuses %s anywhere on Windows', (c) => {
+    for (const folder of [`a${c}b`, `a ${c} b`]) {
+      expect(hookPathProblem([script(folder)], true)).toContain(`cannot pass on (${c})`);
+    }
+  });
+
+  it.each(['&', '(', ')', ';', ',', '='])('refuses %s only in a path without whitespace', (c) => {
+    expect(hookPathProblem([script(`a${c}b`)], true)).toContain(`cannot pass on (${c})`);
+    expect(hookPathProblem([script(`a ${c} b`)], true)).toBeNull();
+  });
+
+  it("accepts an apostrophe and non-Latin names", () => {
+    expect(hookPathProblem([script("O'Neil"), script('工具')], true)).toBeNull();
+  });
+
+  it('checks nothing on other systems', () => {
+    expect(hookPathProblem(['/opt/a^%$`b/claude-stop.js'], false)).toBeNull();
+  });
+
+  it('suggests moving the install folder, or the data folder for the launcher', () => {
+    expect(hookPathProblem([script('a%b^c')], true)).toBe(
+      `Hooks were not changed: the path ${script('a%b^c')} contains characters that Windows shells cannot pass on (% ^). Move the Agent Console folder.`,
+    );
+    const launcher = 'C:\\d$\\bin\\hook.cmd';
+    expect(hookPathProblem([launcher, script('ok')], true)).toBe(
+      `Hooks were not changed: the path ${launcher} contains characters that Windows shells cannot pass on ($). Move the folder, or set AGENT_CONSOLE_HOME to another one.`,
+    );
+  });
+});
+
+const result = (stdout: string, code: number | null = 0): CommandResult => ({ code, stdout, stderr: '' });
+
+/** `where` prints `found`; anything else answers with `version`. */
+const fake = (found: CommandResult, version: CommandResult = result('2.1.200 (Claude Code)\r\n')) =>
+  vi.fn<Exec>(async (cmd) => (cmd === 'where' ? found : version));
+
+describe('claudeOnPath', () => {
+  it('looks on PATH only and runs an .exe directly', async () => {
+    const exec = fake(result('C:\\n\\claude\r\nC:\\b\\claude.EXE\r\nC:\\n\\claude.cmd\r\n'));
+    expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
+    expect(exec.mock.calls[0].slice(0, 2)).toEqual(['where', ['$PATH:claude']]);
+    expect(exec.mock.calls[1]).toEqual(['C:\\b\\claude.EXE', ['--version'], { timeoutMs: 10000 }]);
+  });
+
+  it('runs a .cmd through cmd.exe without searching the current folder', async () => {
+    const exec = fake(result('C:\\n\\claude\r\nC:\\n\\claude.cmd\r\nC:\\b\\claude.exe\r\n'));
+    expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
+    expect(exec.mock.calls[1]).toEqual([
+      'cmd.exe',
+      ['/d', '/c', 'claude', '--version'],
+      { timeoutMs: 10000, env: { NoDefaultCurrentDirectoryInExePath: '1' } },
+    ]);
+  });
+
+  it('runs an .exe through cmd.exe when its path is not ASCII, because where garbles it', async () => {
+    const exec = fake(result('C:\\Users\\\uFFFDi\uFFFDT\\claude.exe\r\n'));
+    expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
+    expect(exec.mock.calls[1].slice(0, 2)).toEqual(['cmd.exe', ['/d', '/c', 'claude', '--version']]);
+  });
+
+  it('is absent when where finds nothing', async () => {
+    const exec = fake(result('', 1));
+    expect(await claudeOnPath(exec)).toEqual({ status: 'absent' });
+    expect(exec).toHaveBeenCalledTimes(1);
+  });
+
+  it('is unreadable without a version, after a failed run, or without a program to run', async () => {
+    const found = result('C:\\b\\claude.exe\r\n');
+    expect(await claudeOnPath(fake(found, result('garbage')))).toEqual({ status: 'unreadable' });
+    expect(await claudeOnPath(fake(found, result('2.1.200', null)))).toEqual({ status: 'unreadable' });
+    const exec = fake(result('C:\\n\\claude\r\n'));
+    expect(await claudeOnPath(exec)).toEqual({ status: 'unreadable' });
+    expect(exec).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('claudeHookProblem', () => {
+  it('names a version that is too old or cannot be read', () => {
+    expect(claudeHookProblem({ status: 'ok', version: '2.1.138' })).toBe(
+      'Claude hooks were not changed: Claude Code 2.1.138 is too old; update it to 2.1.139 or newer, then run agent-console install again.',
+    );
+    expect(claudeHookProblem({ status: 'unreadable' })).toBe(
+      'Claude hooks were not changed: the Claude Code version could not be read; check that "claude --version" works, then run agent-console install again.',
+    );
+    expect(claudeHookProblem({ status: 'ok', version: '2.1.139' })).toBeNull();
+    expect(claudeHookProblem({ status: 'absent' })).toBeNull();
+  });
+});

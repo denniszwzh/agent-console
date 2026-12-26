@@ -3,8 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claudeHook, codexHook, ensureLauncher, launcherPath, type LauncherResult } from '../server/hook-launcher.js';
+import { MIN_HOOK_VERSION } from '../agents/claude-version.js';
 import { dataDirPath } from '../server/paths.js';
 import { autostartFile, disableAutostart, type AutostartEnv } from './autostart.js';
+import { claudeHookProblem, claudeOnPath, hookPathProblem } from './install-checks.js';
+import { realExec, type Exec } from './platform.js';
 import { askYesNo } from './prompt.js';
 import { addCodexHooks, addHooks, assertRecognisable, HooksShapeError, removeHooks, type CodexHookCmds, type HookCmds } from './settings-merge.js';
 
@@ -69,12 +72,14 @@ export interface InstallEnv {
   windows: boolean;
   dataDir: string;
   ensureLauncher: () => LauncherResult;
+  /** Asks the installed `claude` for its version. */
+  exec: Exec;
 }
 
-function defaultInstallEnv(): InstallEnv {
-  const windows = process.platform === 'win32';
+export function defaultInstallEnv(over: Partial<Pick<InstallEnv, 'windows' | 'exec'>> = {}): InstallEnv {
+  const windows = over.windows ?? process.platform === 'win32';
   const dataDir = dataDirPath();
-  return { windows, dataDir, ensureLauncher: () => ensureLauncher({ dir: dataDir, windows }) };
+  return { windows, dataDir, ensureLauncher: () => ensureLauncher({ dir: dataDir, windows }), exec: over.exec ?? realExec };
 }
 
 /** Path of a built hook script of this installation. */
@@ -110,31 +115,62 @@ export function defaultTargets(): InstallTargets {
   };
 }
 
-/** Claude first, then Codex; each change is confirmed separately. Codex is skipped when its directory is missing. */
+/** An agent whose hooks install left as they were, and why. */
+export interface Refusal {
+  agent: 'claude' | 'codex';
+  reason: string;
+}
+
+/**
+ * Claude first, then Codex; each change is confirmed separately. Codex is skipped when its directory is missing.
+ * Returns the changes it refused to make because the hooks could not work.
+ */
 export async function runInstall(
   t: InstallTargets,
   confirm: (q: string) => Promise<boolean> = askYesNo,
   log: (s: string) => void = console.log,
   env: InstallEnv = defaultInstallEnv(),
-): Promise<void> {
+): Promise<Refusal[]> {
   const cmds = hookCommands(env);
   const codexCmds = codexHookCommands(env);
   assertRecognisable(cmds);
   assertRecognisable(codexCmds);
+  const codex = fs.existsSync(t.codexDir);
+  const skipCodex = () => log(`Skipping Codex: ${t.codexDir} does not exist.`);
+  const scripts = ['claude-stop.js', 'claude-prompt.js', 'codex-stop.js', 'codex-activity.js'].map(hookScript);
+  const pathProblem = hookPathProblem([launcherPath(env.dataDir, env.windows), ...scripts], env.windows);
+  if (pathProblem !== null) {
+    log(pathProblem);
+    if (!codex) skipCodex();
+    const agents = codex ? (['claude', 'codex'] as const) : (['claude'] as const);
+    return agents.map((agent) => ({ agent, reason: pathProblem }));
+  }
+  const refused: Refusal[] = [];
   // The launcher must be there before a settings file points at it.
   const prepare = () => {
     const r = env.ensureLauncher();
     if (r.status === 'failed') throw new Error(`The hook launcher could not be written (${r.path}): ${r.reason}`);
   };
-  await applyChange(t.claudeSettings, (s) => addHooks(s, cmds), confirm, log, undefined, prepare);
-  if (!fs.existsSync(t.codexDir)) {
-    log(`Skipping Codex: ${t.codexDir} does not exist.`);
-    return;
+  const claude = env.windows ? await claudeOnPath(env.exec) : null;
+  const claudeProblem = claude && claudeHookProblem(claude);
+  if (claudeProblem) {
+    log(claudeProblem);
+    refused.push({ agent: 'claude', reason: claudeProblem });
+  } else {
+    if (claude?.status === 'absent') {
+      log(`Claude Code was not found on PATH; its hooks need version ${MIN_HOOK_VERSION} or newer.`);
+    }
+    await applyChange(t.claudeSettings, (s) => addHooks(s, cmds), confirm, log, undefined, prepare);
+  }
+  if (!codex) {
+    skipCodex();
+    return refused;
   }
   const hooksFile = path.join(t.codexDir, 'hooks.json');
   await applyChange(hooksFile, (s) => addCodexHooks(s, codexCmds), confirm, log, undefined, prepare);
   // Remind whenever our hook is present, also when it was already installed.
   if (JSON.stringify(readSettings(hooksFile)).includes('codex-stop.js')) log(CODEX_TRUST_NOTICE);
+  return refused;
 }
 
 /** Removes our hooks, then start at login (when `autostart` is given and it is set up), each after confirming. */

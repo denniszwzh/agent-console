@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { autostartFile, enableAutostart, type AutostartEnv } from '../../src/cli/autostart.js';
+import { defaultInstallEnv } from '../../src/cli/install.js';
 import { CODEX_TRUST_NOTICE, codexHookCommands, makeCliConfirm, runInstall, runUninstall } from '../../src/cli/main.js';
 import type { Exec } from '../../src/cli/platform.js';
 import { addCodexHooks, assertRecognisable, removeHooks } from '../../src/cli/settings-merge.js';
@@ -68,10 +69,12 @@ describe('codex hooks.json merge', () => {
 
 describe('runInstall / runUninstall (temp dirs only)', () => {
   const quiet = () => {};
+  // No test may start the real `claude`.
+  const installEnv = () => defaultInstallEnv({ exec: async () => ({ code: 1, stdout: '', stderr: '' }) });
 
   it('skips Codex with a note when its directory does not exist', async () => {
     const logs: string[] = [];
-    await runInstall({ claudeSettings: claude, codexDir }, async () => true, (s) => logs.push(s));
+    await runInstall({ claudeSettings: claude, codexDir }, async () => true, (s) => logs.push(s), installEnv());
     expect(fs.existsSync(claude)).toBe(true);
     expect(fs.existsSync(codexDir)).toBe(false);
     expect(logs.some((l) => l.startsWith('Skipping Codex'))).toBe(true);
@@ -83,7 +86,7 @@ describe('runInstall / runUninstall (temp dirs only)', () => {
     fs.writeFileSync(hooksFile, JSON.stringify(orig));
     const questions: string[] = [];
     const logs: string[] = [];
-    await runInstall({ claudeSettings: claude, codexDir }, async (q) => (questions.push(q), true), (s) => logs.push(s));
+    await runInstall({ claudeSettings: claude, codexDir }, async (q) => (questions.push(q), true), (s) => logs.push(s), installEnv());
     expect(questions).toHaveLength(2); // Claude, then Codex
     const written = JSON.parse(fs.readFileSync(hooksFile, 'utf8'));
     expect(written).toEqual(addCodexHooks(orig, codexHookCommands()));
@@ -97,9 +100,9 @@ describe('runInstall / runUninstall (temp dirs only)', () => {
 
   it('prints the trust notice even when the hook is already installed (nothing to change)', async () => {
     fs.mkdirSync(codexDir, { recursive: true });
-    await runInstall({ claudeSettings: claude, codexDir }, async () => true, () => {});
+    await runInstall({ claudeSettings: claude, codexDir }, async () => true, () => {}, installEnv());
     const logs: string[] = [];
-    await runInstall({ claudeSettings: claude, codexDir }, async () => true, (s) => logs.push(s));
+    await runInstall({ claudeSettings: claude, codexDir }, async () => true, (s) => logs.push(s), installEnv());
     expect(logs).toContain('Nothing to change.');
     expect(logs).toContain(CODEX_TRUST_NOTICE);
   });
@@ -107,21 +110,21 @@ describe('runInstall / runUninstall (temp dirs only)', () => {
   it('names the offending file in the hooks-shape error', async () => {
     fs.mkdirSync(codexDir, { recursive: true });
     fs.writeFileSync(hooksFile, JSON.stringify({ hooks: [] }));
-    await expect(runInstall({ claudeSettings: claude, codexDir }, async () => true, () => {})).rejects.toThrow(/"hooks" in hooks.json/);
+    await expect(runInstall({ claudeSettings: claude, codexDir }, async () => true, () => {}, installEnv())).rejects.toThrow(/"hooks" in hooks.json/);
   });
 
   it('declining the Codex change leaves hooks.json untouched and prints no trust notice', async () => {
     fs.mkdirSync(codexDir, { recursive: true });
     const logs: string[] = [];
     let n = 0;
-    await runInstall({ claudeSettings: claude, codexDir }, async () => ++n === 1, (s) => logs.push(s));
+    await runInstall({ claudeSettings: claude, codexDir }, async () => ++n === 1, (s) => logs.push(s), installEnv());
     expect(fs.existsSync(hooksFile)).toBe(false);
     expect(logs).not.toContain(CODEX_TRUST_NOTICE);
   });
 
   it('uninstall removes our Codex hook and skips a missing directory', async () => {
     fs.mkdirSync(codexDir, { recursive: true });
-    await runInstall({ claudeSettings: claude, codexDir }, async () => true, quiet);
+    await runInstall({ claudeSettings: claude, codexDir }, async () => true, quiet, installEnv());
     await runUninstall({ claudeSettings: claude, codexDir }, async () => true, quiet);
     expect(JSON.parse(fs.readFileSync(hooksFile, 'utf8'))).toEqual({ hooks: {} });
     const logs: string[] = [];
@@ -167,7 +170,7 @@ describe('runInstall / runUninstall (temp dirs only)', () => {
       it('uninstall without --yes and without a terminal asks nothing and removes nothing', async () => {
         const a = env();
         fs.mkdirSync(codexDir, { recursive: true });
-        await runInstall({ claudeSettings: claude, codexDir }, async () => true, quiet);
+        await runInstall({ claudeSettings: claude, codexDir }, async () => true, quiet, installEnv());
         await enableAutostart(a);
         const hooksBefore = fs.readFileSync(hooksFile, 'utf8');
         const claudeBefore = fs.readFileSync(claude, 'utf8');
@@ -184,7 +187,7 @@ describe('runInstall / runUninstall (temp dirs only)', () => {
       it('uninstall --yes without a terminal removes hooks and start at login without asking', async () => {
         const a = env();
         fs.mkdirSync(codexDir, { recursive: true });
-        await runInstall({ claudeSettings: claude, codexDir }, async () => true, quiet);
+        await runInstall({ claudeSettings: claude, codexDir }, async () => true, quiet, installEnv());
         await enableAutostart(a);
         const c = makeCliConfirm({ yes: true, interactive: false }, neverAsk, quiet);
         await runUninstall({ claudeSettings: claude, codexDir }, c.confirm, quiet, a);

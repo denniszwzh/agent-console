@@ -225,6 +225,22 @@ describe('runSetup', () => {
     expect(r.todo).toContainEqual({ what: 'Trust the hooks in Codex: open codex and run /hooks' });
   });
 
+  it('lists each refused hook change under Action needed instead of reporting the hooks as installed', async () => {
+    fs.mkdirSync(targets.codexDir, { recursive: true });
+    const exec: Exec = vi.fn(async (cmd: string) => ({
+      code: 0,
+      stdout: cmd === 'where' ? 'C:\\b\\claude.exe\r\n' : '2.1.138 (Claude Code)',
+      stderr: '',
+    }));
+    const args = parseCliArgs(['setup', '--yes', '--no-remote', '--no-autostart']);
+    const r = await runSetup(args, deps({ platform: 'windows', exec }));
+    expect(r.done).not.toContain('Hooks are installed');
+    expect(r.todo).toContainEqual({ what: expect.stringContaining('Claude Code 2.1.138 is too old') });
+    expect(r.errors).toEqual([]);
+    expect(fs.existsSync(targets.claudeSettings)).toBe(false);
+    expect(fs.existsSync(path.join(targets.codexDir, 'hooks.json'))).toBe(true);
+  });
+
   it('lists the firewall command when the port needs opening', async () => {
     const logs: string[] = [];
     const d = deps({ platform: 'windows', exec: fakeExec('needed\n'), log: (s: string) => logs.push(s) });
