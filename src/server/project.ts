@@ -82,6 +82,19 @@ export function projectOf(cwd: string): ProjectInfo | undefined {
   return result;
 }
 
+/**
+ * The project of a session that started in `startCwd` and whose newest turn ended in `cwd`. The start folder
+ * decides the project, so a later cd elsewhere does not move the session. Within one project the newest
+ * folder wins: it names a worktree entered later. Without a usable start folder, the newest one is used;
+ * that includes a deleted folder whose repository is unknown (a removed worktree outside its repository),
+ * which would otherwise be listed as a project of its own.
+ */
+export function sessionProjectOf(startCwd: string | undefined, cwd: string): ProjectInfo | undefined {
+  const newest = projectOf(cwd);
+  const start = startCwd ? projectOf(startCwd) : undefined;
+  return start && start.key !== newest?.key && statKind(start.root) === 'dir' ? start : newest;
+}
+
 const workTreeCache = new Map<string, string | undefined>();
 
 function resolveWorkTree(cwd: string): string | undefined {

@@ -9,7 +9,7 @@ import { EventBus } from '../../src/server/events.js';
 import { UnitStore } from '../../src/server/store.js';
 import { ActivityTracker } from '../../src/server/activity.js';
 import { pathKey } from '../../src/server/paths.js';
-import type { SessionMeta, SessionMetaService } from '../../src/server/session-meta.js';
+import { SessionMetaService, type SessionMeta } from '../../src/server/session-meta.js';
 
 const TOKEN = 'secret-token';
 const PORT = 4317;
@@ -255,6 +255,88 @@ describe('GET /api/sessions with transcript meta', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe('project of a session that changed folders', () => {
+    let dir: string;
+    let repo: string;
+    let other: string;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), 'ac-start-'));
+      repo = join(dir, 'repo');
+      other = join(dir, 'other');
+      mkdirSync(join(repo, '.git', 'worktrees', 'feat'), { recursive: true });
+      mkdirSync(join(other, '.git'), { recursive: true });
+    });
+    afterEach(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    const folder = (name: string) => {
+      mkdirSync(join(dir, name));
+      return join(dir, name);
+    };
+    const linkedWorktree = (name: string) => {
+      const wt = folder(name);
+      writeFileSync(join(wt, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'feat')}\n`);
+      return wt;
+    };
+    const claudeStart = (cwd: string) => JSON.stringify({ type: 'attachment', cwd }) + '\n';
+    const codexStart = (cwd: string) => JSON.stringify({ type: 'session_meta', payload: { id: 's1', cwd } }) + '\n';
+
+    /** The listed session, read by the real transcript reader from `transcript` (none when undefined). */
+    async function listed(newestCwd: string, transcript?: string, agent: 'claude' | 'codex' = 'claude') {
+      const file = join(dir, 's1.jsonl');
+      if (transcript !== undefined) writeFileSync(file, transcript);
+      const store = new UnitStore();
+      store.save({ ...unit('u1', 's1', '2026-11-16T01:00:00.000Z', file), agent, cwd: newestCwd });
+      const sessionMeta = new SessionMetaService({ claudeHome: join(dir, 'claude'), codexHome: join(dir, 'codex') });
+      const res = await buildApp({ store, token: TOKEN, port: PORT, sessionMeta }).inject({ method: 'GET', url: '/api/sessions', headers });
+      return res.json()[0];
+    }
+
+    it('stays with the start folder when the last turn ended in a folder outside git', async () => {
+      const scratch = folder('scratch');
+      const s = await listed(scratch, claudeStart(repo) + claudeStart(scratch));
+      expect(s.project).toEqual({ key: pathKey(repo), root: repo });
+      // Links and file paths rely on the folder of the newest turn.
+      expect(s.cwd).toBe(scratch);
+      expect(s).not.toHaveProperty('startCwd');
+    });
+
+    it('stays with the start folder after a cd into another repository', async () => {
+      expect((await listed(other, claudeStart(repo))).project).toEqual({ key: pathKey(repo), root: repo });
+    });
+
+    it('keeps the main repository and the name of the linked worktree it started in', async () => {
+      const wt = linkedWorktree('wt');
+      expect((await listed(folder('scratch'), claudeStart(wt))).project).toEqual({ key: pathKey(repo), root: repo, worktree: 'wt' });
+    });
+
+    it('names a worktree of the same project entered later', async () => {
+      const wt = linkedWorktree('wt');
+      expect((await listed(wt, claudeStart(repo))).project).toEqual({ key: pathKey(repo), root: repo, worktree: 'wt' });
+    });
+
+    it('uses the newest folder without a transcript or a usable start folder', async () => {
+      const want = { key: pathKey(other), root: other };
+      expect((await listed(other)).project).toEqual(want);
+      expect((await listed(other, JSON.stringify({ type: 'ai-title', aiTitle: 't' }) + '\n')).project).toEqual(want);
+      expect((await listed(other, claudeStart('relative'))).project).toEqual(want);
+    });
+
+    it('uses the newest folder when the start folder was deleted and its project is unknown', async () => {
+      const want = { key: pathKey(other), root: other };
+      expect((await listed(other, claudeStart(join(dir, 'gone-worktree')))).project).toEqual(want);
+      // Claude Code's own worktrees sit under their repository, which is still known.
+      const gone = join(repo, '.claude', 'worktrees', 'abc');
+      expect((await listed(other, claudeStart(gone))).project).toEqual({ key: pathKey(repo), root: repo, worktree: 'abc' });
+    });
+
+    it('takes the start folder of a Codex session from session_meta', async () => {
+      const turn = JSON.stringify({ type: 'turn_context', payload: { cwd: other } }) + '\n';
+      expect((await listed(other, codexStart(repo) + turn, 'codex')).project).toEqual({ key: pathKey(repo), root: repo });
+    });
   });
 
   it('keeps reply order, with responding sessions that have no reply on top', async () => {

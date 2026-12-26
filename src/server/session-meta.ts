@@ -6,7 +6,7 @@ import type { AgentKind } from '../shared/types.js';
 import { acceptableTranscriptPath } from './activity.js';
 import { cleanPromptText, isSkippedClaudeRecord, userTextParts } from './turn-prompts.js';
 
-/** Bytes read from the start of a transcript on first sight (creation time, first prompt). */
+/** Bytes read from the start of a transcript on first sight (creation time, start folder, first prompt). */
 const HEAD_BYTES = 256 * 1024;
 /** Bytes read from the end of a transcript (titles are appended there); also the cap per later read. */
 const TAIL_BYTES = 4 * 1024 * 1024;
@@ -28,6 +28,8 @@ export interface SessionMeta {
   titleSource?: 'agent' | 'prompt';
   createdAt?: string;
   lastModified?: string;
+  /** Folder the conversation started in: the transcript's first cwd (Codex: the cwd of its session_meta). */
+  startCwd?: string;
 }
 
 export interface SessionMetaOptions {
@@ -51,6 +53,8 @@ export interface FileState {
   /** Bytes of an unfinished last line, completed by the next read. */
   partial: Buffer;
   createdAt?: string;
+  /** First cwd. Null: part of the file was skipped before one was found, so a later cwd need not be the first. */
+  startCwd?: string | null;
   /**
    * Latest `timestamp` of any record. The file's mtime is not used for this: Claude Code appends
    * untimed bookkeeping records (cost-state, bridge-session, ...) to old transcripts, which moves the
@@ -80,6 +84,11 @@ function nonEmpty(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() ? v.trim() : undefined;
 }
 
+/** A folder as written (not trimmed: it is a path), or undefined when it is missing or empty. */
+function folder(v: unknown): string | undefined {
+  return typeof v === 'string' && v ? v : undefined;
+}
+
 function firstPrompt(parts: string[] | undefined): string | undefined {
   for (const p of parts ?? []) {
     const line = promptLine(p);
@@ -101,6 +110,7 @@ function noteRecordTime(s: FileState, rec: Rec): void {
 function applyClaude(s: FileState, rec: Rec): void {
   noteRecordTime(s, rec);
   if (!s.createdAt && typeof rec.timestamp === 'string') s.createdAt = rec.timestamp;
+  if (s.startCwd === undefined) s.startCwd = folder(rec.cwd);
   switch (rec.type) {
     case 'custom-title':
       s.customTitle = nonEmpty(rec.customTitle) ?? s.customTitle;
@@ -121,6 +131,7 @@ function applyCodex(s: FileState, rec: Rec): void {
   noteRecordTime(s, rec);
   const payload = rec.payload as Rec | undefined;
   if (rec.type === 'session_meta' && typeof payload?.timestamp === 'string') s.createdAt ??= payload.timestamp;
+  if (rec.type === 'session_meta' && s.startCwd === undefined) s.startCwd = folder(payload?.cwd);
   if (!s.createdAt && typeof rec.timestamp === 'string') s.createdAt = rec.timestamp;
   if (!s.userText && rec.type === 'response_item' && payload?.type === 'message' && payload.role === 'user') {
     s.userText = firstPrompt(userTextParts(payload.content, 'input_text'));
@@ -211,12 +222,18 @@ export const META_RULES: Record<AgentKind, MetaRules> = {
       marker('"user"', (s) => !s.userText),
       // createdAt is the first record time.
       marker('"timestamp"', (s) => !s.createdAt),
+      marker('"cwd"', (s) => s.startCwd === undefined),
     ],
   },
   codex: {
     apply: applyCodex,
     // session_meta's createdAt comes from payload.timestamp, which holds the "timestamp" key too.
-    markers: [marker('"user"', (s) => !s.userText), marker('"timestamp"', (s) => !s.createdAt)],
+    markers: [
+      marker('"user"', (s) => !s.userText),
+      marker('"timestamp"', (s) => !s.createdAt),
+      // Only session_meta gives the start folder; other records hold a "cwd" too.
+      marker('"session_meta"', (s) => s.startCwd === undefined),
+    ],
   },
 };
 
@@ -278,8 +295,8 @@ function isJsonSpace(b: number | undefined): boolean {
  * Same result as `feedLines(buf, (rec) => rules.apply(s, rec))`, without parsing most lines, for
  * transcripts written as the byte markers above assume.
  *
- * Lines holding a wanted marker (titles, first prompt, first record time) are parsed in file order, as
- * before. Any other line can change only the latest record time, through its top-level `timestamp`,
+ * Lines holding a wanted marker (titles, first prompt, first record time, start folder) are parsed in
+ * file order, as before. Any other line can change only the latest record time, through its top-level `timestamp`,
  * and that value is one of the line's "timestamp" string values. So a line whose latest such value is
  * not later than the time already known is skipped, and the rest are parsed afterwards, highest bound
  * first, until no remaining bound can beat the latest time found. Records out of order, nested
@@ -344,6 +361,7 @@ export class SessionMetaService {
       if (title) Object.assign(meta, { title, titleSource: 'agent' });
       else if (prompt) Object.assign(meta, { title: prompt, titleSource: 'prompt' });
       if (s.createdAt) meta.createdAt = s.createdAt;
+      if (s.startCwd) meta.startCwd = s.startCwd;
       return meta;
     } catch (e) {
       const key = file ?? `${agent}:${sessionId}`;
@@ -422,6 +440,7 @@ export class SessionMetaService {
         fresh.partial = Buffer.from(feed(readRange(file, 0, st.size)));
       } else {
         feed(readRange(file, 0, HEAD_BYTES));
+        fresh.startCwd ??= null; // The tail's first cwd need not be the file's first.
         fresh.partial = Buffer.from(feed(afterFirstNewline(readRange(file, st.size - TAIL_BYTES, st.size))));
       }
       this.files.set(file, fresh);
@@ -431,6 +450,7 @@ export class SessionMetaService {
     const state = s;
     const feed = (buf: Buffer) => scanLines(buf, state, rules);
     if (st.size - state.offset > TAIL_BYTES) {
+      state.startCwd ??= null; // As above: what lies between is not read.
       state.partial = Buffer.from(feed(afterFirstNewline(readRange(file, st.size - TAIL_BYTES, st.size))));
     } else {
       state.partial = Buffer.from(feed(Buffer.concat([state.partial, readRange(file, state.offset, st.size)])));

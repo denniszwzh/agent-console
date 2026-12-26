@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -126,6 +126,36 @@ describe('wantsDrawingHints', () => {
     expect(wantsDrawingHints('claude', {})).toBe(true);
     expect(wantsDrawingHints('codex', desktop)).toBe(true);
   });
+
+  it('the prompt script in an Orca chat prints no rules but still reports the prompt', async () => {
+    const urls: string[] = [];
+    const srv = http.createServer((req, res) => {
+      urls.push(req.url ?? '');
+      res.setHeader('Content-Type', 'application/json');
+      res.end('{"action":"none"}');
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    fs.writeFileSync(path.join(dir, 'token'), 'tok');
+    fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify({ port: (srv.address() as net.AddressInfo).port }));
+    fs.writeFileSync(configFile(), JSON.stringify({ drawingHints: 'skip-claude-desktop' }));
+    try {
+      const out = await new Promise<string>((resolve, reject) => {
+        const child = execFile(
+          'node',
+          [path.resolve('dist/hooks/claude-prompt.js')],
+          { env: { ...process.env, AGENT_CONSOLE_FORK: '', AGENT_CONSOLE_HOME: dir, CLAUDE_CODE_ENTRYPOINT: 'orca' }, encoding: 'utf8' },
+          (e, stdout) => (e ? reject(e) : resolve(stdout)),
+        );
+        child.stdin?.end(JSON.stringify({ session_id: 'orca-1', prompt: 'draw a chart' }));
+      });
+      expect(out).toBe('');
+      expect(urls).toHaveLength(1);
+      expect(urls[0]).toContain('/api/hooks/claude/prompt?session=orca-1');
+    } finally {
+      srv.closeAllConnections();
+      await new Promise((r) => srv.close(r));
+    }
+  }, 10_000);
 });
 
 describe('runPromptHook', () => {

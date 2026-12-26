@@ -130,7 +130,7 @@ export interface SessionSummary {
   createdAt?: string;
   /** Last time the session's transcript changed. */
   lastModified?: string;
-  /** The project the session's folder belongs to (the main repository for a git worktree). */
+  /** The project of the folder the session started in (the main repository for a git worktree). */
   project?: { key: string; root: string; worktree?: string };
 }
 

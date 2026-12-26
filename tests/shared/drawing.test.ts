@@ -28,6 +28,27 @@ describe('drawingHints', () => {
     // A Codex session started from a Claude Desktop shell inherits the variable but is not a Claude Desktop session.
     expect(drawingHintsApply('skip-claude-desktop', 'codex', desktop)).toBe(true);
   });
+
+  it('skip-claude-desktop also leaves out Claude sessions opened by Orca', () => {
+    const chat = { CLAUDE_CODE_ENTRYPOINT: 'orca' };
+    const terminal = { CLAUDE_CODE_ENTRYPOINT: 'cli', ORCA_PANE_KEY: 'tab:leaf' };
+    const scrubbed = { CLAUDE_CODE_ENTRYPOINT: 'cli', ORCA_AGENT_PANE: 'tab:leaf' };
+    for (const env of [chat, terminal, scrubbed]) {
+      expect(drawingHintsApply('skip-claude-desktop', 'claude', env), JSON.stringify(env)).toBe(false);
+      expect(drawingHintsApply('on', 'claude', env), JSON.stringify(env)).toBe(true);
+      expect(drawingHintsApply('skip-claude-desktop', 'codex', env), JSON.stringify(env)).toBe(true);
+    }
+  });
+
+  it('does not take other ORCA_* variables or an editor started from an Orca terminal for an Orca session', () => {
+    for (const env of [
+      { CLAUDE_CODE_ENTRYPOINT: 'cli', ORCA_USER_DATA_PATH: 'x', ORCA_APP_VERSION: '1' },
+      { CLAUDE_CODE_ENTRYPOINT: 'cli', ORCA_PANE_KEY: '' },
+      { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', ORCA_PANE_KEY: 'tab:leaf' },
+    ]) {
+      expect(drawingHintsApply('skip-claude-desktop', 'claude', env), JSON.stringify(env)).toBe(true);
+    }
+  });
 });
 
 describe('mentionsDrawing', () => {

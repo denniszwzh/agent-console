@@ -14,9 +14,10 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
   safe to delete, the next start reads every unit file again).
 - The `UserPromptSubmit` hooks (`src/hooks/claude-prompt.ts`, `src/hooks/codex-activity.ts`) add the panel's drawing
   rules (`src/shared/drawing.ts`) to a main session's context when a prompt mentions drawing. `config.json`
-  `drawingHints` limits that: `"on"` (default), `"off"`, or `"skip-claude-desktop"` (leaves out sessions with
-  `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, which show pictures in the app itself). The hooks read it at each drawing
-  prompt, so no restart is needed; an unknown value means `"on"`. If a user says the hook pushes SVG or Mermaid code
+  `drawingHints` limits that: `"on"` (default), `"off"`, or `"skip-claude-desktop"` (leaves out Claude
+  sessions opened by Claude Desktop, `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, which show pictures in the app itself, and
+  by Orca, `CLAUDE_CODE_ENTRYPOINT=orca` or `ORCA_PANE_KEY`, which shows SVG blocks as code).
+  The hooks read it at each drawing prompt, so no restart is needed; an unknown value means `"on"`. If a user says the hook pushes SVG or Mermaid code
   blocks into an app that renders pictures on its own, point them to this setting (see `docs/configuration.md`).
 - Two entries share one server process:
   - local: `http://127.0.0.1:4317`, signed in with the token.

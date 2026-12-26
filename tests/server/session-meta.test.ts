@@ -177,6 +177,62 @@ describe('SessionMetaService (Claude)', () => {
   });
 });
 
+describe('SessionMetaService start folder', () => {
+  const filler = line({ type: 'assistant', message: { content: 'x'.repeat(1000) } });
+  const fill = (bytes: number) => filler.repeat(Math.ceil(bytes / filler.length));
+  const MB = 1024 * 1024;
+
+  it('is the first cwd of a Claude transcript, also after the session moved', () => {
+    const f = claudeFile('s1');
+    writeFileSync(f, line({ type: 'ai-title', aiTitle: 't' }) + line({ type: 'attachment', cwd: '/start' }) + line({ type: 'user', cwd: '/moved', message: { content: 'hi' } }));
+    const s = svc();
+    expect(s.describe('claude', 's1').startCwd).toBe('/start');
+    appendFileSync(f, line({ type: 'assistant', cwd: '/later' }));
+    bump(f, 5);
+    expect(s.describe('claude', 's1').startCwd).toBe('/start');
+  });
+
+  it('is the session_meta cwd of a Codex rollout', () => {
+    writeFileSync(
+      codexFile(),
+      line({ timestamp: '2026-11-16T06:20:11.795Z', type: 'session_meta', payload: { id: CODEX_ID, cwd: '/start' } }) +
+        line({ timestamp: '2026-11-16T06:20:12.000Z', type: 'turn_context', payload: { cwd: '/turn' } }),
+    );
+    expect(svc().describe('codex', CODEX_ID).startCwd).toBe('/start');
+  });
+
+  it('comes from the head of a large transcript', () => {
+    writeFileSync(claudeFile('s1'), line({ type: 'attachment', cwd: '/start' }) + fill(6 * MB) + line({ type: 'user', cwd: '/later', message: { content: 'x' } }));
+    expect(svc().describe('claude', 's1').startCwd).toBe('/start');
+  });
+
+  it('is unknown when only the tail of a large transcript has a cwd', () => {
+    // The part in between was not read, so a cwd from the tail need not be the first one.
+    const f = claudeFile('s1');
+    writeFileSync(f, fill(6 * MB) + line({ type: 'user', cwd: '/later', message: { content: 'x' } }));
+    const s = svc();
+    expect(s.describe('claude', 's1')).not.toHaveProperty('startCwd');
+    appendFileSync(f, line({ type: 'user', cwd: '/last', message: { content: 'y' } }));
+    bump(f, 5);
+    expect(s.describe('claude', 's1')).not.toHaveProperty('startCwd');
+  });
+
+  it('is found in a part appended after the first read, unless some of that part is skipped', () => {
+    const f = claudeFile('s1');
+    writeFileSync(f, line({ type: 'ai-title', aiTitle: 't' }));
+    const near = svc();
+    const far = svc();
+    expect(near.describe('claude', 's1')).not.toHaveProperty('startCwd');
+    far.describe('claude', 's1');
+    appendFileSync(f, line({ type: 'attachment', cwd: '/start' }));
+    bump(f, 5);
+    expect(near.describe('claude', 's1').startCwd).toBe('/start');
+    appendFileSync(f, fill(5 * MB) + line({ type: 'user', cwd: '/later', message: { content: 'x' } }));
+    bump(f, 10);
+    expect(far.describe('claude', 's1')).not.toHaveProperty('startCwd');
+  });
+});
+
 describe('SessionMetaService (Codex)', () => {
   it('reads a Codex thread name from the session index', () => {
     writeFileSync(codexFile(), codexMeta + codexUser('寫一份 docs/design.md'));
