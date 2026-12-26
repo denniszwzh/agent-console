@@ -65,7 +65,7 @@ const codexShells: Array<[string, Start | null]> = windows
       ['Windows PowerShell', powershell(findWindowsPowerShell())],
       ['pwsh', powershell(findPwsh())],
     ]
-  : [['sh', (h) => ['sh', ['-c', h.command]]]];
+  : [['sh', (h) => ['/bin/sh', ['-c', h.command]]]];
 
 function powershell(exe: string | null): Start | null {
   return exe ? (h) => [exe, ['-NoProfile', '-NonInteractive', '-Command', h.command]] : null;
