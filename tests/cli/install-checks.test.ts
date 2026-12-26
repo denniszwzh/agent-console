@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claudeHookProblem, claudeOnPath, hookPathProblem } from '../../src/cli/install-checks.js';
 import type { CommandResult, Exec } from '../../src/cli/platform.js';
 
@@ -20,6 +20,11 @@ describe('hookPathProblem', () => {
     expect(hookPathProblem([script("O'Neil"), script('工具')], true)).toBeNull();
   });
 
+  it('counts only space and tab as whitespace, as Windows argument quoting does', () => {
+    for (const c of ['\u3000', '\u00a0']) expect(hookPathProblem([script(`a${c}&b`)], true)).toContain('(&)');
+    expect(hookPathProblem([script('a\t&b')], true)).toBeNull();
+  });
+
   it('checks nothing on other systems', () => {
     expect(hookPathProblem(['/opt/a^%$`b/claude-stop.js'], false)).toBeNull();
   });
@@ -37,32 +42,46 @@ describe('hookPathProblem', () => {
 
 const result = (stdout: string, code: number | null = 0): CommandResult => ({ code, stdout, stderr: '' });
 
+afterEach(() => vi.unstubAllEnvs());
+
+const isWhere = (cmd: string) => cmd.endsWith('where.exe');
+
 /** `where` prints `found`; anything else answers with `version`. */
 const fake = (found: CommandResult, version: CommandResult = result('2.1.200 (Claude Code)\r\n')) =>
-  vi.fn<Exec>(async (cmd) => (cmd === 'where' ? found : version));
+  vi.fn<Exec>(async (cmd) => (isWhere(cmd) ? found : version));
 
 describe('claudeOnPath', () => {
   it('looks on PATH only and runs an .exe directly', async () => {
+    vi.stubEnv('SystemRoot', 'D:\\Win');
     const exec = fake(result('C:\\n\\claude\r\nC:\\b\\claude.EXE\r\nC:\\n\\claude.cmd\r\n'));
     expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
-    expect(exec.mock.calls[0].slice(0, 2)).toEqual(['where', ['$PATH:claude']]);
+    expect(exec.mock.calls[0].slice(0, 2)).toEqual(['D:\\Win\\System32\\where.exe', ['$PATH:claude']]);
     expect(exec.mock.calls[1]).toEqual(['C:\\b\\claude.EXE', ['--version'], { timeoutMs: 10000 }]);
   });
 
   it('runs a .cmd through cmd.exe without searching the current folder', async () => {
+    vi.stubEnv('SystemRoot', '');
     const exec = fake(result('C:\\n\\claude\r\nC:\\n\\claude.cmd\r\nC:\\b\\claude.exe\r\n'));
     expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
     expect(exec.mock.calls[1]).toEqual([
-      'cmd.exe',
+      'C:\\Windows\\System32\\cmd.exe',
       ['/d', '/c', 'claude', '--version'],
       { timeoutMs: 10000, env: { NoDefaultCurrentDirectoryInExePath: '1' } },
     ]);
   });
 
-  it('runs an .exe through cmd.exe when its path is not ASCII, because where garbles it', async () => {
-    const exec = fake(result('C:\\Users\\\uFFFDi\uFFFDT\\claude.exe\r\n'));
+  // Non-ASCII comes out as other bytes; characters outside the console code page come out as `?`.
+  it.each(['\uFFFDi\uFFFDT', 'a??'])('runs an .exe through cmd.exe when where garbled its path (%s)', async (name) => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+    const exec = fake(result(`C:\\Users\\${name}\\claude.exe\r\n`));
     expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
-    expect(exec.mock.calls[1].slice(0, 2)).toEqual(['cmd.exe', ['/d', '/c', 'claude', '--version']]);
+    expect(exec.mock.calls[1].slice(0, 2)).toEqual(['C:\\Windows\\System32\\cmd.exe', ['/d', '/c', 'claude', '--version']]);
+  });
+
+  it('is unreadable when where timed out or could not start', async () => {
+    const exec = fake(result('', null));
+    expect(await claudeOnPath(exec)).toEqual({ status: 'unreadable' });
+    expect(exec).toHaveBeenCalledTimes(1);
   });
 
   it('is absent when where finds nothing', async () => {

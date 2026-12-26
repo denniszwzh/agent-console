@@ -25,7 +25,7 @@ const quiet = () => {};
 const noClaude: Exec = async () => ({ code: 1, stdout: '', stderr: '' });
 const claudeVersion = (version: string): Exec => async (cmd) => ({
   code: 0,
-  stdout: cmd === 'where' ? 'C:\\b\\claude.exe\r\n' : version,
+  stdout: cmd.endsWith('where.exe') ? 'C:\\b\\claude.exe\r\n' : version,
   stderr: '',
 });
 const orig = { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node p.js' }] }] } };

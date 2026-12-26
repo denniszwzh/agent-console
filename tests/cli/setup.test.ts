@@ -229,7 +229,7 @@ describe('runSetup', () => {
     fs.mkdirSync(targets.codexDir, { recursive: true });
     const exec: Exec = vi.fn(async (cmd: string) => ({
       code: 0,
-      stdout: cmd === 'where' ? 'C:\\b\\claude.exe\r\n' : '2.1.138 (Claude Code)',
+      stdout: cmd.endsWith('where.exe') ? 'C:\\b\\claude.exe\r\n' : '2.1.138 (Claude Code)',
       stderr: '',
     }));
     const args = parseCliArgs(['setup', '--yes', '--no-remote', '--no-autostart']);
