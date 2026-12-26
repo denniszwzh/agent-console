@@ -57,6 +57,11 @@ export async function runScript(main) {
 export class Report {
   failed = 0;
 
+  checks = 0;
+
+  /** Checks that ran out of time: a slow computer and a broken feature look the same there, so they get their own word. */
+  timedOut = 0;
+
   #started = Date.now();
 
   constructor(place) {
@@ -64,9 +69,19 @@ export class Report {
   }
 
   check(name, ok, detail = '') {
+    this.checks++;
     if (!ok) this.failed++;
     this.#print(ok ? 'PASS' : 'FAIL', name, detail);
     return ok;
+  }
+
+  /** A check that ended with an exception. */
+  error(name, e) {
+    const message = String(e.message).slice(0, 400);
+    if (e.name !== 'TimeoutError' && !/Timeout \d+ms|within \d+ seconds/.test(message)) return this.check(name, false, message);
+    this.timedOut++;
+    this.#print('TIME', name, message);
+    return false;
   }
 
   info(name, detail = '') {
@@ -79,10 +94,13 @@ export class Report {
   }
 
   /** Prints the verdict and what this step cannot show, and sets the exit code. */
-  finish(notShown) {
-    console.log(`\n[${this.place}] ${this.failed ? `${this.failed} FAILED` : 'all checks passed'}`);
+  finish(notShown, { checkOnly = false } = {}) {
+    const verdict = [this.failed && `${this.failed} FAILED`, this.timedOut && `${this.timedOut} TIMED OUT`].filter(Boolean).join(', ');
+    console.log(`\n[${this.place}] ${verdict || 'all checks passed'}`);
+    if (this.timedOut) console.log('Timed out is no result: run it again with nothing else running. When it times out again, treat it as failed.');
+    if (checkOnly) console.log('Only the given check ran. The final verification needs the general checks too: run it once more without --check-only.');
     console.log(`Not shown by this step: ${notShown}`);
-    process.exitCode = this.failed ? 1 : 0;
+    process.exitCode = this.failed ? 1 : this.timedOut ? 3 : 0;
   }
 }
 
@@ -121,7 +139,31 @@ export async function waitForPanel(home, tries = 120) {
       await sleep(250);
     }
   }
-  throw new Error(`no panel answered on ${urlOf(home)}`);
+  throw new Error(`no panel answered on ${urlOf(home)} within ${tries / 4} seconds`);
+}
+
+/** Creates `file` with the id of this process, which fails when it exists, and keeps the file's time fresh while the process runs. */
+export function holdFile(file) {
+  fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
+  setInterval(() => {
+    try {
+      fs.utimesSync(file, new Date(), new Date());
+    } catch {
+      /* removed: the run has been cleaned up */
+    }
+  }, 15_000).unref();
+}
+
+/** The other process that holds `file`, or 0. A stale time means that its id now belongs to some other program. */
+export function holderOf(file) {
+  const pid = readJson(file, 0);
+  if (!pid || pid === process.pid || Date.now() - fs.statSync(file).mtimeMs > 10 * 60_000) return 0;
+  try {
+    process.kill(pid, 0);
+    return pid;
+  } catch (e) {
+    return e.code === 'EPERM' ? pid : 0;
+  }
 }
 
 export async function isPortFree(port) {
@@ -165,7 +207,11 @@ export class TrialPanel {
     const log = fs.openSync(path.join(this.home, 'trial.log'), 'a');
     this.child = spawn(process.execPath, [this.main, '--no-open'], { cwd: this.home, env: this.env, stdio: ['ignore', log, log], windowsHide: true });
     fs.closeSync(log);
-    await waitForPanel(this.home);
+    const ended = new Promise((_, reject) => {
+      this.child.once('exit', (code) => reject(new Error(`the trial panel ended with ${code} while starting`)));
+    });
+    await Promise.race([waitForPanel(this.home), ended]);
+    ended.catch(() => {});
   }
 
   async stop() {
@@ -351,12 +397,22 @@ export async function openSession(page, sessionId) {
   await page.locator(`.session.selected .session-btn[title$="${sessionId}"]`).waitFor();
 }
 
+/** The two arguments about the feature's own check, shared by the steps. */
+export const CHECK_ARGS = { check: '', 'check-only': false };
+
+export function requireCheck(args) {
+  if (args.check && !fs.existsSync(args.check)) fail(`No such check: ${args.check}`);
+  if (args['check-only'] && !args.check) fail('--check-only needs --check <file.mjs>.');
+}
+
 /** Runs the feature's own check, if one was given: a module whose default export gets the open panel and the report. */
 export async function runFeatureCheck(file, context) {
   if (!file) return context.report.info('feature check', 'none given (--check <file.mjs>); only the general checks ran');
+  const before = context.report.checks;
   try {
     await (await import(pathToFileURL(path.resolve(file)).href)).default(context);
+    if (context.report.checks === before) context.report.check('feature check', false, 'it checked nothing');
   } catch (e) {
-    context.report.check('feature check finished', false, e.message.slice(0, 400));
+    context.report.error('feature check finished', e);
   }
 }
