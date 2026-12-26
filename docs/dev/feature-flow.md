@@ -110,8 +110,8 @@ they are copied to `docs/superpowers/` of the main checkout first, which is git-
       folder of the main checkout and check that they arrived; if not, stop. Never overwrite a different file of
       the same name there: ask.
    2. Run `finish --asked-by-user --discard-ignored`. Go on only when it printed `Finished.`
-   3. Delete the branch on GitHub. Run `git fetch origin`, then `git ls-remote origin refs/heads/<branch>`. Success without output: it is
-      already gone (a squash or rebase merge removes it). Otherwise take the commit it prints:
+   3. Delete the branch on GitHub. Run `git fetch origin`, then `git ls-remote origin refs/heads/<branch>`. Success without output:
+      it is already gone (a squash or rebase merge removes it). Otherwise take the commit it prints:
       `git merge-base --is-ancestor <commit> origin/main` must succeed, then
       `git push --force-with-lease=<branch>:<commit> origin --delete <branch>`, which refuses when the branch has moved. If
       either fails, keep the branch, tell the owner why, and go on with the folder.
