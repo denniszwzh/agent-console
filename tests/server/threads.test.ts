@@ -1473,7 +1473,7 @@ describe('unit routes on an expired turn (issue #48)', () => {
 describe('a turn whose folder was deleted', () => {
   const NOTE = 'no longer exists';
   /** unit-1 ran in a folder that is gone; `repo` is the main repository known for it. */
-  function setupGone(repo: string | undefined, over: Partial<ReviewUnit> = {}, script: Script = (_r, n) => answer(`fork-${n}`)) {
+  function setupGone(repo: string | null | undefined, over: Partial<ReviewUnit> = {}, script: Script = (_r, n) => answer(`fork-${n}`)) {
     const store = new UnitStore();
     const adapter = new FakeAdapter(script);
     const probed: string[] = [];
@@ -1530,6 +1530,15 @@ describe('a turn whose folder was deleted', () => {
     expect(second.content).toBe('An answer');
   });
 
+  it('does the same when the folder exists again but still counts as a deleted worktree', async () => {
+    const { engine, adapter, gone, thread } = setupGone(home);
+    mkdirSync(gone);
+    engine.ask('unit-1', anchor, 'why?');
+    await engine.whenIdle();
+    expect(adapter.requests[0]).toMatchObject({ cwd: home, folderGone: true });
+    expect(thread().messages[1].content).toContain(NOTE);
+  });
+
   it('says that the folder is gone when there is no other', async () => {
     const { engine, adapter, thread, gone } = setupGone(undefined);
     engine.ask('unit-1', anchor, 'why?');
@@ -1538,8 +1547,17 @@ describe('a turn whose folder was deleted', () => {
     expect(thread()).toMatchObject({ status: 'error', error: `The folder of this conversation no longer exists: ${gone}` });
   });
 
+  it('says the same when the folder exists again but its repository cannot be used', async () => {
+    const { engine, adapter, thread, gone } = setupGone(null);
+    mkdirSync(gone);
+    engine.ask('unit-1', anchor, 'why?');
+    await engine.whenIdle();
+    expect(adapter.requests).toHaveLength(0);
+    expect(thread()).toMatchObject({ status: 'error', error: `The folder of this conversation no longer exists: ${gone}` });
+  });
+
   it('changes nothing while the folder exists', async () => {
-    const { engine, adapter, thread } = setupGone(join(home, 'other'), { cwd: home });
+    const { engine, adapter, thread } = setupGone(undefined, { cwd: home });
     engine.ask('unit-1', anchor, 'why?');
     await engine.whenIdle();
     expect(adapter.requests[0].cwd).toBe(home);
