@@ -29,6 +29,9 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
 - The README's pictures are in `docs/images/`. The screenshots and the demo animation are made by
   `node scripts/readme-media.mjs` from made-up sessions (see the header of that script); run it again after a
   visible change to the panel. `banner.svg` and `how-it-works.svg` are written by hand.
+- Before you call a change to the panel, the hooks or the stored data done, verify it in a real browser with the
+  `verify-panel` skill: [.claude/skills/verify-panel/SKILL.md](.claude/skills/verify-panel/SKILL.md). It also has the
+  reliable way to restart the live panel from an agent session, for when the user agreed to a restart.
 
 ## Developing a change
 
@@ -40,8 +43,8 @@ It covers the choice between the full and the light flow, the reviews by an inde
   and no code before they approved the plan report.
 - Work in a git worktree, never in the main checkout. Merge only with the `worktree-flow` skill and only after the user
   said yes to that merge; do not use superpowers' `finishing-a-development-branch`.
-- While developing, never stop, restart, rebuild or reconfigure the panel the user is running. Try changes on a trial
-  panel with its own data directory and port.
+- While developing, never stop, restart, rebuild or reconfigure the panel the user is running, except in step 3 of the
+  `verify-panel` skill once the user agreed to it. Try changes on a trial panel with its own data directory and port.
 - This repository is public: nothing personal and nothing from other projects in files, fixtures, commit messages or
   pull requests. Designs and plans (`docs/superpowers/`) stay git-ignored.
 - Commit messages: `<type>: <description>` with type feat, fix, refactor, docs, test, chore, perf or ci.

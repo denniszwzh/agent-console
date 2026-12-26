@@ -64,7 +64,9 @@ they are copied to `docs/superpowers/` of the main checkout first, which is git-
    Do every check. The lines come from the changed paths (`scripts/worktree_flow_plugin.py`), so add what they cannot
    know. When you add or move source files that matter for a check, update that script; its own test is
    `python -m unittest discover -s tests/scripts -p "test_*.py"`.
-   - Trial panel, themes, remote entry: see "Trial panel" below.
+   - Trial panel, themes, remote entry: see "Trial panel" below. For a change to the panel, the hooks or the stored data
+     also use the [verify-panel](../../.claude/skills/verify-panel/SKILL.md) skill: it checks the change on a copy of the
+     owner's conversations and with real disposable sessions.
    - Real CLI: unit tests cannot prove what a hook, a fork argument or the guard does there. It spends tokens: ask the
      owner first. Work in a scratch folder, as [manual-test-claude.md](../manual-test-claude.md) does. Set
      `AGENT_CONSOLE_HOME` to the trial folder for the CLI as well as for the server; otherwise the owner's installed
@@ -130,7 +132,10 @@ they are copied to `docs/superpowers/` of the main checkout first, which is git-
 ### Trial panel
 
 Never use the owner's panel for a trial: do not stop, restart, rebuild or reconfigure it, and do not use its ports (4317
-and 4318 by default) or `~/.agent-console/`. Start one from your worktree, with its own data directory and a free port:
+and 4318 by default) or `~/.agent-console/`. The only exception is the `verify-panel` skill: its step 1 reads the data
+directory to copy the conversations, and its step 3 rebuilds, restarts and checks the owner's panel, normally after the
+merge and only once the owner agreed to that for this change.
+For everything else start one from your worktree, with its own data directory and a free port:
 
 ```bash
 npm run build

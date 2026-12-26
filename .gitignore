@@ -3,7 +3,10 @@ dist/
 __pycache__/
 
 # Local tool state (Claude Code worktrees, session notes, planning workspaces and their design docs)
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify-panel/
 .remember/
 .superpowers/
 docs/superpowers/
