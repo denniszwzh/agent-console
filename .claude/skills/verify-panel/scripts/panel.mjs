@@ -316,8 +316,14 @@ export async function openPanel(home, { browser: channel = 'msedge', sessions = 
 
 /** Every project the sidebar shows, in order, after "All time" and "Expand all": [{ name, root, sessions: [id] }]. */
 export async function readSidebar(page) {
+  const period = page.getByLabel('Show conversations from');
+  await period.waitFor({ timeout: 60_000 });
+  // The page shows "All time" until its saved settings arrive. Choosing it before that does nothing, and the saved
+  // filter then hides older conversations: wait until the page shows what is saved.
+  const saved = await page.evaluate(async () => (await (await fetch('/api/ui-settings')).json()).recentDays);
+  for (let i = 0; i < 80 && (await period.inputValue()) !== String(saved ?? 'all'); i++) await sleep(125);
+  await period.selectOption('all');
   await page.locator('.session-btn').first().waitFor({ timeout: 60_000 });
-  await page.getByLabel('Show conversations from').selectOption('all');
   await page.getByRole('button', { name: 'Expand all' }).click();
   await sleep(400);
   return page.$$eval('.project-group', (groups) =>

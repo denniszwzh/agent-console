@@ -137,8 +137,15 @@ await runScript(async () => {
     return;
   }
 
-  const after = new Set((await apiGet(home, '/api/sessions')).map((s) => s.sessionId));
-  const lost = before.filter((id) => !after.has(id) && !plan?.sessions.has(id));
+  let after;
+  let lost;
+  // Conversations that are being answered have nothing stored yet; the panel finds them again some seconds after a start.
+  for (let i = 0; i < 40; i++) {
+    after = new Set((await apiGet(home, '/api/sessions')).map((s) => s.sessionId));
+    lost = before.filter((id) => !after.has(id) && !plan?.sessions.has(id));
+    if (!lost.length) break;
+    await sleep(500);
+  }
   const back = [...(plan?.sessions ?? [])].filter((id) => after.has(id));
   console.log(`Running: PID ${processOnPort(port)?.pid}, ${after.size} conversations, ${lost.length} lost${plan ? `, ${back.length} of the run still listed` : ''}`);
   if (lost.length) console.log(`Lost: ${lost.join(', ')}`);

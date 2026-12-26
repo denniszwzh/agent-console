@@ -56,7 +56,12 @@ async function compareWithLive(sidebar, report, names) {
     return report.info('compared with the live panel', 'it is not running');
   }
   const trial = new Map(sidebar.flatMap((g) => g.sessions.map((s) => [s, g.root])));
-  const missing = live.filter((s) => !trial.has(s.sessionId) && Date.parse(s.lastActivity) < started);
+  const missing = [];
+  for (const s of live.filter((l) => !trial.has(l.sessionId))) {
+    // The live panel also lists a conversation whose first turn is still running; nothing of it is stored yet.
+    const units = await apiGet(LIVE_HOME, `/api/units?session=${encodeURIComponent(s.sessionId)}`);
+    if (units.some((u) => Date.parse(u.createdAt) < started)) missing.push(s);
+  }
   const moved = live.filter((s) => trial.has(s.sessionId) && s.project && trial.get(s.sessionId).toLowerCase() !== s.project.root.toLowerCase());
   report.check('no conversation of the live panel is missing', missing.length === 0, missing.map((s) => short(s.sessionId)).join(', '));
   report.info(

@@ -31,7 +31,7 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
   visible change to the panel. `banner.svg` and `how-it-works.svg` are written by hand.
 - Before you call a change to the panel, the hooks or the stored data done, verify it in a real browser with the
   `verify-panel` skill: [.claude/skills/verify-panel/SKILL.md](.claude/skills/verify-panel/SKILL.md). It also has the
-  reliable way to restart the live panel from an agent session.
+  reliable way to restart the live panel from an agent session, for when the user agreed to a restart.
 
 ## Developing a change
 

@@ -22,7 +22,10 @@ Exit code 0 means all checks passed, 1 a failed check, 2 a usage problem.
 
 - `npm run build` in the version to test. Steps 1 and 2 test this repository, or another checkout with `--build <folder>`.
 - `npm install --no-save playwright-core` once per checkout. The browser is the installed Edge; `--browser chrome` for Chrome.
-- Step 2 and `--live` use a little of the user's Claude quota (about ten short turns on `--model haiku`).
+- Step 2 and `--live` use a little of the user's Claude quota (about ten short turns on `--model haiku`): ask first,
+  unless the user already agreed to it for this work.
+- To let the user try a change on made-up data, use the demo panel instead:
+  [docs/dev/feature-flow.md](../../../docs/dev/feature-flow.md), "Trial panel".
 
 ## Test the feature itself
 
@@ -77,7 +80,8 @@ A change in one of these areas needs its own real test. Say so in the report whe
 
 ## Step 3 in detail
 
-1. The user wants the update on the live panel. The hooks and the panel run from the `dist/` of the installed checkout, so
+1. The user agreed to the update and to the restart for this change; without that, stop after step 2 and say that the live
+   panel was not checked. The hooks and the panel run from the `dist/` of the installed checkout, so
    build there (`npm run build`), then restart:
 
    ```bash
@@ -93,22 +97,22 @@ A change in one of these areas needs its own real test. Say so in the report whe
    deleting their files while it runs would leave empty ones in the sidebar.
 
 If the new build does not start, the script says that the panel is down and prints the command that starts the previous
-build. Restarting is allowed only when the user agreed to it for this work.
+build.
 
 ### Why not `Start-Process`
 
 On Windows everything an agent session starts ends with that session, also `Start-Process` and detached processes: the
 panel would go down later, when nobody is looking. `restart-panel.mjs` lets WMI create the process, outside the session and
-without its `ORCA*` and `CLAUDE*` variables. On Linux it uses the systemd
-service when that runs the panel, otherwise a detached process (neither tried yet). The output goes to `panel.log` in the data folder. To start a panel that is
-not running: `--start-only --build <folder> --apply`.
+without its `ORCA*` and `CLAUDE*` variables. On Linux it uses the systemd service when that runs the panel, otherwise a
+detached process (neither tried yet). The output goes to `panel.log` in the data folder. To start a panel that is not
+running: `--start-only --build <folder> --apply`.
 
 ## Clean up
 
 Each script lists what it created and then removes it: its folder in the temp folder, the transcripts of sessions started
-in there, and on the live panel the turns of the conversations it started. After an interrupted run, `cleanup.mjs` lists what is left and `cleanup.mjs --apply` removes it. An interrupted
-step 1 leaves a copy of the user's conversations behind, so always check. If its trial panel still runs (port 4398 or
-4399), stop that process first.
+in there, and on the live panel the turns of the conversations it started. After an interrupted run, `cleanup.mjs` lists
+what is left and `cleanup.mjs --apply` removes it. An interrupted step 1 leaves a copy of the user's conversations behind,
+so always check. If its trial panel still runs (port 4398 or 4399), stop that process first.
 
 ## Report
 
