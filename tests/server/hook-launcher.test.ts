@@ -177,11 +177,12 @@ process.stdin.on('data', (d) => h.update(d)).on('end', () =>
     return to;
   }
 
-  function run(nodes: string[], o: { pathDir?: string; cwd?: string } = {}) {
+  function run(nodes: string[], o: { pathDir?: string; cwd?: string; ascii?: boolean } = {}) {
     const made = ensureLauncher({ dir, nodes });
     expect(made.status).not.toBe('failed');
     const empty = path.join(root, 'empty');
     fs.mkdirSync(empty, { recursive: true });
+    if (o.ascii) expect(fs.readFileSync(made.path, 'utf8')).not.toContain('chcp');
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
     // On POSIX a system folder may hold a node, and the script needs no external command.
     const system = windows ? path.join(process.env.SystemRoot!, 'System32') : empty;
@@ -202,6 +203,13 @@ process.stdin.on('data', (d) => h.update(d)).on('end', () =>
   it('runs the recorded Node.js and passes stdin through unchanged', () => {
     const node = placeNode("node 節點 O'Brien dir");
     expect(run([node])).toEqual(expected(node));
+  });
+
+  // Without chcp the batch file runs in the console's own code page.
+  it('passes a non-ASCII script path through when the recorded Node.js path is ASCII', (ctx) => {
+    const node = placeNode('node dir');
+    ctx.skip(/[^\x00-\x7f]/.test(node), 'the temporary folder itself is not ASCII');
+    expect(run([node], { ascii: true })).toEqual(expected(node));
   });
 
   it('falls back to the second recorded location', () => {

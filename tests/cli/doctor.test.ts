@@ -11,7 +11,8 @@ import {
   type CheckId,
   type DoctorDeps,
 } from '../../src/cli/doctor.js';
-import { codexHookCommands, hookCommands, CODEX_TRUST_NOTICE } from '../../src/cli/install.js';
+import { codexHookCommands, hookCommands, hookScript, CODEX_TRUST_NOTICE } from '../../src/cli/install.js';
+import type { HookCommand } from '../../src/server/hook-launcher.js';
 import type { AutostartEnv } from '../../src/cli/autostart.js';
 import type { Exec } from '../../src/cli/platform.js';
 import { loadOrCreateCert } from '../../src/server/remote/tls.js';
@@ -31,30 +32,32 @@ const IDS: CheckId[] = ['platform', 'node', 'claude-cli', 'codex-cli', 'claude-h
 
 const hasBoth: Exec = async () => ({ code: 0, stdout: '', stderr: '' });
 
-function group(command: string) {
-  return [{ hooks: [{ type: 'command', command }] }];
+function group(hook: HookCommand) {
+  return [{ hooks: [{ type: 'command', ...hook }] }];
 }
 
-function writeClaudeHooks(file: string, cmds: Record<string, string>) {
+function writeClaudeHooks(file: string, cmds: object) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ hooks: Object.fromEntries(Object.entries(cmds).map(([k, v]) => [k, group(v)])) }));
 }
 
-/** Makes the hook scripts named by the commands look present without writing into src/. */
+/** Makes hook scripts look present without writing into src/. */
 let presentScripts: Set<string> | null = null;
-function touchScripts(cmds: Record<string, string>) {
+function touchScripts(...names: string[]) {
   if (!presentScripts) {
     const scripts = (presentScripts = new Set<string>());
     const real = fs.existsSync.bind(fs);
     vi.spyOn(fs, 'existsSync').mockImplementation((p) => scripts.has(path.normalize(String(p))) || real(p));
   }
-  for (const c of Object.values(cmds)) presentScripts.add(path.normalize(/"([^"]+)"/.exec(c)![1]!));
+  for (const n of names) presentScripts.add(path.normalize(hookScript(n)));
 }
+const CLAUDE_SCRIPTS = ['claude-stop.js', 'claude-prompt.js'];
+const CODEX_SCRIPTS = ['codex-stop.js', 'codex-activity.js'];
 
 /** Installs valid Claude hooks so that a stopped server is the only thing left to do. */
 function withClaudeHooks(d: DoctorDeps): DoctorDeps {
   const c = hookCommands();
-  touchScripts(c);
+  touchScripts(...CLAUDE_SCRIPTS);
   writeClaudeHooks(d.targets.claudeSettings, c);
   return d;
 }
@@ -122,8 +125,7 @@ describe('runDoctor', () => {
     const d = deps();
     const c = hookCommands();
     const x = codexHookCommands();
-    touchScripts(c);
-    touchScripts(x);
+    touchScripts(...CLAUDE_SCRIPTS, ...CODEX_SCRIPTS);
     writeClaudeHooks(d.targets.claudeSettings, c);
     writeClaudeHooks(path.join(d.targets.codexDir, 'hooks.json'), x);
     const checks = await runDoctor(d);
@@ -135,8 +137,8 @@ describe('runDoctor', () => {
   it('hooks pointing at a moved folder count as missing', async () => {
     const d = deps();
     writeClaudeHooks(d.targets.claudeSettings, {
-      Stop: 'node "D:/old/agent-console/dist/hooks/claude-stop.js" --agent-console-hook',
-      UserPromptSubmit: 'node "D:/old/agent-console/dist/hooks/claude-prompt.js" --agent-console-hook',
+      Stop: { command: 'node "D:/old/agent-console/dist/hooks/claude-stop.js" --agent-console-hook' },
+      UserPromptSubmit: { command: 'node "D:/old/agent-console/dist/hooks/claude-prompt.js" --agent-console-hook' },
     });
     const c = get(await runDoctor(d), 'claude-hooks');
     expect(c).toMatchObject({ status: 'missing', fix: 'agent-console install' });

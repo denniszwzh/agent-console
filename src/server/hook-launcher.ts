@@ -9,8 +9,48 @@ import { writeFileAtomic } from './remote/fs-atomic.js';
 
 export const MIN_NODE_MAJOR = 22;
 
+/** Carried by every hook command install writes, so uninstall finds them wherever the package lives. */
+export const HOOK_MARKER = '--agent-console-hook';
+
 const HEADER = 'Written by Agent Console at every start. Do not edit.';
 const isWindows = process.platform === 'win32';
+
+/** One hook handler's command; with `args` the client starts `command` without a shell. */
+export interface HookCommand {
+  command: string;
+  args?: string[];
+}
+
+interface HookOptions {
+  windows?: boolean;
+  systemRoot?: string;
+}
+
+const defaultSystemRoot = (): string => process.env.SystemRoot || 'C:\\Windows';
+
+const shellQuote = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`;
+
+function shellHook(script: string, launcher: string): HookCommand {
+  return { command: `/bin/sh ${shellQuote(launcher)} ${shellQuote(script)} ${HOOK_MARKER}` };
+}
+
+export function claudeHook(script: string, launcher: string, o: HookOptions = {}): HookCommand {
+  if (!(o.windows ?? isWindows)) return shellHook(script, launcher);
+  return {
+    // The space is on purpose: a client too old to know `args` gives this to a shell, which then finds no
+    // program instead of running the prompt on cmd.exe's stdin. Windows resolves `..` without the folder existing.
+    command: `${o.systemRoot ?? defaultSystemRoot()}\\System32\\Agent Console\\..\\cmd.exe`,
+    args: ['/d', '/c', 'call', path.win32.normalize(launcher), path.win32.normalize(script), HOOK_MARKER],
+  };
+}
+
+export function codexHook(script: string, launcher: string, o: HookOptions = {}): HookCommand {
+  if (!(o.windows ?? isWindows)) return shellHook(script, launcher);
+  const cmd = `${o.systemRoot ?? defaultSystemRoot()}\\System32\\cmd.exe`;
+  return {
+    command: `${cmd} /d /c call "${path.win32.normalize(launcher)}" "${path.win32.normalize(script)}" ${HOOK_MARKER}`,
+  };
+}
 
 /** Real path first, then execPath when it differs (compared with pathKey). */
 export function nodeLocations(execPath: string = process.execPath): string[] {
@@ -54,7 +94,7 @@ function batchContent(nodes: string[]): string {
 }
 
 function shellContent(nodes: string[]): string {
-  const quoted = nodes.map((n) => `'${n.replaceAll("'", "'\\''")}'`).join(' ');
+  const quoted = nodes.map(shellQuote).join(' ');
   return [
     '#!/bin/sh',
     `# ${HEADER}`,

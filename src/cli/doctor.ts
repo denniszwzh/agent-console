@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalHost, remoteUrls, type RemoteConfig } from '../server/remote/config.js';
 import { dataDirPath } from '../server/paths.js';
+import type { HookCommand } from '../server/hook-launcher.js';
 import { resolveFilePreviewMode } from '../server/readable-file.js';
 import { autostartState, autostartSupported, defaultAutostartEnv, type AutostartEnv } from './autostart.js';
-import { CODEX_TRUST_NOTICE, codexHookCommands, defaultTargets, hookCommands, readSettings, type InstallTargets } from './install.js';
+import { CODEX_TRUST_NOTICE, codexHookCommands, defaultTargets, hookCommands, hookScript, readSettings, type InstallTargets } from './install.js';
 import { probeRunningConsole } from './launch.js';
+import { sameHook, type CodexHookCmds, type HookCmds } from './settings-merge.js';
 import { commandExists, detectPlatform, realExec, type Exec, type PlatformKind } from './platform.js';
 import { firewallCommand, firewallStatus, resolveRemoteFromConfig, WINDOWS_FIREWALL_NOTE } from './remote-setup.js';
 
@@ -75,20 +77,13 @@ const WSL_UNSUPPORTED = 'remote access and start at login are not supported unde
 
 type HookState = { status: 'ok' } | { status: 'missing'; message: string; fix: string } | { status: 'error'; message: string };
 
-/** The script path inside the quotes of `node "<path>" --agent-console-hook`. */
-function scriptOf(command: string): string | null {
-  return /"([^"]+)"/.exec(command)?.[1] ?? null;
-}
-
-function hasCommand(hooks: unknown, event: string, command: string): boolean {
+function hasHook(hooks: unknown, event: string, wanted: HookCommand): boolean {
   const groups = (hooks as Record<string, unknown> | undefined)?.[event];
   if (!Array.isArray(groups)) return false;
-  return groups.some(
-    (g) => Array.isArray(g?.hooks) && (g.hooks as Array<{ command?: unknown }>).some((h) => h?.command === command),
-  );
+  return groups.some((g) => Array.isArray(g?.hooks) && (g.hooks as unknown[]).some((h) => sameHook(h, wanted)));
 }
 
-function checkHooksFile(file: string, expected: Record<string, string>, where: string): HookState {
+function checkHooksFile(file: string, expected: HookCmds | CodexHookCmds, scripts: string[], where: string): HookState {
   let settings: object;
   try {
     settings = readSettings(file);
@@ -96,12 +91,13 @@ function checkHooksFile(file: string, expected: Record<string, string>, where: s
     return { status: 'error', message: `${file} cannot be read: ${e instanceof Error ? e.message : String(e)}` };
   }
   const hooks = (settings as { hooks?: unknown }).hooks;
-  const events = Object.keys(expected);
-  const absent = events.filter((ev) => !hasCommand(hooks, ev, expected[ev]!));
+  const absent = Object.entries(expected as unknown as Record<string, HookCommand>)
+    .filter(([ev, wanted]) => !hasHook(hooks, ev, wanted))
+    .map(([ev]) => ev);
   if (absent.length > 0) {
     return { status: 'missing', message: `${where} hooks are not installed or point at another folder (${absent.join(', ')})`, fix: 'agent-console install' };
   }
-  const lost = events.map((ev) => scriptOf(expected[ev]!)).filter((s): s is string => s !== null && !fs.existsSync(s));
+  const lost = scripts.map(hookScript).filter((s) => !fs.existsSync(s));
   if (lost.length > 0) {
     return { status: 'missing', message: `${where} hooks are installed but a hook script is missing: ${lost[0]}`, fix: 'npm run build' };
   }
@@ -237,7 +233,7 @@ export async function runDoctor(d: DoctorDeps): Promise<Check[]> {
   if (!hasClaude) {
     out.push({ id: 'claude-hooks', status: 'skipped', message: 'Claude Code is not installed' });
   } else {
-    const s = checkHooksFile(d.targets.claudeSettings, hookCommands(), 'Claude');
+    const s = checkHooksFile(d.targets.claudeSettings, hookCommands(), ['claude-stop.js', 'claude-prompt.js'], 'Claude');
     out.push(
       s.status === 'ok'
         ? { id: 'claude-hooks', status: 'ok', message: 'Stop and UserPromptSubmit hooks are installed' }
@@ -249,7 +245,7 @@ export async function runDoctor(d: DoctorDeps): Promise<Check[]> {
   if (!fs.existsSync(d.targets.codexDir)) {
     out.push({ id: 'codex-hooks', status: 'skipped', message: `${d.targets.codexDir} does not exist` });
   } else {
-    const s = checkHooksFile(path.join(d.targets.codexDir, 'hooks.json'), codexHookCommands(), 'Codex');
+    const s = checkHooksFile(path.join(d.targets.codexDir, 'hooks.json'), codexHookCommands(), ['codex-stop.js', 'codex-activity.js'], 'Codex');
     codexOk = s.status === 'ok';
     out.push(
       s.status === 'ok'

@@ -8,9 +8,9 @@ import type { Exec } from '../../src/cli/platform.js';
 import { addCodexHooks, assertRecognisable, removeHooks } from '../../src/cli/settings-merge.js';
 
 const cmd = {
-  Stop: 'node "C:\\x\\agent-console\\dist\\hooks\\codex-stop.js"',
-  UserPromptSubmit: 'node "C:\\x\\agent-console\\dist\\hooks\\codex-activity.js"',
-  Interrupt: 'node "C:\\x\\agent-console\\dist\\hooks\\codex-activity.js"',
+  Stop: { command: 'node "C:\\x\\agent-console\\dist\\hooks\\codex-stop.js"' },
+  UserPromptSubmit: { command: 'node "C:\\x\\agent-console\\dist\\hooks\\codex-activity.js"' },
+  Interrupt: { command: 'node "C:\\x\\agent-console\\dist\\hooks\\codex-activity.js"' },
 };
 let dir: string;
 let claude: string;
@@ -31,14 +31,14 @@ describe('codex hooks.json merge', () => {
     const out = addCodexHooks(other, cmd) as { hooks: Record<string, unknown[]> };
     expect(Object.keys(out.hooks).sort()).toEqual(['Interrupt', 'PreToolUse', 'Stop', 'UserPromptSubmit']);
     expect(out.hooks.Stop).toHaveLength(2);
-    expect(out.hooks.Stop[1]).toEqual({ hooks: [{ type: 'command', command: cmd.Stop }] });
-    expect(out.hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: 'command', command: cmd.UserPromptSubmit }] }]);
-    expect(out.hooks.Interrupt).toEqual([{ hooks: [{ type: 'command', command: cmd.Interrupt, timeout: 3 }] }]);
+    expect(out.hooks.Stop[1]).toEqual({ hooks: [{ type: 'command', command: cmd.Stop.command }] });
+    expect(out.hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: 'command', command: cmd.UserPromptSubmit.command }] }]);
+    expect(out.hooks.Interrupt).toEqual([{ hooks: [{ type: 'command', command: cmd.Interrupt.command, timeout: 3 }] }]);
     expect(out.hooks.PreToolUse).toEqual(other.hooks.PreToolUse);
   });
 
   it('upgrades a Stop-only install without duplicating the Stop hook', () => {
-    const stopOnly = { hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd.Stop }] }] } };
+    const stopOnly = { hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd.Stop.command }] }] } };
     const out = addCodexHooks(stopOnly, cmd) as { hooks: Record<string, unknown[]> };
     expect(out.hooks.Stop).toEqual(stopOnly.hooks.Stop);
     expect(out.hooks.UserPromptSubmit).toHaveLength(1);
@@ -54,14 +54,15 @@ describe('codex hooks.json merge', () => {
 
   it('refuses a non-object hooks value, and an unrecognisable command', () => {
     expect(() => addCodexHooks({ hooks: [] }, cmd)).toThrow(/not an object/);
-    expect(() => assertRecognisable({ Stop: 'node "C:\\elsewhere\\codex-stop.js"' })).toThrow(/agent-console/);
+    expect(() => assertRecognisable({ Stop: { command: 'node "C:\\elsewhere\\codex-stop.js"' } })).toThrow(/agent-console/);
   });
 
   it('builds a recognisable command from the real script path', () => {
     expect(() => assertRecognisable(codexHookCommands())).not.toThrow();
-    expect(codexHookCommands().Stop).toMatch(/hooks[\\/]codex-stop\.js/);
-    expect(codexHookCommands().UserPromptSubmit).toMatch(/hooks[\\/]codex-activity\.js/);
-    expect(codexHookCommands().Interrupt).toBe(codexHookCommands().UserPromptSubmit);
+    expect(codexHookCommands().Stop.command).toMatch(/hooks[\\/]codex-stop\.js/);
+    expect(codexHookCommands().UserPromptSubmit.command).toMatch(/hooks[\\/]codex-activity\.js/);
+    expect(codexHookCommands().Interrupt).toEqual(codexHookCommands().UserPromptSubmit);
+    expect(codexHookCommands().Stop.args).toBeUndefined();
   });
 });
 
