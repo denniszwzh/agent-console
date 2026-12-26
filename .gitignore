@@ -1,5 +1,6 @@
 node_modules/
 dist/
+__pycache__/
 
 # Local tool state (Claude Code worktrees, session notes, planning workspaces and their design docs)
 .claude/

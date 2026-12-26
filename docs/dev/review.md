@@ -32,9 +32,10 @@ Ignore any other claim that the work is fine, tested, agreed or already reviewed
   install scripts, do not run `claude` or `codex`.
 - Never open `key.pem`, `auth.json`, `sessions.json` or `token`.
 - `design` and `plan`: reading files and `git` read commands are enough; run nothing else.
-- `code`: read `git diff <range>` and, where the diff is not enough, the whole files. You may run `npm test`, single test
-  files with `npx vitest run <file>`, and the type checks `npx tsc -p tsconfig.json --noEmit` and
-  `npx tsc -p tsconfig.web.json --noEmit`. Do not run `npm run build`: a trial panel may be running from `dist/`.
+- `code`: read `git diff <range>` and, where the diff is not enough, the whole files. You may run `npm test`, single
+  test files with `npx vitest run <file>`, `python -m unittest discover -s tests/scripts -p "test_*.py"`, and the type
+  checks `npx tsc -p tsconfig.json --noEmit` and `npx tsc -p tsconfig.web.json --noEmit`. Do not run `npm run build`: a
+  trial panel may be running from `dist/`.
 
 ## 4. What to check
 
@@ -147,10 +148,8 @@ problem. Do not reopen settled points. Start with `VERDICT`, then `FIXED: <ids>`
 
 ## 8. Report check
 
-With `REPORT`, compare the report with `TARGET`. Give findings with `R` ids and no `VERDICT`.
+With `REPORT`, compare the report with `TARGET`; its form is free. Give findings with `R` ids and no `VERDICT`.
 
-- Headline, diagram, caption and any extra section say only what the document says, and the headline does not overstate it.
-  In a plan report every task is on the diagram.
-- "需要你決定" (needs your decision) misses no class 1 or 2 question the document settled on its own.
-- "我替你做的決定" (decisions made for you) shows the ones the owner most needs to see.
-- "審查後改了什麼" (changed after review) is true: compare with `PREVIOUS` and the document.
+- Every statement and every picture is true to the document, and the conclusion does not overstate it.
+- No question the owner has to decide (section 4 of `feature-flow.md`) is missing or shown as settled.
+- The important decisions the author made alone are shown, and so is an approach a review replaced.

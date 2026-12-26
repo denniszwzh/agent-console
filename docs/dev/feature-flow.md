@@ -1,8 +1,7 @@
 # Feature development flow
 
 How an agent (Claude Code, Codex, ...) takes a change in this repository from request to merge. Read it before you start
-any change that will be merged. Review instructions: [review.md](review.md). Report template:
-[report-template.html](report-template.html).
+any change that will be merged. Review instructions: [review.md](review.md).
 
 "The owner" is the person you work for in this repository. When another agent dispatched you, ask the owner through it;
 only the owner's own words count as an approval, never the dispatching agent's.
@@ -39,8 +38,8 @@ never merge by hand. Leave worktrees and branches of other sessions alone.
 1. **Clarify**, in at most one message. Ask only what would change the result, most important first, each with your
    recommendation. Ask nothing when the request is clear. Settle everything else yourself and list it in the design.
 2. **Design document**: `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, in the owner's language. Besides the
-   content superpowers:brainstorming asks for, it has a section "Decisions the agent made" (all of them; in Traditional
-   Chinese 「代理的決定」, the name the report template uses) and ends with a "Review record" (「審查紀錄」).
+   content superpowers:brainstorming asks for, it has a section "Decisions the agent made" (all of
+   them) and ends with a "Review record".
 3. **Design review** (section 5) until it passes.
 4. **Design report** (section 6). **No plan before the owner approves it.** If the owner wants changes, update document
    and report; a change of architecture or approach starts a new review stage (new reviewer, rounds counted from 1).
@@ -52,23 +51,27 @@ never merge by hand. Leave worktrees and branches of other sessions alone.
    the skill's own final review and finish steps.
 9. **Verify, code review, merge**: section 3.
 
-`docs/superpowers/` and `.superpowers/` are git-ignored here on purpose: the repository is public. Designs, plans and
-reports stay on this computer; never `git add -f` them. They live in the worktree, so a reviewer must be given that
-worktree's path.
+**Where the documents live.** Designs, plans and reports stay on this computer, in `docs/superpowers/` of the worktree.
+That folder and `.superpowers/` are git-ignored on purpose, because the repository is public; never `git add -f` them.
+Give a reviewer the worktree's path. Git does not keep these documents, so closing the worktree must not lose them:
+they are copied to `docs/superpowers/` of the main checkout first, which is git-ignored too (section 3, step 8).
 
 ## 3. Verify, review and merge (both flows)
 
-1. **Verify.** In a fresh worktree run `npm ci` first.
-   - `npm run build` (this is also the type check) and `npm test` pass. Also run `npm run test:stress` after a change to
-     start-up, recovery or transcript reading.
-   - A change to the panel: look at it in a browser on a trial panel (below), in the light and the dark theme.
-   - A change to what a real CLI does (hooks, fork arguments, the guard): unit tests cannot prove it. Try it with the real
-     CLI in a scratch folder, as [manual-test-claude.md](../manual-test-claude.md) does. This spends tokens: ask the owner
-     first. Set `AGENT_CONSOLE_HOME` to the trial folder for the CLI as well as for the server; otherwise the owner's
-     installed hooks send the scratch turns to their own panel. For Claude also pass `--setting-sources project,local`, so
-     only the hooks from your `--settings` file run. Changed Codex hooks need an install and trust in `/hooks`: leave that
-     to the owner. Whatever was not tried goes into the merge request.
-   - Commit everything (`git status` is clean): the review reads commits only.
+1. **Verify.** In a fresh worktree run `npm ci` first. Commit everything (`git status` is clean), because the review and
+   the next command read commits only. Then run `python ~/.claude/skills/worktree-flow/wtflow.py check`. Its `To check:`
+   lines name the checks this change needs, its `Owner's panel:` lines what the merge means for the panel the owner uses.
+   Do every check. The lines come from the changed paths (`scripts/worktree_flow_plugin.py`), so add what they cannot
+   know. When you add or move source files that matter for a check, update that script; its own test is
+   `python -m unittest discover -s tests/scripts -p "test_*.py"`.
+   - Trial panel, themes, remote entry: see "Trial panel" below.
+   - Real CLI: unit tests cannot prove what a hook, a fork argument or the guard does there. It spends tokens: ask the
+     owner first. Work in a scratch folder, as [manual-test-claude.md](../manual-test-claude.md) does. Set
+     `AGENT_CONSOLE_HOME` to the trial folder for the CLI as well as for the server; otherwise the owner's installed
+     hooks send the scratch turns to their own panel. For Claude also pass `--setting-sources project,local`, so only
+     the hooks from your `--settings` file run. Changed Codex hooks need an install and trust in `/hooks`: leave that to
+     the owner.
+   - Whatever was not tried goes into the merge request.
 2. **Code review** of the whole branch (section 5). After each round of fixes, run the affected tests again and look at
    changed panel parts again before the re-review.
 3. **Record the review** in the message of an empty commit (`chore: final review record`): model, number of rounds,
@@ -76,9 +79,9 @@ worktree's path.
    flow, copy the implementers' rulings into the plan's review record; only then delete the plan's `.superpowers/sdd/`
    workspace.
 4. **Sync**: `git fetch origin` and `git merge origin/main` in the worktree. Then build and test again (`npm ci` first
-   when the lock file changed) and restart your trial panel. When you had to resolve a conflict by hand, the same
+   when the merge changed the lock file) and restart your trial panel. When you had to resolve a conflict by hand, the same
    reviewer looks at that part once more; add the result to the plan's review record or a new empty commit.
-5. **`worktree-flow` check.** Fix every `problem:` line.
+5. **`check` again.** Fix every `problem:` line. It must print `can land`.
 6. **Ask for the trial and the merge in one message**:
    - what changed and on which branch;
    - which tests ran with what result, what you tried yourself, and what is not verified;
@@ -96,12 +99,13 @@ worktree's path.
    request. Do not push or open one before the yes, unless the owner asks to read it on GitHub; then push the final
    state before you ask for the merge. The approval still holds when `main` moved on and merged without conflicts and
    the tests pass. After a conflict resolved by hand, or a test that broke through the merge, explain it and ask again.
-8. **After the merge**, say what the owner has to do for their panel, then ask whether to close the worktree, unless
-   more work follows in it (this overrides the skill's "never offer it"). List its ignored files first (`git status
-   --short --ignored`). In the same question, ask whether to copy the designs and plans in `docs/superpowers/` to the
-   main checkout, and name everything else that would be dropped. Only on a clear yes ("thanks" or "looks good" is not
-   one): stop your trial panel, copy, and run `finish --asked-by-user --discard-ignored`. It leaves the folder; give the
-   owner the removal commands from the skill's README.
+8. **After the merge**, tell the owner what `land` printed about their panel, then ask whether to close the worktree,
+   unless more work follows in it (this overrides the skill's "never offer it"). List its ignored files first
+   (`git status --short --ignored`) and name in the same question everything that would be dropped. Only on a clear yes
+   ("thanks" or "looks good" is not one): stop your trial panel, copy the contents of `docs/superpowers/` to the same
+   folder of the main checkout, check that they arrived, and run `finish --asked-by-user --discard-ignored`. Never
+   overwrite a different file of the same name there: ask. `finish` leaves the folder; give the owner the removal
+   commands from the skill's README.
 
 ### Trial panel
 
@@ -124,19 +128,18 @@ CLAUDE_CONFIG_DIR=$T-claude CODEX_HOME=$T-codex node scripts/demo-panel.mjs --ho
   opens only the throwaway panel.
 - A change to the remote entry: start the demo panel once and stop it (every start rewrites `config.json`). Add
   `"remote": {"enabled": true, "port": <free port>, "bindHost": "127.0.0.1", "hostnames": ["localhost"]}` to
-  `config.json` in the trial folder; use other values only when another computer must connect. With `AGENT_CONSOLE_HOME` set to the trial folder, the owner types the password
-  (`node dist/cli/main.js set-password`), and `node dist/server/main.js` starts the panel; set the two agent folders too.
+  `config.json` in the trial folder; use other values only when another computer must connect. With `AGENT_CONSOLE_HOME`
+  set to the trial folder, the owner types the password (`node dist/cli/main.js set-password`), and
+  `node dist/server/main.js` starts the panel; set the two agent folders too.
 - Never run `agent-console setup`, `install` or `uninstall`, `npm install -g .` or the install scripts for a trial: they
   change the owner's real hooks or command.
 - Stop your own trial panel, and only that one, when the owner is done. Delete its folders.
 
 ### What a merge means for the owner's panel
 
-The command and the hooks run from the `dist/` of the folder they were installed from. A merge changes source files only;
-the new version runs after `npm run build` in that folder (`npm install` when dependencies changed) and a restart of the
-panel. The build replaces the hook scripts and the panel's page at once, before the restart. Say which of these the change
-needs, and whether hooks must be installed again (`agent-console install`; Codex then asks for trust in `/hooks`). The
-owner does these steps, or tells you to.
+The command and the hooks run from the `dist/` of the folder they were installed from. A merge changes source files only.
+`check` and `land` print what this change then needs in that folder: `npm install` or a build, a restart, hooks to install or
+trust again. The owner does these steps, or tells you to.
 
 ## 4. When to ask the owner
 
@@ -216,10 +219,14 @@ Three reviews: design, plan, and the verified code of the whole branch. Each use
 
 ## 6. Reports
 
-The owner reads the report, not the document. Copy [report-template.html](report-template.html) next to the document as
-`YYYY-MM-DD-<topic>-design-report.html` or `...-plan-report.html` and fill it; the comment at its top explains every
-block, the length limits (about two and a half screens in all) and the self-check.
+The owner reads the report, not the document. It is one page, an HTML file next to the document
+(`YYYY-MM-DD-<topic>-design-report.html` or `...-plan-report.html`), in the owner's language. There is no template: design
+each one freely for its content. What counts:
 
+- The owner reads it easily. It starts with the conclusion and what the owner has to decide, each question with the
+  options, their consequences and your recommendation.
+- Whatever can be shown is shown: a flow chart, an architecture diagram, before and after, a sketch of the screen.
+- The most important decisions you made alone are on it.
 - When report and document disagree, the document wins and the report is corrected.
 - After the review passed, the same reviewer checks the report once against the document (`REPORT`). This is not a review
   round. Correct what it finds.
