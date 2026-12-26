@@ -27,7 +27,7 @@ export interface ThreadEngineOptions {
   statPath?: StatFn;
   /** Upper bound for one fork run; defaults to 10 minutes. */
   runTimeoutMs?: number;
-  /** Where to run once a turn's folder is gone (ProjectResolver.repoOfDeletedWorktree). */
+  /** Where to run when a turn's folder was a worktree that is gone (ProjectResolver.repoOfDeletedWorktree). */
   repoOfDeletedWorktree?: (cwd: string) => string | undefined;
 }
 
@@ -355,10 +355,10 @@ export class ThreadEngine {
    * a missing folder fails with the same ENOENT as a missing program.
    */
   private runFolder(cwd: string): RunFolder {
-    if (!isGone(cwd)) return { cwd };
     const instead = this.opts.repoOfDeletedWorktree?.(cwd);
-    if (!instead) throw new Error(`The folder of this conversation no longer exists: ${cwd}`);
-    return { cwd: instead, folderGone: true };
+    if (instead) return { cwd: instead, folderGone: true };
+    if (isGone(cwd)) throw new Error(`The folder of this conversation no longer exists: ${cwd}`);
+    return { cwd };
   }
 
   /** Runs the adapter bracketed by git-status checks, feeding events to the handler. */

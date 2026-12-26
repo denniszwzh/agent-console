@@ -17,6 +17,8 @@ export interface ProjectInfo {
 const WORKTREE_PATH = /[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+)/;
 /** gitdir of a linked worktree: <repo>/.git/worktrees/<name>. */
 const GITDIR_WORKTREE = /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$/;
+/** The "remember" plugin creates this in a session's start folder when the session ends, also after that was deleted. */
+const PLUGIN_FOLDER = '.remember';
 
 function info(root: string, worktree?: string): ProjectInfo {
   return worktree ? { key: pathKey(root), root, worktree } : { key: pathKey(root), root };
@@ -50,7 +52,7 @@ function mainRepoOf(gitFile: string): string | undefined {
 function deletedWorktree(start: string, registry: WorktreeRegistry): ProjectInfo | undefined {
   for (let dir = start; ; ) {
     const main = registry.repoOf(dir);
-    if (main !== undefined && isGone(dir) && statKind(path.join(main, '.git')) === 'dir') return info(main, path.basename(dir));
+    if (main !== undefined && isGoneOrLeftover(dir) && statKind(path.join(main, '.git')) === 'dir') return info(main, path.basename(dir));
     const parent = path.dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;
@@ -98,6 +100,26 @@ function resolveProject(cwd: string, registry?: WorktreeRegistry): ProjectInfo |
 export function isGone(p: string): boolean {
   try {
     return fs.statSync(p, { throwIfNoEntry: false }) === undefined;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `dir` is gone, or holds nothing but what a plugin wrote there afterwards. Says nothing about whether it was
+ * a worktree. An empty folder, any other file, a link and anything unreadable count as a folder in use.
+ */
+function isGoneOrLeftover(dir: string): boolean {
+  return isGone(dir) || isLeftover(dir);
+}
+
+function isLeftover(dir: string): boolean {
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    // All folders first: a real worktree has a `.git` file, so its folders are never walked.
+    if (entries.length === 0 || !entries.every((e) => e.isDirectory())) return false;
+    // A session that started in a subfolder gets the plugin's folder there.
+    return entries.every((e) => e.name === PLUGIN_FOLDER || isLeftover(path.join(dir, e.name)));
   } catch {
     return false;
   }
@@ -162,12 +184,13 @@ export class ProjectResolver {
   }
 
   /**
-   * Main repository of the deleted worktree that `cwd` was or was in. Undefined for any other folder, also for one
-   * below a repository: it may have been a repository of its own. Never throws.
+   * Main repository of the deleted worktree that `cwd` was or was in, also when a plugin created the folder again.
+   * Undefined for any other folder, also for one below a repository: it may have been a repository of its own. Never
+   * throws.
    */
   repoOfDeletedWorktree(cwd: string): string | undefined {
     if (!isLocalFolder(cwd)) return undefined;
-    for (let dir = path.resolve(cwd); isGone(dir) && dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    for (let dir = path.resolve(cwd); dir !== path.dirname(dir) && isGoneOrLeftover(dir); dir = path.dirname(dir)) {
       const m = WORKTREE_PATH.exec(dir);
       const repo = this.registry?.repoOf(dir) ?? (m && m.index + m[0].length === dir.length ? dir.slice(0, m.index) : undefined);
       if (repo === undefined) continue;

@@ -311,3 +311,99 @@ describe('repoOfDeletedWorktree', () => {
     expect(r.repoOfDeletedWorktree('')).toBeUndefined();
   });
 });
+
+describe('a deleted worktree whose folder a plugin created again', () => {
+  const file = () => join(root, 'worktrees.json');
+  let wt: string;
+  /** What the "remember" plugin writes when a conversation ends. */
+  const pluginFiles = (dir: string) => {
+    mkdirSync(join(dir, '.remember', 'logs', 'autonomous'), { recursive: true });
+    mkdirSync(join(dir, '.remember', 'tmp'));
+    writeFileSync(join(dir, '.remember', '.gitignore'), '*\n');
+    writeFileSync(join(dir, '.remember', '.install-marker'), '');
+  };
+  /** A panel started after `make` changed the folder. */
+  const after = (make: () => void) => {
+    const before = new ProjectResolver(new WorktreeRegistry(file()));
+    before.learn([wt]);
+    rmSync(wt, { recursive: true });
+    make();
+    return new ProjectResolver(new WorktreeRegistry(file()));
+  };
+  const own = () => ({ key: pathKey(wt), root: wt });
+  const main = () => ({ key: pathKey(repo), root: repo, worktree: 'wt' });
+
+  beforeEach(() => {
+    wt = join(root, 'wt');
+    mkdirSync(join(wt, 'sub'), { recursive: true });
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'feat-x')}\n`);
+  });
+
+  it('stays in the project of its repository, and questions run there', () => {
+    const r = after(() => pluginFiles(wt));
+    for (const cwd of [wt, join(wt, 'sub')]) {
+      expect(r.projectOf(cwd)).toEqual(main());
+      expect(r.repoOfDeletedWorktree(cwd)).toBe(repo);
+    }
+  });
+
+  it('also when the conversation started in a subfolder, so that this one was created again', () => {
+    const r = after(() => pluginFiles(join(wt, 'sub')));
+    expect(r.projectOf(join(wt, 'sub'))).toEqual(main());
+    expect(r.repoOfDeletedWorktree(join(wt, 'sub'))).toBe(repo);
+  });
+
+  it('also for a worktree in .claude/worktrees', () => {
+    const inside = join(repo, '.claude', 'worktrees', 'abc');
+    pluginFiles(inside);
+    expect(new ProjectResolver().repoOfDeletedWorktree(join(inside, 'sub'))).toBe(repo);
+  });
+
+  it.each<[string, () => void]>([
+    ['a file of the user', () => writeFileSync(join(wt, 'notes.txt'), 'x')],
+    ['a file of the user in a subfolder', () => (mkdirSync(join(wt, 'src')), writeFileSync(join(wt, 'src', 'a.ts'), ''))],
+    ['an empty folder', () => mkdirSync(join(wt, 'src'))],
+  ])('is a folder in use once it also holds %s', (_name, add) => {
+    const r = after(() => (pluginFiles(wt), add()));
+    expect(r.projectOf(wt)).toEqual(own());
+    expect(r.repoOfDeletedWorktree(wt)).toBeUndefined();
+    expect(r.repoOfDeletedWorktree(join(wt, 'sub'))).toBeUndefined();
+  });
+
+  it('is a folder in use when it is empty, or when .remember is not a folder', () => {
+    expect(after(() => mkdirSync(wt)).repoOfDeletedWorktree(wt)).toBeUndefined();
+    writeFileSync(join(wt, '.remember'), '');
+    expect(new ProjectResolver(new WorktreeRegistry(file())).repoOfDeletedWorktree(wt)).toBeUndefined();
+  });
+
+  it('is a folder in use when it has a .git of any kind, readable or not', () => {
+    const r = after(() => (pluginFiles(wt), writeFileSync(join(wt, '.git'), 'damaged')));
+    expect(r.repoOfDeletedWorktree(wt)).toBeUndefined();
+    rmSync(join(wt, '.git'));
+    mkdirSync(join(wt, '.git')); // A new repository.
+    expect(new ProjectResolver(new WorktreeRegistry(file())).repoOfDeletedWorktree(wt)).toBeUndefined();
+  });
+
+  it('is a folder in use when it cannot be read', () => {
+    const r = after(() => pluginFiles(wt));
+    const real = fs.readdirSync;
+    const spy = vi.spyOn(fs, 'readdirSync').mockImplementation(((p: string, ...a: never[]) => {
+      if (pathKey(String(p)) === pathKey(wt)) throw Object.assign(new Error('denied'), { code: 'EPERM' });
+      return (real as (...x: unknown[]) => unknown)(p, ...a);
+    }) as unknown as typeof fs.readdirSync);
+    try {
+      expect(r.repoOfDeletedWorktree(wt)).toBeUndefined();
+      expect(r.projectOf(wt)).toEqual(own());
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('counts only for a known worktree', () => {
+    const other = join(root, 'other');
+    pluginFiles(other);
+    const r = new ProjectResolver(new WorktreeRegistry(file()));
+    expect(r.repoOfDeletedWorktree(other)).toBeUndefined();
+    expect(r.projectOf(other)).toEqual({ key: pathKey(other), root: other });
+  });
+});
