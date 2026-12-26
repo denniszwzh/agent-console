@@ -43,8 +43,8 @@ It covers the choice between the full and the light flow, the reviews by an inde
   and no code before they approved the plan report.
 - Work in a git worktree, never in the main checkout. Merge only with the `worktree-flow` skill and only after the user
   said yes to that merge; do not use superpowers' `finishing-a-development-branch`.
-- While developing, never stop, restart, rebuild or reconfigure the panel the user is running. Try changes on a trial
-  panel with its own data directory and port.
+- While developing, never stop, restart, rebuild or reconfigure the panel the user is running, except in step 3 of the
+  `verify-panel` skill once the user agreed to it. Try changes on a trial panel with its own data directory and port.
 - This repository is public: nothing personal and nothing from other projects in files, fixtures, commit messages or
   pull requests. Designs and plans (`docs/superpowers/`) stay git-ignored.
 - Commit messages: `<type>: <description>` with type feat, fix, refactor, docs, test, chore, perf or ci.

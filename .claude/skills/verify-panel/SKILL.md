@@ -81,23 +81,25 @@ A change in one of these areas needs its own real test. Say so in the report whe
 ## Step 3 in detail
 
 1. The user agreed to the update and to the restart for this change; without that, stop after step 2 and say that the live
-   panel was not checked. The hooks and the panel run from the `dist/` of the installed checkout, so
-   build there (`npm run build`), then restart:
+   panel was not checked. The hooks and the panel run from the `dist/` of the installed checkout, so the change must be in
+   that checkout first, normally by its merge. Then:
 
    ```bash
-   node .claude/skills/verify-panel/scripts/restart-panel.mjs           # checks only
-   node .claude/skills/verify-panel/scripts/restart-panel.mjs --apply
+   node .claude/skills/verify-panel/scripts/restart-panel.mjs --rebuild           # checks only
+   node .claude/skills/verify-panel/scripts/restart-panel.mjs --rebuild --apply
    ```
 
+   It checks, builds and restarts in this order. Do not build there by hand before: the running panel would serve the new
+   page and hooks with the old server, and the previous build would be gone.
    It refuses while another conversation or a thread is being answered, or a draft is unsent. Wait then. A conversation
    whose terminal was closed counts as responding for up to an hour; if you are sure, pass `--ignore <session id>`.
-2. `live-check.mjs --check <file>`: read-only.
+2. `live-check.mjs --check <file>`: read-only. It prints the commit of the running build: make sure the change is in it.
 3. `real-sessions.mjs --live --check <file>`: the changed behaviour, with disposable sessions only.
 4. Run the `restart-panel.mjs --clean <run>` command it prints, with `--apply`. The panel keeps conversations in memory, so
    deleting their files while it runs would leave empty ones in the sidebar.
 
-If the new build does not start, the script says that the panel is down and prints the command that starts the previous
-build.
+If the new build does not start, the script puts the previous build back and starts it, and says so. Only when that fails
+too it says `THE PANEL IS DOWN`: tell the user at once.
 
 ### Why not `Start-Process`
 

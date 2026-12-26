@@ -19,6 +19,8 @@ export class Run {
   /** Ids of the conversations this run started; also saved in the run's folder, for a later clean-up. */
   sessions = new Set();
 
+  #running = new Set();
+
   constructor(purpose) {
     this.name = `${purpose}-${randomUUID().slice(0, 8)}`;
     this.root = path.join(RUNS, this.name);
@@ -54,7 +56,24 @@ export class Run {
    * One turn of a real Claude conversation (`claude -p`). On a trial panel the hooks come from the build under test and
    * report to `home`; on the live panel (`hooksFrom` unset) the user's own settings and installed hooks apply.
    */
-  claude({ id, resume, cwd = this.repo, prompt, args = [], env = {}, model, hooksFrom }) {
+  claude(options) {
+    const { id, resume } = options;
+    // The browser may write to the run's conversations and the clean-up deletes them, so none of the user's may get in.
+    if (resume && !this.sessions.has(resume)) throw new Error('refused: only conversations this run started can be continued');
+    if (!resume && (!id || hasTranscript(id))) throw new Error('refused: a new conversation needs a new id');
+    const turn = this.#start(options);
+    this.#running.add(turn);
+    const done = () => this.#running.delete(turn);
+    turn.then(done, done);
+    return turn;
+  }
+
+  /** Waits for every conversation still running: its hook could report a turn after the clean-up. */
+  async finished() {
+    await Promise.allSettled([...this.#running]);
+  }
+
+  #start({ id, resume, cwd = this.repo, prompt, args = [], env = {}, model, hooksFrom }) {
     this.addSession(id ?? resume);
     const full = ['-p', ...(resume ? ['--resume', resume] : ['--session-id', id]), '--model', model, '--strict-mcp-config', '--output-format', 'json', ...args];
     if (hooksFrom) full.push('--setting-sources', 'project,local', '--settings', this.#hookSettings(hooksFrom));
@@ -95,6 +114,11 @@ export class Run {
     }
     return '';
   }
+}
+
+function hasTranscript(id) {
+  const projects = path.join(CLAUDE_HOME, 'projects');
+  return fs.existsSync(projects) && fs.readdirSync(projects).some((n) => fs.existsSync(path.join(projects, n, `${id}.jsonl`)));
 }
 
 /** Claude Code's transcript folders of conversations started inside `root`: their names are the path with dashes. */

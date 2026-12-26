@@ -114,7 +114,8 @@ they are copied to `docs/superpowers/` of the main checkout first, which is git-
 
 Never use the owner's panel for a trial: do not stop, restart, rebuild or reconfigure it, and do not use its ports (4317
 and 4318 by default) or `~/.agent-console/`. The only exception is the `verify-panel` skill: its step 1 reads the data
-directory to copy the conversations, and its step 3 checks the owner's panel once the owner agreed to that for this change.
+directory to copy the conversations, and its step 3 rebuilds, restarts and checks the owner's panel, normally after the
+merge and only once the owner agreed to that for this change.
 For everything else start one from your worktree, with its own data directory and a free port:
 
 ```bash

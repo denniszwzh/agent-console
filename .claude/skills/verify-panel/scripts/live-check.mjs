@@ -1,7 +1,22 @@
 // Step 3, read-only part: the signed-in live panel after an update. Changes nothing and asks nothing.
 // Usage: node live-check.mjs [--check <file.mjs>] [--browser msedge|chrome] [--names]
-import { LIVE_HOME, LIVE_NAME, Report, openPanel, openSession, parseArgs, portOf, processOnPort, readSidebar, runFeatureCheck, runScript } from './panel.mjs';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { LIVE_HOME, LIVE_NAME, Report, checkoutOf, mainOf, openPanel, openSession, parseArgs, portOf, processOnPort, readSidebar, runFeatureCheck, runScript } from './panel.mjs';
 import { checkGrouping, checkOpening, checkProblems } from './view-checks.mjs';
+
+/** The commit and the build time of the running build, so that the report shows whether the change is in it. */
+function buildOf(command) {
+  const main = mainOf(command);
+  if (!main) return 'unknown';
+  const built = `built ${fs.statSync(main).mtime.toISOString()}`;
+  try {
+    const git = (...a) => execFileSync('git', ['-C', checkoutOf(main), ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return `its folder is at commit ${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain', '-uno') ? ' with local changes' : ''}, ${built}`;
+  } catch {
+    return built;
+  }
+}
 
 await runScript(async () => {
   const args = parseArgs({ check: '', browser: 'msedge', names: false });
@@ -10,6 +25,7 @@ await runScript(async () => {
   try {
     const running = processOnPort(portOf(LIVE_HOME));
     report.check('the panel is running', running !== null, running ? `PID ${running.pid}${args.names ? `, ${running.command}` : ''}` : '');
+    if (running) report.info('build', buildOf(running.command));
     panel = await openPanel(LIVE_HOME, { browser: args.browser });
     const sidebar = await checkGrouping(panel, LIVE_HOME, report, args);
     await checkOpening(panel, sidebar, report);

@@ -213,6 +213,16 @@ export function processOnPort(port) {
   }
 }
 
+/** The main.js a panel's command line runs; the installed `agent-console` command is a link to it on Linux and macOS. */
+export function mainOf(command) {
+  const main = /"([^"]*[\\/]dist[\\/]cli[\\/]main\.js)"/.exec(command)?.[1] ?? /(\S*[\\/]dist[\\/]cli[\\/]main\.js)/.exec(command)?.[1];
+  const link = /(\S+\/agent-console)(?:\s|$)/.exec(command)?.[1];
+  return main ?? (link && fs.existsSync(link) ? fs.realpathSync(link) : undefined);
+}
+
+/** The checkout a main.js belongs to; a global `npm install -g .` is a link to it. */
+export const checkoutOf = (main) => path.resolve(fs.realpathSync(main), '..', '..', '..');
+
 // ---------------------------------------------------------------------------------------------------------------
 // Browser
 // ---------------------------------------------------------------------------------------------------------------
@@ -322,6 +332,7 @@ export async function readSidebar(page) {
   // filter then hides older conversations: wait until the page shows what is saved.
   const saved = await page.evaluate(async () => (await (await fetch('/api/ui-settings')).json()).recentDays);
   for (let i = 0; i < 80 && (await period.inputValue()) !== String(saved ?? 'all'); i++) await sleep(125);
+  if ((await period.inputValue()) !== String(saved ?? 'all')) throw new Error('the page did not apply its saved period filter within 10 seconds');
   await period.selectOption('all');
   await page.locator('.session-btn').first().waitFor({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Expand all' }).click();

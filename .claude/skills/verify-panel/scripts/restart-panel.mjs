@@ -1,15 +1,17 @@
 // Restarts a panel so that it outlives the session that restarts it, and removes disposable conversations meanwhile.
 // Without --apply it only checks and prints what it would do.
 //
-// Usage: node restart-panel.mjs [--home <data folder>] [--build <folder with dist/>] [--clean <run name>] [--start-only]
-//                              [--ignore <session id>,...] [--apply]
+// Usage: node restart-panel.mjs [--home <data folder>] [--rebuild | --build <folder with dist/>] [--clean <run name>]
+//                              [--start-only] [--ignore <session id>,...] [--apply]
+//   --rebuild: first run "npm run build" in the checkout the panel runs from. When that build does not start, its dist/
+//              is put back and the panel starts again as it was.
 //   --home: default is the live panel. --build: default is the build that is running now.
 //   --start-only: start a panel that is not running (needs --build).
 //   --ignore: a conversation that only looks busy. One whose terminal was closed counts as responding for up to an hour.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIVE_HOME, apiGet, cleanEnv, fail, isPortFree, parseArgs, portOf, processOnPort, readJson, runScript, sleep, waitForPanel } from './panel.mjs';
+import { LIVE_HOME, apiGet, checkoutOf, cleanEnv, fail, isPortFree, mainOf, parseArgs, portOf, processOnPort, readJson, runScript, sleep, waitForPanel } from './panel.mjs';
 import { cleanupPlan, isInside, printPlan, removePaths } from './runs.mjs';
 
 const SERVICE = 'agent-console.service';
@@ -17,13 +19,6 @@ const SERVICE = 'agent-console.service';
 let args;
 let home;
 let isLive;
-
-/** The main.js a panel's command line runs; the installed `agent-console` command is a link to it on Linux and macOS. */
-function mainOf(command) {
-  const main = /"([^"]*[\\/]dist[\\/]cli[\\/]main\.js)"/.exec(command)?.[1] ?? /(\S*[\\/]dist[\\/]cli[\\/]main\.js)/.exec(command)?.[1];
-  const link = /(\S+\/agent-console)(?:\s|$)/.exec(command)?.[1];
-  return main ?? (link && fs.existsSync(link) ? fs.realpathSync(link) : undefined);
-}
 
 /** What speaks against a restart now: sessions being answered, threads being answered, unsent drafts. */
 async function reasonsToWait() {
@@ -52,7 +47,7 @@ function startDetached(main) {
     const fd = fs.openSync(log, 'w');
     const env = cleanEnv(isLive ? {} : { AGENT_CONSOLE_HOME: home });
     if (isLive && process.env.AGENT_CONSOLE_HOME) env.AGENT_CONSOLE_HOME = home;
-    spawn(process.execPath, [main, '--no-open'], { cwd: path.dirname(main), detached: true, env, stdio: ['ignore', fd, fd] }).unref();
+    spawn(process.execPath, [main, '--no-open'], { cwd: home, detached: true, env, stdio: ['ignore', fd, fd] }).unref();
     return;
   }
   const setHome = !isLive || process.env.AGENT_CONSOLE_HOME ? `set "AGENT_CONSOLE_HOME=${home}"&& ` : '';
@@ -61,7 +56,7 @@ function startDetached(main) {
     '$s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; ' +
     '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:AC_COMMAND; CurrentDirectory = $env:AC_DIR; ProcessStartupInformation = $s }; ' +
     'exit $r.ReturnValue';
-  execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, AC_COMMAND: command, AC_DIR: path.dirname(main) }, stdio: 'ignore' });
+  execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, AC_COMMAND: command, AC_DIR: home }, stdio: 'ignore' });
 }
 
 /** Removes a run's conversations and worktree records from the stopped panel's data folder. */
@@ -87,8 +82,13 @@ function serviceActive() {
   }
 }
 
+function stopWith(message) {
+  console.error(message);
+  process.exitCode = 1;
+}
+
 await runScript(async () => {
-  args = parseArgs({ home: LIVE_HOME, build: '', clean: '', 'start-only': false, ignore: '', apply: false });
+  args = parseArgs({ home: LIVE_HOME, rebuild: false, build: '', clean: '', 'start-only': false, ignore: '', apply: false });
   home = path.resolve(args.home);
   isLive = home === path.resolve(LIVE_HOME);
   if (args.clean && !isLive) fail('--clean is for the live panel.');
@@ -101,6 +101,8 @@ await runScript(async () => {
   if (running && !current) fail(`The process on port ${port} is not an Agent Console.`);
   const main = args.build ? path.resolve(args.build, 'dist', 'cli', 'main.js') : current;
   if (!main || !fs.existsSync(main)) fail('No build to start: pass --build <folder with dist/>.');
+  if (args.rebuild && (args.build || !running)) fail('--rebuild is for a running panel, and without --build.');
+  if (args.rebuild && !fs.existsSync(path.join(checkoutOf(main), 'src'))) fail('The panel does not run from a checkout, so it cannot be rebuilt.');
   const service = Boolean(running) && serviceActive();
   if (service && args.build) fail(`The panel runs as the systemd service ${SERVICE}, which has its own build; restart it without --build.`);
   for (const p of [process.execPath, main, home]) if (/["%]/.test(p)) fail(`Cannot start from a path with " or %: ${p}`);
@@ -117,35 +119,82 @@ await runScript(async () => {
   if (!args.apply) return console.log('Ready. Nothing was changed; add --apply to do it.');
 
   const before = running ? (await apiGet(home, '/api/sessions')).map((s) => s.sessionId) : [];
-  try {
+  const dist = path.dirname(path.dirname(fs.realpathSync(main)));
+  const kept = path.join(home, 'dist-before-rebuild');
+  const putBack = () => {
+    if (!args.rebuild) return;
+    fs.cpSync(kept, dist, { recursive: true, preserveTimestamps: true });
+    // File by file: Windows does not let go of a folder that a running panel was started in.
+    for (const f of fs.readdirSync(dist, { recursive: true, withFileTypes: true })) {
+      const file = path.join(f.parentPath, f.name);
+      if (f.isFile() && !fs.existsSync(path.join(kept, path.relative(dist, file)))) fs.rmSync(file, { force: true });
+    }
+  };
+  if (args.rebuild) {
+    fs.rmSync(kept, { recursive: true, force: true });
+    fs.cpSync(dist, kept, { recursive: true, preserveTimestamps: true });
+    try {
+      execSync('npm run build', { cwd: checkoutOf(main), stdio: ['ignore', 'ignore', 'inherit'] });
+    } catch {
+      putBack();
+      fs.rmSync(kept, { recursive: true, force: true });
+      return stopWith('The build failed. The previous dist/ was put back; the panel was not restarted.');
+    }
+  }
+
+  const start = async (file) => {
+    if (service) execFileSync('systemctl', ['--user', 'start', SERVICE]);
+    else startDetached(file);
+    await waitForPanel(home);
+  };
+  const stop = async () => {
+    const now = processOnPort(port);
     if (service) execFileSync('systemctl', ['--user', 'stop', SERVICE]);
-    else if (running) process.kill(running.pid);
-    for (let i = 0; i < 40 && !(await isPortFree(port)); i++) await sleep(250);
+    else if (now && mainOf(now.command)) process.kill(now.pid);
+    for (let i = 0; i < 40; i++) {
+      if (await isPortFree(port)) return true;
+      await sleep(250);
+    }
+    return false;
+  };
+
+  if (running && !(await stop())) {
+    putBack();
+    return stopWith(`The panel did not stop (PID ${running.pid} still listens). Nothing was deleted.`);
+  }
+  let after;
+  let lost;
+  try {
     if (plan) {
       // All of it before the start: the start-up recovery would bring back a conversation that still has a transcript.
       cleanStopped(plan);
       if (!(await removePaths(args.clean))) process.exitCode = 1;
     }
-    if (service) execFileSync('systemctl', ['--user', 'start', SERVICE]);
-    else startDetached(main);
-    await waitForPanel(home);
+    await start(main);
+    // Conversations that are being answered have nothing stored yet; the panel finds them some seconds after a start.
+    for (let i = 0; i < 40; i++) {
+      after = new Set((await apiGet(home, '/api/sessions')).map((s) => s.sessionId));
+      lost = before.filter((id) => !after.has(id) && !plan?.sessions.has(id));
+      if (!lost.length && i >= 4) break;
+      await sleep(500);
+    }
   } catch (e) {
-    console.error(`THE PANEL IS DOWN: ${e.message}`);
-    console.error(`Its output: ${path.join(home, 'panel.log')}. Start the previous build again with:`);
-    console.error(`node restart-panel.mjs --start-only --build "${path.resolve(current || main, '..', '..', '..')}"${isLive ? '' : ` --home "${home}"`} --apply`);
-    process.exitCode = 1;
-    return;
+    console.error(`The panel did not start: ${e.message}`);
+    try {
+      const log = path.join(home, 'panel.log');
+      if (fs.existsSync(log)) fs.copyFileSync(log, `${log}.failed`);
+      if (!current) throw new Error('there is no previous build');
+      await stop();
+      putBack();
+      await start(current);
+      fs.rmSync(kept, { recursive: true, force: true });
+      return stopWith(`THE PREVIOUS BUILD RUNS AGAIN: PID ${processOnPort(port)?.pid}. Output of the failed start: ${log}.failed`);
+    } catch (again) {
+      const old = args.rebuild ? ` The previous dist/ is in ${kept}.` : '';
+      return stopWith(`THE PANEL IS DOWN: ${again.message}.${old} Start a working build with:\nnode restart-panel.mjs --start-only --build <folder>${isLive ? '' : ` --home "${home}"`} --apply`);
+    }
   }
-
-  let after;
-  let lost;
-  // Conversations that are being answered have nothing stored yet; the panel finds them again some seconds after a start.
-  for (let i = 0; i < 40; i++) {
-    after = new Set((await apiGet(home, '/api/sessions')).map((s) => s.sessionId));
-    lost = before.filter((id) => !after.has(id) && !plan?.sessions.has(id));
-    if (!lost.length) break;
-    await sleep(500);
-  }
+  if (args.rebuild) fs.rmSync(kept, { recursive: true, force: true });
   if (plan) {
     // Plugins in the user's settings can write to a session's folder some seconds after it ended, and so re-create it.
     for (let i = 0; i < 15; i++) {

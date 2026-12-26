@@ -1,4 +1,4 @@
-// Step 2: new behaviour with real, disposable Claude conversations through the real hooks, on an empty trial panel.
+// Step 2: new behaviour with real, disposable Claude conversations through the real hooks, on a new trial panel.
 // With --live, the same checks on the live panel, for step 3. Uses a small amount of the user's Claude quota.
 //
 // Usage: node real-sessions.mjs [--build <folder with dist/>] [--port 4399] [--only turns,folders,expired,drawing,worktree]
@@ -16,7 +16,7 @@ let run;
 let home;
 let trial;
 
-const ask = (options) => run.claude({ model: args.model, hooksFrom: args.live ? undefined : args.build, ...options });
+const ask = async (options) => run.claude({ model: args.model, hooksFrom: args.live ? undefined : args.build, ...options });
 const say = (line) => `Reply with exactly this one line: ${line}`;
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
@@ -197,6 +197,7 @@ await runScript(async () => {
   } catch (e) {
     report.check('run finished', false, e.message.slice(0, 400));
   } finally {
+    await run.finished();
     await trial?.stop();
     const plan = cleanupPlan(run.name);
     if (args.live && (plan.liveUnits.length || plan.liveRecords)) {

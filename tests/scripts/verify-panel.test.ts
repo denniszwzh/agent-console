@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without type declarations
-import { copyData } from '../../.claude/skills/verify-panel/scripts/data-copy.mjs';
+import { copyData, restartDifferences } from '../../.claude/skills/verify-panel/scripts/data-copy.mjs';
 // @ts-expect-error plain ESM script without type declarations
 import { CLAUDE_HOME, LIVE_HOME, cleanEnv } from '../../.claude/skills/verify-panel/scripts/panel.mjs';
 // @ts-expect-error plain ESM script without type declarations
@@ -87,6 +87,44 @@ describe('verify-panel: cleanup', () => {
       for (const p of [run.root, other.root]) fs.rmSync(p, { recursive: true, force: true });
     }
     for (const name of ['', '..', 'live-1', '../live-12345678']) expect(() => cleanupPlan(name)).toThrow('not a run');
+  });
+});
+
+describe('verify-panel: conversations of a run', () => {
+  it('refuses to continue or reuse a conversation the run did not start', () => {
+    const run = new Run('live');
+    const users = path.join(CLAUDE_HOME, 'projects', 'some-project', 'users-id.jsonl');
+    try {
+      write(users, '{}');
+      expect(() => run.claude({ resume: 'users-id', prompt: 'x' })).toThrow('refused');
+      expect(() => run.claude({ id: 'users-id', prompt: 'x' })).toThrow('refused');
+      expect([...run.sessions]).toEqual([]);
+    } finally {
+      fs.rmSync(path.dirname(users), { recursive: true, force: true });
+      fs.rmSync(run.root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('verify-panel: comparison after a restart', () => {
+  const sidebar = [{ root: 'A', sessions: ['a1', 'a2'] }, { root: 'B', sessions: ['b1'] }];
+  type State = { busy: boolean; transcript: string; stored: string };
+  const state = (change: Record<string, Partial<State>> = {}) =>
+    new Map(['a1', 'a2', 'b1'].map((id) => [id, { busy: false, transcript: 't', stored: 's', ...change[id] }]));
+  const none = { lost: [], moved: [], retimed: [], projectsMoved: false, compared: 3 };
+
+  it('finds lost, moved and retimed conversations and reordered projects', () => {
+    expect(restartDifferences(sidebar, state(), sidebar, state())).toEqual(none);
+    expect(restartDifferences(sidebar, state(), [sidebar[1], sidebar[0]], state())).toEqual({ ...none, projectsMoved: true });
+    const swapped = [{ root: 'A', sessions: ['a2', 'a1'] }, sidebar[1]];
+    expect(restartDifferences(sidebar, state(), swapped, state({ a2: { stored: 'new' } }))).toEqual({ ...none, moved: ['a1', 'a2'], retimed: ['a2'] });
+    expect(restartDifferences(sidebar, state(), [sidebar[0]], state()).lost).toEqual(['b1']);
+  });
+
+  it('leaves out only conversations that went on or are being answered', () => {
+    const swapped = [{ root: 'A', sessions: ['a2', 'a1'] }, sidebar[1]];
+    expect(restartDifferences(sidebar, state(), swapped, state({ a2: { transcript: 'new', stored: 'new' } }))).toEqual({ ...none, compared: 2 });
+    expect(restartDifferences(sidebar, state({ a2: { busy: true } }), swapped, state())).toEqual({ ...none, compared: 2 });
   });
 });
 

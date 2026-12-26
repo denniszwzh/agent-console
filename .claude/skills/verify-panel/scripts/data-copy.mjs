@@ -37,31 +37,50 @@ export async function copyData(from, to, port) {
   fs.writeFileSync(path.join(to, 'config.json'), JSON.stringify({ ...config, port }));
 }
 
-/** Project and position of each conversation, without those that went on meanwhile in the user's own terminals. */
-const places = (sidebar, keep) => new Map(sidebar.flatMap((g) => g.sessions.filter((s) => keep.has(s)).map((s, i) => [s, `${g.root}|${i}`])));
-const lastChanges = async (panel) => new Map((await panel.get('/api/sessions')).map((s) => [s.sessionId, `${s.lastModified}|${s.lastActivity}`]));
+/** What decides the place of each conversation, and which ones are being answered now. */
+async function state(panel) {
+  const busy = new Set((await panel.get('/api/activity')).map((a) => a.sessionId));
+  return new Map((await panel.get('/api/sessions')).map((s) => [s.sessionId, { busy: busy.has(s.sessionId), transcript: s.lastModified, stored: s.lastActivity }]));
+}
 const ids = (sidebar) => new Set(sidebar.flatMap((g) => g.sessions));
 
 /**
- * Compares the sidebar with the one from before a restart. A conversation that is being answered is found again only
- * some seconds after the start, so a difference counts when it is still there after 15 seconds.
+ * What a restart changed: conversations lost, moved inside their project or to another one, with another time although
+ * nobody continued them, and projects in another order. Only conversations that are being answered, or whose transcript
+ * went on, are left out, and projects that hold one.
  */
-async function checkRestart(panel, before, changesBefore, report) {
-  let lost;
-  let moved;
-  let changed;
+export function restartDifferences(before, stateBefore, after, stateAfter) {
+  const known = ids(before);
+  const now = ids(after);
+  const quiet = new Set([...known].filter((id) => {
+    const [a, b] = [stateBefore.get(id), stateAfter.get(id)];
+    return a && b && !a.busy && !b.busy && a.transcript === b.transcript;
+  }));
+  const places = (sidebar) => new Map(sidebar.flatMap((g) => g.sessions.filter((s) => quiet.has(s)).map((s, i) => [s, `${g.root}|${i}`])));
+  const [was, is] = [places(before), places(after)];
+  const loud = new Set([...before, ...after].filter((g) => g.sessions.some((s) => !quiet.has(s))).map((g) => g.root));
+  const projects = (sidebar) => sidebar.map((g) => g.root).filter((r) => !loud.has(r)).join('\n');
+  return {
+    lost: [...known].filter((id) => !now.has(id)),
+    moved: [...was].filter(([id, at]) => is.get(id) !== at).map(([id]) => id),
+    retimed: [...quiet].filter((id) => stateBefore.get(id).stored !== stateAfter.get(id).stored),
+    projectsMoved: projects(before) !== projects(after),
+    compared: quiet.size,
+  };
+}
+
+/** A conversation that is being answered is found again only some seconds after the start, so a difference must last. */
+async function checkRestart(panel, before, stateBefore, report) {
+  let d;
+  let same;
   for (const end = Date.now() + 15_000; ; await sleep(1000)) {
-    const again = await readSidebar(panel.page);
-    const now = await lastChanges(panel);
-    const quiet = new Set([...changesBefore].filter(([id, at]) => now.get(id) === at).map(([id]) => id));
-    const [was, is] = [places(before, quiet), places(again, quiet)];
-    lost = [...ids(before)].filter((id) => !ids(again).has(id));
-    moved = [...was].filter(([id, at]) => is.get(id) !== at).map(([id]) => short(id));
-    changed = changesBefore.size - quiet.size;
-    if ((!lost.length && !moved.length) || Date.now() > end) break;
+    d = restartDifferences(before, stateBefore, await readSidebar(panel.page), await state(panel));
+    same = !d.lost.length && !d.moved.length && !d.retimed.length && !d.projectsMoved && d.compared > 0;
+    if (same || Date.now() > end) break;
   }
-  const detail = `${lost.length} lost, ${moved.length} moved${moved.length ? ` (${moved.slice(0, 8).join(', ')})` : ''}, ${changed} not compared because they went on meanwhile`;
-  report.check('restart: same conversations, projects and order', !lost.length && !moved.length, detail);
+  const list = (name, l) => `${l.length} ${name}${l.length ? ` (${l.slice(0, 8).map(short).join(', ')})` : ''}`;
+  const detail = [list('lost', d.lost), list('moved', d.moved), list('with another time', d.retimed), `order of projects ${d.projectsMoved ? 'changed' : 'kept'}`, `${d.compared} of ${ids(before).size} compared`];
+  report.check('restart: same conversations, projects and order', same, detail.join(', '));
 }
 
 /** Settings only the user changes: any difference means that something wrote to the live folder. */
@@ -153,7 +172,7 @@ async function main() {
     panel = await openPanel(run.home, options);
     await checkReadOnly(trial, panel, await readSidebar(panel.page), report);
     // Before the sidebar is read: a conversation that changes from here on may move.
-    const changes = await lastChanges(panel);
+    const stateBefore = await state(panel);
     const sidebar = await checkGrouping(panel, run.home, report, args);
     await compareWithLive(sidebar, report, args.names);
     await checkOpening(panel, sidebar, report);
@@ -169,7 +188,7 @@ async function main() {
 
     await trial.restart();
     panel = await openPanel(run.home, options);
-    await checkRestart(panel, sidebar, changes, report);
+    await checkRestart(panel, sidebar, stateBefore, report);
     checkProblems(panel, report);
     await panel.close();
     await checkDamage(trial, run, ids(sidebar), several, options, report);
