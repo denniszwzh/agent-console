@@ -33,6 +33,23 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
   `verify-panel` skill: [.claude/skills/verify-panel/SKILL.md](.claude/skills/verify-panel/SKILL.md). It also has the
   reliable way to restart the live panel from an agent session.
 
+## Developing a change
+
+Before you start any change that will be merged, read [docs/dev/feature-flow.md](docs/dev/feature-flow.md) and follow it.
+It covers the choice between the full and the light flow, the reviews by an independent agent
+([docs/dev/review.md](docs/dev/review.md)), the trial panel and the merge. What always holds:
+
+- Recommend a flow and wait for the user's choice. In the full flow no plan before the user approved the design report,
+  and no code before they approved the plan report.
+- Work in a git worktree, never in the main checkout. Merge only with the `worktree-flow` skill and only after the user
+  said yes to that merge; do not use superpowers' `finishing-a-development-branch`.
+- While developing, never stop, restart, rebuild or reconfigure the panel the user is running. Try changes on a trial
+  panel with its own data directory and port.
+- This repository is public: nothing personal and nothing from other projects in files, fixtures, commit messages or
+  pull requests. Designs and plans (`docs/superpowers/`) stay git-ignored.
+- Commit messages: `<type>: <description>` with type feat, fix, refactor, docs, test, chore, perf or ci.
+- Keep this file short: it is loaded into every session. Details belong in `docs/`.
+
 ## Installing Agent Console for a user
 
 Follow [docs/install.md](docs/install.md), especially "For agents installing on a user's behalf". In short:
