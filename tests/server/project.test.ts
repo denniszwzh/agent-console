@@ -368,7 +368,7 @@ describe('a deleted worktree whose folder a plugin created again', () => {
     ['a file of the user', () => writeFileSync(join(wt, 'notes.txt'), 'x')],
     ['a file of the user in a subfolder', () => (mkdirSync(join(wt, 'src')), writeFileSync(join(wt, 'src', 'a.ts'), ''))],
     ['an empty folder', () => mkdirSync(join(wt, 'src'))],
-    ['a link', () => symlinkSync(join(wt, '.remember'), join(wt, 'link'), 'junction')],
+    ['a link', () => (pluginFiles(join(root, 'elsewhere')), symlinkSync(join(root, 'elsewhere'), join(wt, 'link'), 'junction'))],
   ])('is a folder in use once it also holds %s', (_name, add) => {
     const r = after(() => (pluginFiles(wt), add()));
     expect(r.projectOf(wt)).toEqual(own());

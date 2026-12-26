@@ -111,7 +111,8 @@ an empty one, and one that cannot be read. The server only reads these folders a
 told apart: a new folder made at the path of a deleted worktree counts as a leftover while `.remember` is all it holds.
 
 Questions, follow-ups and retries on a turn whose worktree was deleted run from its main repository, and the first such
-answer in a thread says so. This needs a known worktree: one recorded as above, or in `.claude/worktrees/`. Any other
+answer in a thread says so. This needs a known worktree: one recorded as above, or in the
+`.claude/worktrees/` of a folder that still is a repository. Any other
 deleted folder may have been a repository of its own, so the thread fails with "The folder of this conversation no longer
 exists". That includes a worktree elsewhere inside its repository, such as `.worktrees/<name>`, which is not recorded, and
 every worktree of a repository that is the home folder, whose `.claude` holds your own settings. What
