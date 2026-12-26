@@ -119,7 +119,9 @@ function liveUnitsOf(sessions) {
 
 /**
  * Everything a run left behind: its own folder, the transcripts of conversations started in there, and the turns of the
- * conversations it started. A user's conversation that only passed through the folder is not one of them. The live panel keeps its conversations in memory, so their unit files may only be removed while it is stopped
+ * conversations it started. A user's conversation that only passed through the folder is not one of them.
+ *
+ * The live panel keeps its conversations in memory, so their unit files may only be removed while it is stopped
  * (restart-panel.mjs --clean); otherwise empty conversations stay in its sidebar.
  */
 export function cleanupPlan(name) {

@@ -146,7 +146,15 @@ await runScript(async () => {
     if (!lost.length) break;
     await sleep(500);
   }
-  const back = [...(plan?.sessions ?? [])].filter((id) => after.has(id));
+  if (plan) {
+    // Plugins in the user's settings can write to a session's folder some seconds after it ended, and so re-create it.
+    for (let i = 0; i < 15; i++) {
+      if (cleanupPlan(args.clean).paths.length && !(await removePaths(args.clean))) process.exitCode = 1;
+      await sleep(1000);
+    }
+  }
+  const listed = plan ? await apiGet(home, '/api/sessions') : [];
+  const back = listed.filter((s) => plan.sessions.has(s.sessionId) || isInside(s.cwd ?? '', plan.root)).map((s) => s.sessionId);
   console.log(`Running: PID ${processOnPort(port)?.pid}, ${after.size} conversations, ${lost.length} lost${plan ? `, ${back.length} of the run still listed` : ''}`);
   if (lost.length) console.log(`Lost: ${lost.join(', ')}`);
   if (lost.length || back.length) process.exitCode = 1;

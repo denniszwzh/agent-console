@@ -5,7 +5,7 @@
 //   --names: print folders in failures; keep that output private.
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIVE_HOME, REPO, Report, TrialPanel, apiGet, openPanel, preflight, runScript, openSession, parseArgs, fail, readJson, readSidebar, runFeatureCheck, skipTour } from './panel.mjs';
+import { LIVE_HOME, REPO, Report, TrialPanel, apiGet, openPanel, preflight, runScript, openSession, parseArgs, fail, readJson, readSidebar, runFeatureCheck, skipTour, sleep } from './panel.mjs';
 import { Run, removeRun } from './runs.mjs';
 import { checkGrouping, checkOpening, checkProblems, short } from './view-checks.mjs';
 
@@ -37,10 +37,32 @@ export async function copyData(from, to, port) {
   fs.writeFileSync(path.join(to, 'config.json'), JSON.stringify({ ...config, port }));
 }
 
-/** The order inside each project, without conversations that went on meanwhile in the user's own terminals. */
-const order = (sidebar, keep) => sidebar.map((g) => [g.root, ...g.sessions.filter((s) => keep.has(s))].join('|')).filter((l) => l.includes('|')).sort().join('\n');
+/** Project and position of each conversation, without those that went on meanwhile in the user's own terminals. */
+const places = (sidebar, keep) => new Map(sidebar.flatMap((g) => g.sessions.filter((s) => keep.has(s)).map((s, i) => [s, `${g.root}|${i}`])));
 const lastChanges = async (panel) => new Map((await panel.get('/api/sessions')).map((s) => [s.sessionId, `${s.lastModified}|${s.lastActivity}`]));
 const ids = (sidebar) => new Set(sidebar.flatMap((g) => g.sessions));
+
+/**
+ * Compares the sidebar with the one from before a restart. A conversation that is being answered is found again only
+ * some seconds after the start, so a difference counts when it is still there after 15 seconds.
+ */
+async function checkRestart(panel, before, changesBefore, report) {
+  let lost;
+  let moved;
+  let changed;
+  for (const end = Date.now() + 15_000; ; await sleep(1000)) {
+    const again = await readSidebar(panel.page);
+    const now = await lastChanges(panel);
+    const quiet = new Set([...changesBefore].filter(([id, at]) => now.get(id) === at).map(([id]) => id));
+    const [was, is] = [places(before, quiet), places(again, quiet)];
+    lost = [...ids(before)].filter((id) => !ids(again).has(id));
+    moved = [...was].filter(([id, at]) => is.get(id) !== at).map(([id]) => short(id));
+    changed = changesBefore.size - quiet.size;
+    if ((!lost.length && !moved.length) || Date.now() > end) break;
+  }
+  const detail = `${lost.length} lost, ${moved.length} moved${moved.length ? ` (${moved.slice(0, 8).join(', ')})` : ''}, ${changed} not compared because they went on meanwhile`;
+  report.check('restart: same conversations, projects and order', !lost.length && !moved.length, detail);
+}
 
 /** Settings only the user changes: any difference means that something wrote to the live folder. */
 const fingerprint = () => ['config.json', 'ui-settings.json', 'token', 'server.json'].map((f) => {
@@ -130,6 +152,8 @@ async function main() {
     await trial.start();
     panel = await openPanel(run.home, options);
     await checkReadOnly(trial, panel, await readSidebar(panel.page), report);
+    // Before the sidebar is read: a conversation that changes from here on may move.
+    const changes = await lastChanges(panel);
     const sidebar = await checkGrouping(panel, run.home, report, args);
     await compareWithLive(sidebar, report, args.names);
     await checkOpening(panel, sidebar, report);
@@ -139,22 +163,16 @@ async function main() {
       if (units.length > 1) several.push([id, units]);
       if (several.length === 2) break;
     }
-    const changes = await lastChanges(panel);
     await runFeatureCheck(args.check, { page: panel.page, panel, sidebar, report, readSidebar, openSession });
     checkProblems(panel, report);
     await panel.close();
 
     await trial.restart();
     panel = await openPanel(run.home, options);
-    const again = await readSidebar(panel.page);
-    const changesNow = await lastChanges(panel);
-    const quiet = new Set([...changes].filter(([id, at]) => changesNow.get(id) === at).map(([id]) => id));
-    const known = ids(sidebar);
-    const lost = [...known].filter((id) => !ids(again).has(id));
-    report.check('restart: same conversations, projects and order', lost.length === 0 && order(again, quiet) === order(sidebar, quiet), `${lost.length} lost`);
+    await checkRestart(panel, sidebar, changes, report);
     checkProblems(panel, report);
     await panel.close();
-    await checkDamage(trial, run, known, several, options, report);
+    await checkDamage(trial, run, ids(sidebar), several, options, report);
   } catch (e) {
     report.check('run finished', false, e.message.slice(0, 400));
   } finally {
