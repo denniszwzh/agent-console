@@ -5,14 +5,16 @@ import fs from 'node:fs';
 import { LIVE_HOME, LIVE_NAME, Report, checkoutOf, mainOf, openPanel, openSession, parseArgs, portOf, processOnPort, readSidebar, runFeatureCheck, runScript } from './panel.mjs';
 import { checkGrouping, checkOpening, checkProblems } from './view-checks.mjs';
 
-/** The commit and the build time of the running build, so that the report shows whether the change is in it. */
+/** The commit of the panel's folder and when it was built there: together they show whether a change can be in the build. */
 function buildOf(command) {
   const main = mainOf(command);
   if (!main) return 'unknown';
   const built = `built ${fs.statSync(main).mtime.toISOString()}`;
   try {
     const git = (...a) => execFileSync('git', ['-C', checkoutOf(main), ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return `its folder is at commit ${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain', '-uno') ? ' with local changes' : ''}, ${built}`;
+    const moved = Number(/\{(\d+)\}/.exec(git('reflog', '-1', '--date=unix', '--format=%gd'))?.[1]) * 1000;
+    const old = moved > fs.statSync(main).mtimeMs ? ', BEFORE that commit was checked out: the build does not have it' : '';
+    return `its folder is at commit ${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain', '-uno') ? ' with local changes' : ''}, ${built}${old}`;
   } catch {
     return built;
   }

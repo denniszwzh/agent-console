@@ -90,10 +90,13 @@ A change in one of these areas needs its own real test. Say so in the report whe
    ```
 
    It checks, builds and restarts in this order. Do not build there by hand before: the running panel would serve the new
-   page and hooks with the old server, and the previous build would be gone.
+   page and hooks with the old server, and the previous build would be gone. It takes one to two minutes: run it in the
+   background or with a timeout of ten minutes, so that it is not cut off half way. If it was, run it again: it still has
+   the previous build.
    It refuses while another conversation or a thread is being answered, or a draft is unsent. Wait then. A conversation
    whose terminal was closed counts as responding for up to an hour; if you are sure, pass `--ignore <session id>`.
-2. `live-check.mjs --check <file>`: read-only. It prints the commit of the running build: make sure the change is in it.
+2. `live-check.mjs --check <file>`: read-only. It prints the commit of
+   the panel's folder and the build time: make sure the change is in that commit and was built after it.
 3. `real-sessions.mjs --live --check <file>`: the changed behaviour, with disposable sessions only.
 4. Run the `restart-panel.mjs --clean <run>` command it prints, with `--apply`. The panel keeps conversations in memory, so
    deleting their files while it runs would leave empty ones in the sidebar.

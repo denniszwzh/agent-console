@@ -70,11 +70,24 @@ export function expectedRoot(start, records) {
 
 /** Sidebar against API, and every conversation's project against its start folder. Returns the sidebar. */
 export async function checkGrouping(panel, home, report, { names = false } = {}) {
-  const sidebar = await readSidebar(panel.page);
-  const api = await panel.get('/api/sessions');
-  const rootOf = new Map(sidebar.flatMap((g) => g.sessions.map((s) => [s, g.root])));
-  const differ = api.filter((s) => key(rootOf.get(s.sessionId) ?? '-') !== key(s.project?.root ?? s.cwd));
-  report.check('sidebar shows what the API returns', differ.length === 0, `${api.length} conversations, ${sidebar.length} projects, ${differ.length} differ`);
+  let sidebar;
+  let api;
+  let rootOf;
+  let differ;
+  // The user's own conversations can start or go on between the two reads, so a difference must last.
+  for (let i = 0; i < 8; i++) {
+    if (i) await sleep(1000);
+    sidebar = await readSidebar(panel.page);
+    api = await panel.get('/api/sessions');
+    rootOf = new Map(sidebar.flatMap((g) => g.sessions.map((s) => [s, g.root])));
+    const listed = new Set(api.map((s) => s.sessionId));
+    differ = [
+      ...api.filter((s) => key(rootOf.get(s.sessionId) ?? '-') !== key(s.project?.root ?? s.cwd)).map((s) => s.sessionId),
+      ...[...rootOf.keys()].filter((id) => !listed.has(id)),
+    ];
+    if (!differ.length) break;
+  }
+  report.check('sidebar shows what the API returns', differ.length === 0, `${api.length} conversations, ${sidebar.length} projects, ${differ.length} differ${differ.length ? `: ${differ.slice(0, 8).map(short).join(', ')}` : ''}`);
 
   const files = transcripts();
   const records = readJson(path.join(home, 'worktrees.json'), {}).worktrees ?? [];

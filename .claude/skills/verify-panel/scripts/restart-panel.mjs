@@ -47,16 +47,27 @@ function startDetached(main) {
     const fd = fs.openSync(log, 'w');
     const env = cleanEnv(isLive ? {} : { AGENT_CONSOLE_HOME: home });
     if (isLive && process.env.AGENT_CONSOLE_HOME) env.AGENT_CONSOLE_HOME = home;
-    spawn(process.execPath, [main, '--no-open'], { cwd: home, detached: true, env, stdio: ['ignore', fd, fd] }).unref();
-    return;
+    const child = spawn(process.execPath, [main, '--no-open'], { cwd: home, detached: true, env, stdio: ['ignore', fd, fd] });
+    child.unref();
+    return child.pid;
   }
   const setHome = !isLive || process.env.AGENT_CONSOLE_HOME ? `set "AGENT_CONSOLE_HOME=${home}"&& ` : '';
   const command = `cmd.exe /d /s /c "${setHome}"${process.execPath}" "${main}" --no-open > "${log}" 2>&1"`;
   const script =
     '$s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; ' +
     '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:AC_COMMAND; CurrentDirectory = $env:AC_DIR; ProcessStartupInformation = $s }; ' +
-    'exit $r.ReturnValue';
-  execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, AC_COMMAND: command, AC_DIR: home }, stdio: 'ignore' });
+    '$r.ProcessId; exit $r.ReturnValue';
+  return Number(execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, AC_COMMAND: command, AC_DIR: home }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+}
+
+/** Ends what startDetached() started, also when it does not listen yet. */
+function endStarted(pid) {
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(pid);
+  } catch {
+    /* it has ended */
+  }
 }
 
 /** Removes a run's conversations and worktree records from the stopped panel's data folder. */
@@ -130,81 +141,97 @@ await runScript(async () => {
       if (f.isFile() && !fs.existsSync(path.join(kept, path.relative(dist, file)))) fs.rmSync(file, { force: true });
     }
   };
+  const dropKept = () => fs.rmSync(kept, { recursive: true, force: true });
   if (args.rebuild) {
-    fs.rmSync(kept, { recursive: true, force: true });
-    fs.cpSync(dist, kept, { recursive: true, preserveTimestamps: true });
+    // One that is already there comes from an interrupted run: then it is the good build and dist/ may be half built.
+    if (fs.existsSync(kept)) console.log('Using the build kept by an earlier, interrupted run as the previous one.');
+    else {
+      fs.rmSync(`${kept}.tmp`, { recursive: true, force: true });
+      fs.cpSync(dist, `${kept}.tmp`, { recursive: true, preserveTimestamps: true });
+      fs.renameSync(`${kept}.tmp`, kept);
+    }
     try {
-      execSync('npm run build', { cwd: checkoutOf(main), stdio: ['ignore', 'ignore', 'inherit'] });
-    } catch {
+      execSync('npm run build', { cwd: checkoutOf(main), encoding: 'utf8', stdio: 'pipe', maxBuffer: 1 << 26 });
+    } catch (e) {
+      console.error(`${e.stdout ?? ''}${e.stderr ?? ''}`.slice(-3000));
       putBack();
-      fs.rmSync(kept, { recursive: true, force: true });
+      dropKept();
       return stopWith('The build failed. The previous dist/ was put back; the panel was not restarted.');
     }
   }
 
+  let started;
   const start = async (file) => {
     if (service) execFileSync('systemctl', ['--user', 'start', SERVICE]);
-    else startDetached(file);
+    else started = startDetached(file);
     await waitForPanel(home);
   };
   const stop = async () => {
-    const now = processOnPort(port);
-    if (service) execFileSync('systemctl', ['--user', 'stop', SERVICE]);
-    else if (now && mainOf(now.command)) process.kill(now.pid);
+    try {
+      if (started) endStarted(started);
+      const now = processOnPort(port);
+      if (service) execFileSync('systemctl', ['--user', 'stop', SERVICE]);
+      else if (now && mainOf(now.command)) process.kill(now.pid);
+    } catch (e) {
+      console.error(`Stopping the panel: ${e.message}`);
+    }
     for (let i = 0; i < 40; i++) {
       if (await isPortFree(port)) return true;
       await sleep(250);
     }
     return false;
   };
+  // Plugins in the user's settings can write to a session's folder some seconds after it ended, and so re-create it.
+  const sweep = async () => {
+    if (plan && cleanupPlan(args.clean).paths.length && !(await removePaths(args.clean))) process.exitCode = 1;
+  };
 
   if (running && !(await stop())) {
     putBack();
-    return stopWith(`The panel did not stop (PID ${running.pid} still listens). Nothing was deleted.`);
+    dropKept();
+    return stopWith(`The panel did not stop (PID ${running.pid}). No conversation was deleted.`);
   }
-  let after;
+  let sessions;
   let lost;
+  let pid;
   try {
     if (plan) {
       // All of it before the start: the start-up recovery would bring back a conversation that still has a transcript.
       cleanStopped(plan);
-      if (!(await removePaths(args.clean))) process.exitCode = 1;
+      await sweep();
     }
     await start(main);
-    // Conversations that are being answered have nothing stored yet; the panel finds them some seconds after a start.
-    for (let i = 0; i < 40; i++) {
-      after = new Set((await apiGet(home, '/api/sessions')).map((s) => s.sessionId));
-      lost = before.filter((id) => !after.has(id) && !plan?.sessions.has(id));
-      if (!lost.length && i >= 4) break;
-      await sleep(500);
+    // Watched for a while: a build can also fail in its background work. And conversations that are being answered have
+    // nothing stored yet, so the panel finds them only some seconds after a start.
+    for (const end = Date.now() + 20_000; Date.now() < end; await sleep(1000)) {
+      sessions = await apiGet(home, '/api/sessions');
+      await sweep();
     }
+    const listed = new Set(sessions.map((s) => s.sessionId));
+    lost = before.filter((id) => !listed.has(id) && !plan?.sessions.has(id));
+    pid = processOnPort(port)?.pid;
+    if (!pid || pid === running?.pid) throw new Error('no new process listens');
   } catch (e) {
-    console.error(`The panel did not start: ${e.message}`);
+    console.error(`The panel did not start, or ended soon after: ${e.message}`);
     try {
       const log = path.join(home, 'panel.log');
       if (fs.existsSync(log)) fs.copyFileSync(log, `${log}.failed`);
       if (!current) throw new Error('there is no previous build');
-      await stop();
+      if (!(await stop())) throw new Error('the failed start still holds the port');
       putBack();
       await start(current);
-      fs.rmSync(kept, { recursive: true, force: true });
+      dropKept();
+      await sweep();
       return stopWith(`THE PREVIOUS BUILD RUNS AGAIN: PID ${processOnPort(port)?.pid}. Output of the failed start: ${log}.failed`);
     } catch (again) {
       const old = args.rebuild ? ` The previous dist/ is in ${kept}.` : '';
       return stopWith(`THE PANEL IS DOWN: ${again.message}.${old} Start a working build with:\nnode restart-panel.mjs --start-only --build <folder>${isLive ? '' : ` --home "${home}"`} --apply`);
     }
   }
-  if (args.rebuild) fs.rmSync(kept, { recursive: true, force: true });
-  if (plan) {
-    // Plugins in the user's settings can write to a session's folder some seconds after it ended, and so re-create it.
-    for (let i = 0; i < 15; i++) {
-      if (cleanupPlan(args.clean).paths.length && !(await removePaths(args.clean))) process.exitCode = 1;
-      await sleep(1000);
-    }
-  }
-  const listed = plan ? await apiGet(home, '/api/sessions') : [];
-  const back = listed.filter((s) => plan.sessions.has(s.sessionId) || isInside(s.cwd ?? '', plan.root)).map((s) => s.sessionId);
-  console.log(`Running: PID ${processOnPort(port)?.pid}, ${after.size} conversations, ${lost.length} lost${plan ? `, ${back.length} of the run still listed` : ''}`);
+  const back = plan ? sessions.filter((s) => plan.sessions.has(s.sessionId) || isInside(s.cwd ?? '', plan.root)) : [];
+  console.log(`Running: PID ${pid}, ${sessions.length} conversations, ${lost.length} lost${plan ? `, ${back.length} of the run still listed` : ''}`);
   if (lost.length) console.log(`Lost: ${lost.join(', ')}`);
+  if (args.rebuild && lost.length) console.log(`The previous dist/ is kept in ${kept}; delete it when it is no longer needed.`);
+  else if (args.rebuild) dropKept();
   if (lost.length || back.length) process.exitCode = 1;
 });
