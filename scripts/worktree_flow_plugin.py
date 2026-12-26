@@ -91,4 +91,4 @@ def _build_impact(paths: list[str]) -> list[str]:
 
 
 def after_finish_lines() -> list[str]:
-    return ["docs/dev/feature-flow.md, section 3 step 8, says how to remove this folder and the merged branch on GitHub."]
+    return ["docs/dev/feature-flow.md, section 3 step 8, says how to remove this folder and, if it was merged, the branch on GitHub."]
