@@ -10,6 +10,7 @@ import { UiSettingsStore } from './ui-settings.js';
 import type { AgentKind } from '../shared/types.js';
 import { buildApp, type AppDeps } from './app.js';
 import { EventBus } from './events.js';
+import { ensureLauncher } from './hook-launcher.js';
 import { runStartupRecovery } from './reconcile/startup.js';
 import { SessionQueue } from './session-queue.js';
 import { SessionMetaService, defaultSessionMetaOptions } from './session-meta.js';
@@ -123,6 +124,12 @@ export async function start(opts: { showToken?: boolean } = {}): Promise<Fastify
   const startedAtMs = Date.now();
   await app.listen({ host: '127.0.0.1', port: config.port });
   writeServerInfo(config.port);
+  // Only after listening: a second start that finds the port taken must not rewrite the running panel's launcher.
+  const launcher = ensureLauncher();
+  if (launcher.status === 'failed') console.warn(`Hook launcher was not updated: ${launcher.reason}`);
+  else if (launcher.status === 'updated' && launcher.was && launcher.was !== launcher.node) {
+    console.log(`Hook launcher now uses ${launcher.node} (was ${launcher.was})`);
+  }
   // Known worktrees are remembered at every start, before any of them is deleted.
   projects.learn(store.folders());
   const locate = (agent: AgentKind, sessionId: string, known?: string) => sessionMeta.transcriptFor(agent, sessionId, known);
