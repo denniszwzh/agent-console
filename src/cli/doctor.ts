@@ -101,6 +101,8 @@ type HookState =
 
 interface HookResult {
   state: HookState;
+  /** Every hook install writes is there, with its script. */
+  complete: boolean;
   /** At least one installed entry runs this installation through the launcher. */
   usesLauncher: boolean;
 }
@@ -127,22 +129,24 @@ function checkHooksFile(
     settings = readSettings(file);
   } catch (e) {
     const message = `${file} cannot be read: ${e instanceof Error ? e.message : String(e)}`;
-    return { state: { status: 'error', message }, usesLauncher: false };
+    return { state: { status: 'error', message }, complete: false, usesLauncher: false };
   }
   const hooks = ((settings as { hooks?: unknown }).hooks ?? {}) as Record<string, unknown>;
   const wanted = Object.entries(expected as unknown as Record<string, HookCommand>);
   const absent = wanted.filter(([ev, cmd]) => !entriesOf(hooks[ev]).some((h) => sameHook(h, cmd))).map(([ev]) => ev);
   const usesLauncher = absent.length < wanted.length;
-  const result = (state: HookState): HookResult => ({ state, usesLauncher });
-  if (absent.length > 0) {
+  const lost = scripts.filter((s) => !fs.existsSync(s));
+  const complete = absent.length === 0 && lost.length === 0;
+  const result = (state: HookState): HookResult => ({ state, complete, usesLauncher });
+  // Also beside a new entry: the client runs both.
+  const old = Object.values(hooks).some((groups) => entriesOf(groups).some(isOldCommand));
+  if (absent.length > 0 || old) {
     if (refusal !== null) return result({ status: 'missing', message: refusal });
-    const old = Object.values(hooks).some((groups) => entriesOf(groups).some(isOldCommand));
     const message = old
       ? `${where} hooks use the old command, which needs Node.js on the client's PATH`
       : `${where} hooks are not installed or point at another folder (${absent.join(', ')})`;
     return result({ status: 'missing', message, fix: 'agent-console install' });
   }
-  const lost = scripts.filter((s) => !fs.existsSync(s));
   if (lost.length > 0) {
     return result({ status: 'missing', message: `${where} hooks are installed but a hook script is missing: ${lost[0]}`, fix: 'npm run build' });
   }
@@ -320,7 +324,7 @@ export async function runDoctor(d: DoctorDeps): Promise<Check[]> {
     out.push({ id: 'codex-hooks', status: 'ok', message: 'Stop, UserPromptSubmit and Interrupt hooks are installed' });
   }
   out.push(
-    codexHooks?.state.status === 'ok'
+    codexHooks?.complete
       ? { id: 'codex-trust', status: 'action-needed', message: CODEX_TRUST_NOTICE }
       : { id: 'codex-trust', status: 'skipped', message: 'Codex hooks are not installed' },
   );

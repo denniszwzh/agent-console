@@ -1,8 +1,9 @@
 /** Doctor's test of the hook launcher: runs it the way the installed hooks do, with no Node.js on PATH. */
-import { spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { killTree } from '../agents/kill.js';
 import { claudeHook, codexHook, fileGone, launcherNodes, launcherPath, MIN_NODE_MAJOR } from '../server/hook-launcher.js';
 import type { Check } from './doctor.js';
 import type { CommandResult, Exec } from './platform.js';
@@ -15,7 +16,22 @@ const PAYLOAD = Buffer.from(`${JSON.stringify({ check: 'agent-console doctor', t
 
 const systemRoot = (): string => process.env.SystemRoot || 'C:\\Windows';
 
-export const realRunHook: RunHook = (file, args, stdin, o) =>
+/** Ends the shell and what it started. */
+function endTree(child: ChildProcess): void {
+  if (process.platform === 'win32') {
+    // killTree names taskkill without a folder, which would also run one planted in the current folder.
+    killTree(child, 'win32', (_file, args, opts, cb) => execFile(`${systemRoot()}\\System32\\taskkill.exe`, args, opts, cb));
+    return;
+  }
+  try {
+    // The child leads its own process group.
+    if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    // Already gone.
+  }
+}
+
+export const runHookWithin = (timeoutMs: number): RunHook => (file, args, stdin, o) =>
   new Promise((resolve) => {
     // Windows names are case-insensitive, so every spelling of PATH has to go.
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH'));
@@ -29,14 +45,16 @@ export const realRunHook: RunHook = (file, args, stdin, o) =>
     let timer: NodeJS.Timeout | undefined;
     try {
       // windowsHide also gives the child its own console, so the launcher's `chcp` cannot change the user's.
-      const child = spawn(file, args, { env, windowsHide: true, windowsVerbatimArguments: o?.verbatim });
+      const detached = process.platform !== 'win32';
+      const child = spawn(file, args, { env, detached, windowsHide: true, windowsVerbatimArguments: o?.verbatim });
       // Not spawn's own timeout: a grandchild can hold the pipes open after the shell was killed.
       timer = setTimeout(() => {
-        child.kill();
+        endTree(child);
+        child.stdin.destroy();
         child.stdout.destroy();
         child.stderr.destroy();
-        done(null, `timed out after ${RUN_TIMEOUT_MS / 1000} s`);
-      }, RUN_TIMEOUT_MS);
+        done(null, `timed out after ${timeoutMs / 1000} s`);
+      }, timeoutMs);
       child.stdout.setEncoding('utf8').on('data', (s: string) => (stdout += s));
       child.stderr.setEncoding('utf8').on('data', (s: string) => (stderr += s));
       child.on('error', (e) => done(null, e.message));
@@ -48,6 +66,8 @@ export const realRunHook: RunHook = (file, args, stdin, o) =>
       done(null, e instanceof Error ? e.message : String(e));
     }
   });
+
+export const realRunHook: RunHook = runHookWithin(RUN_TIMEOUT_MS);
 
 interface Shell {
   name: string;

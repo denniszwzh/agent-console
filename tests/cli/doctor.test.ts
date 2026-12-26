@@ -207,6 +207,29 @@ describe('runDoctor', () => {
     expect(get(checks, 'hook-launcher')).toMatchObject({ status: 'skipped', message: 'no hooks of this installation use the launcher' });
   });
 
+  it.each([
+    ['claude-hooks', 'Claude', OLD_CLAUDE],
+    ['codex-hooks', 'Codex', OLD_CODEX],
+  ] as const)('reports an old command left beside the new one (%s)', async (id, name, old) => {
+    const d = withClaudeHooks(deps());
+    touchScripts(...CODEX_SCRIPTS);
+    const file = id === 'claude-hooks' ? d.targets.claudeSettings : path.join(d.targets.codexDir, 'hooks.json');
+    const fresh = id === 'claude-hooks' ? hookCommands(envOf(d)) : codexHookCommands(envOf(d));
+    writeClaudeHooks(file, fresh);
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    settings.hooks.Stop.push(...group((old as Record<string, HookCommand>).Stop!));
+    fs.writeFileSync(file, JSON.stringify(settings));
+    const checks = await runDoctor(d);
+    expect(get(checks, id)).toEqual({
+      id,
+      status: 'missing',
+      message: `${name} hooks use the old command, which needs Node.js on the client's PATH`,
+      fix: 'agent-console install',
+    });
+    // The new hooks are there, so Codex still has to trust them.
+    if (id === 'codex-hooks') expect(get(checks, 'codex-trust').status).toBe('action-needed');
+  });
+
   it('names the reason instead of install when Claude Code is too old for new hooks', async () => {
     const d = deps({ exec: claudeVersion('2.1.100') });
     writeClaudeHooks(d.targets.claudeSettings, OLD_CLAUDE);

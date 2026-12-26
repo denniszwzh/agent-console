@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkLauncher, realRunHook, type RunHook } from '../../src/cli/launcher-check.js';
+import { checkLauncher, realRunHook, runHookWithin, type RunHook } from '../../src/cli/launcher-check.js';
 import type { CommandResult, Exec } from '../../src/cli/platform.js';
 import { ensureLauncher, launcherContent, launcherPath } from '../../src/server/hook-launcher.js';
 
@@ -176,6 +176,34 @@ describe('realRunHook', () => {
       ? await realRunHook(`${root}\\System32\\cmd.exe`, ['/d', '/c', 'echo %PATH%'], Buffer.alloc(0))
       : await realRunHook('/bin/sh', ['-c', 'echo "$PATH"'], Buffer.alloc(0));
     expect(r.stdout.trim()).toBe(windows ? `${root}\\System32;${root}` : '/usr/bin:/bin');
+  }, 30_000);
+
+  it('ends the whole process tree when a hook hangs', async () => {
+    const script = path.join(tmp, 'hang.js');
+    const pidFile = path.join(tmp, 'pid');
+    fs.writeFileSync(script, "require('node:fs').writeFileSync(process.argv[2], String(process.pid)); setTimeout(() => {}, 60000);");
+    // More than a pipe holds, so the write is still pending when the time runs out.
+    const input = Buffer.alloc(8 * 1024 * 1024);
+    const run = runHookWithin(3000);
+    const r = windows
+      ? await run(`${process.env.SystemRoot}\\System32\\cmd.exe`, ['/C', `""${process.execPath}" "${script}" "${pidFile}""`], input, { verbatim: true })
+      : // The second command keeps the shell from replacing itself with node.
+        await run('/bin/sh', ['-c', `'${process.execPath}' '${script}' '${pidFile}'; :`], input);
+    expect(r).toMatchObject({ code: null, stderr: 'timed out after 3 s' });
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      await vi.waitFor(() => expect(alive()).toBe(false), { timeout: 10_000, interval: 100 });
+    } finally {
+      if (alive()) process.kill(pid);
+    }
   }, 30_000);
 
   it('runs the real launcher in every shell here, and changes no file', async () => {
