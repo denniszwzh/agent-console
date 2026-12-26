@@ -35,18 +35,13 @@ export async function claudeOnPath(exec: Exec): Promise<ClaudeOnPath> {
   // No exit code means `where` timed out or did not start, so nothing is known.
   if (where.code === null) return { status: 'unreadable' };
   if (where.code !== 0) return { status: 'absent' };
-  const program = where.stdout.split(/\r?\n/).find((line) => /\.(exe|cmd)$/i.test(line));
-  if (program === undefined) return { status: 'unreadable' };
-  // `where` prints in the console code page: a non-ASCII path arrives garbled, and characters that page lacks arrive
-  // as `?`, which no Windows path contains. Neither can be started directly.
-  const direct = /\.exe$/i.test(program) && !/[^\x00-\x7f]|\?/.test(program);
-  const r = direct
-    ? await exec(program, ['--version'], { timeoutMs: VERSION_TIMEOUT_MS })
-    : // A .cmd (npm install) needs cmd.exe, which also finds an .exe by name. The command line is fixed text, so no path has to be quoted.
-      await exec(system32('cmd.exe'), ['/d', '/c', 'claude', '--version'], {
-        timeoutMs: VERSION_TIMEOUT_MS,
-        env: { NoDefaultCurrentDirectoryInExePath: '1' },
-      });
+  if (!where.stdout.split(/\r?\n/).some((line) => /\.(exe|cmd)$/i.test(line))) return { status: 'unreadable' };
+  // Never start the path `where` printed: it is in the console code page, which can turn `é` into a plain `e`.
+  // cmd.exe finds the program by name; the command line is fixed text, so no path has to be quoted.
+  const r = await exec(system32('cmd.exe'), ['/d', '/c', 'claude', '--version'], {
+    timeoutMs: VERSION_TIMEOUT_MS,
+    env: { NoDefaultCurrentDirectoryInExePath: '1' },
+  });
   const version = r.code === 0 ? parseClaudeVersion(r.stdout) : null;
   return version === null ? { status: 'unreadable' } : { status: 'ok', version };
 }

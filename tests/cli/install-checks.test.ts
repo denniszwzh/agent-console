@@ -51,31 +51,29 @@ const fake = (found: CommandResult, version: CommandResult = result('2.1.200 (Cl
   vi.fn<Exec>(async (cmd) => (isWhere(cmd) ? found : version));
 
 describe('claudeOnPath', () => {
-  it('looks on PATH only and runs an .exe directly', async () => {
-    vi.stubEnv('SystemRoot', 'D:\\Win');
-    const exec = fake(result('C:\\n\\claude\r\nC:\\b\\claude.EXE\r\nC:\\n\\claude.cmd\r\n'));
-    expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
-    expect(exec.mock.calls[0].slice(0, 2)).toEqual(['D:\\Win\\System32\\where.exe', ['$PATH:claude']]);
-    expect(exec.mock.calls[1]).toEqual(['C:\\b\\claude.EXE', ['--version'], { timeoutMs: 10000 }]);
-  });
+  // `where` prints in the console code page (`aéb` can come out as `aeb`), so its paths are never started.
+  it.each(['C:\\b\\claude.EXE', 'C:\\n\\claude.cmd', 'C:\\Users\\aeb\\claude.exe'])(
+    'looks on PATH only and reads the version by name when where prints %s',
+    async (program) => {
+      vi.stubEnv('SystemRoot', 'D:\\Win');
+      const exec = fake(result(`C:\\n\\claude\r\n${program}\r\n`));
+      expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
+      expect(exec.mock.calls).toEqual([
+        ['D:\\Win\\System32\\where.exe', ['$PATH:claude']],
+        [
+          'D:\\Win\\System32\\cmd.exe',
+          ['/d', '/c', 'claude', '--version'],
+          { timeoutMs: 10000, env: { NoDefaultCurrentDirectoryInExePath: '1' } },
+        ],
+      ]);
+    },
+  );
 
-  it('runs a .cmd through cmd.exe without searching the current folder', async () => {
+  it('falls back to C:\\Windows without SystemRoot', async () => {
     vi.stubEnv('SystemRoot', '');
-    const exec = fake(result('C:\\n\\claude\r\nC:\\n\\claude.cmd\r\nC:\\b\\claude.exe\r\n'));
-    expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
-    expect(exec.mock.calls[1]).toEqual([
-      'C:\\Windows\\System32\\cmd.exe',
-      ['/d', '/c', 'claude', '--version'],
-      { timeoutMs: 10000, env: { NoDefaultCurrentDirectoryInExePath: '1' } },
-    ]);
-  });
-
-  // Non-ASCII comes out as other bytes; characters outside the console code page come out as `?`.
-  it.each(['\uFFFDi\uFFFDT', 'a??'])('runs an .exe through cmd.exe when where garbled its path (%s)', async (name) => {
-    vi.stubEnv('SystemRoot', 'C:\\Windows');
-    const exec = fake(result(`C:\\Users\\${name}\\claude.exe\r\n`));
-    expect(await claudeOnPath(exec)).toEqual({ status: 'ok', version: '2.1.200' });
-    expect(exec.mock.calls[1].slice(0, 2)).toEqual(['C:\\Windows\\System32\\cmd.exe', ['/d', '/c', 'claude', '--version']]);
+    const exec = fake(result('C:\\b\\claude.exe\r\n'));
+    await claudeOnPath(exec);
+    expect(exec.mock.calls.map((call) => call[0])).toEqual(['C:\\Windows\\System32\\where.exe', 'C:\\Windows\\System32\\cmd.exe']);
   });
 
   it('is unreadable when where timed out or could not start', async () => {
