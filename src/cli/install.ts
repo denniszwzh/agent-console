@@ -87,16 +87,28 @@ export function hookScript(name: string): string {
   return fileURLToPath(new URL(`../hooks/${name}`, import.meta.url));
 }
 
-export function hookCommands(env: InstallEnv = defaultInstallEnv()): HookCmds {
-  const launcher = launcherPath(env.dataDir, env.windows);
-  const p = (name: string) => claudeHook(hookScript(name), launcher, { windows: env.windows });
-  return { Stop: p('claude-stop.js'), UserPromptSubmit: p('claude-prompt.js') };
+/** The script behind each hook event. */
+export const CLAUDE_SCRIPTS = { Stop: 'claude-stop.js', UserPromptSubmit: 'claude-prompt.js' } as const;
+export const CODEX_SCRIPTS = { Stop: 'codex-stop.js', UserPromptSubmit: 'codex-activity.js', Interrupt: 'codex-activity.js' } as const;
+
+/** Full paths of the hook scripts behind these events, each once. */
+export function hookScripts(events: Record<string, string>): string[] {
+  return [...new Set(Object.values(events))].map(hookScript);
 }
 
-export function codexHookCommands(env: InstallEnv = defaultInstallEnv()): CodexHookCmds {
+/** What a hook command is made of. */
+type CommandEnv = Pick<InstallEnv, 'windows' | 'dataDir'>;
+
+export function hookCommands(env: CommandEnv = defaultInstallEnv()): HookCmds {
+  const launcher = launcherPath(env.dataDir, env.windows);
+  const p = (name: string) => claudeHook(hookScript(name), launcher, { windows: env.windows });
+  return { Stop: p(CLAUDE_SCRIPTS.Stop), UserPromptSubmit: p(CLAUDE_SCRIPTS.UserPromptSubmit) };
+}
+
+export function codexHookCommands(env: CommandEnv = defaultInstallEnv()): CodexHookCmds {
   const launcher = launcherPath(env.dataDir, env.windows);
   const p = (name: string) => codexHook(hookScript(name), launcher, { windows: env.windows });
-  return { Stop: p('codex-stop.js'), UserPromptSubmit: p('codex-activity.js'), Interrupt: p('codex-activity.js') };
+  return { Stop: p(CODEX_SCRIPTS.Stop), UserPromptSubmit: p(CODEX_SCRIPTS.UserPromptSubmit), Interrupt: p(CODEX_SCRIPTS.Interrupt) };
 }
 
 export const CODEX_TRUST_NOTICE =
@@ -137,7 +149,7 @@ export async function runInstall(
   assertRecognisable(codexCmds);
   const codex = fs.existsSync(t.codexDir);
   const skipCodex = () => log(`Skipping Codex: ${t.codexDir} does not exist.`);
-  const scripts = ['claude-stop.js', 'claude-prompt.js', 'codex-stop.js', 'codex-activity.js'].map(hookScript);
+  const scripts = [...hookScripts(CLAUDE_SCRIPTS), ...hookScripts(CODEX_SCRIPTS)];
   const pathProblem = hookPathProblem([launcherPath(env.dataDir, env.windows), ...scripts], env.windows);
   if (pathProblem !== null) {
     log(pathProblem);
