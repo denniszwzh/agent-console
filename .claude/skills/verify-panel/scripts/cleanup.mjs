@@ -10,7 +10,7 @@ await runScript(async () => {
   if (runs.length === 0) console.log('Nothing to clean up.');
   for (const name of runs) {
     if (apply) await removeRun(name);
-    else printPlan(name, cleanupPlan(name));
+    else printPlan(cleanupPlan(name));
   }
-  if (runs.length && !apply) console.log('\nNothing was removed. Stop runs that are still going, then add --apply.');
+  if (runs.length && !apply) console.log('\nNothing was removed; add --apply to do it. Runs that are still going, or held by the live panel, stay.');
 });

@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error plain ESM script without type declarations
-import { copyData, restartDifferences } from '../../.claude/skills/verify-panel/scripts/data-copy.mjs';
+import { backupData, copyData, restartDifferences } from '../../.claude/skills/verify-panel/scripts/data-copy.mjs';
 // @ts-expect-error plain ESM script without type declarations
-import { CLAUDE_HOME, LIVE_HOME, REPO, cleanEnv } from '../../.claude/skills/verify-panel/scripts/panel.mjs';
+import { CLAUDE_HOME, CODEX_HOME, LIVE_HOME, REPO, Report, cleanEnv } from '../../.claude/skills/verify-panel/scripts/panel.mjs';
 // @ts-expect-error plain ESM script without type declarations
 import { Run, cleanupPlan, hookSettings, removeRun } from '../../.claude/skills/verify-panel/scripts/runs.mjs';
 // @ts-expect-error plain ESM script without type declarations
@@ -61,7 +61,85 @@ describe('verify-panel: expected project of a start folder', () => {
   });
 });
 
+describe('verify-panel: backup', () => {
+  it('leaves out secrets, and shares the space of files that did not change', async () => {
+    const home = path.join(dir, 'home');
+    for (const f of ['token', 'auth.json', 'sessions.json', 'server.json', 'panel.log', 'tls/key.pem']) write(path.join(home, f), 'secret');
+    for (const f of ['units/u1.json', 'units/u2.json', 'config.json']) write(path.join(home, f), { v: 1 });
+
+    const first = await backupData(home, new Date(2026, 0, 2, 3, 4, 5));
+    expect(path.basename(first.folder)).toBe('home-backup-20260102-030405');
+    expect((fs.readdirSync(first.folder, { recursive: true }) as string[]).map((f) => f.replaceAll('\\', '/')).sort()).toEqual(['config.json', 'units', 'units/u1.json', 'units/u2.json']);
+
+    write(path.join(home, 'units/u2.json'), { v: 'changed' });
+    const second = await backupData(home, new Date(2026, 0, 3));
+    expect(second.older).toEqual([first.folder]);
+    const inode = (folder: string, f: string) => fs.statSync(path.join(folder, f), { bigint: true }).ino;
+    expect(inode(second.folder, 'units/u1.json')).toBe(inode(first.folder, 'units/u1.json'));
+    // Never shared with the panel's own file, which would change the backup with it.
+    expect(inode(second.folder, 'units/u1.json')).not.toBe(inode(home, 'units/u1.json'));
+
+    fs.rmSync(first.folder, { recursive: true });
+    expect(['u1', 'u2'].map((u) => fs.readFileSync(path.join(second.folder, `units/${u}.json`), 'utf8'))).toEqual(['{"v":1}', '{"v":"changed"}']);
+  });
+});
+
+describe('verify-panel: results', () => {
+  it('tells a timeout from a failed check', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const code = process.exitCode;
+    const exit = (...errors: Error[]) => {
+      const report = new Report('test');
+      for (const e of errors) report.error('x', e);
+      report.finish('-');
+      return process.exitCode;
+    };
+    try {
+      expect(exit()).toBe(0);
+      expect(exit(new Error('locator.click: Timeout 30000ms exceeded.'))).toBe(3);
+      expect(exit(new Error('no answer within 120 seconds'))).toBe(3);
+      expect(exit(new Error('no answer within 120 seconds'), new Error('broken'))).toBe(1);
+    } finally {
+      process.exitCode = code;
+      log.mockRestore();
+    }
+  });
+});
+
 describe('verify-panel: cleanup', () => {
+  it('selects Codex conversations by id, with their threads, and only when they ran inside the run', () => {
+    const run = new Run('live');
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const rollout = (n: number, cwd: string) => write(path.join(CODEX_HOME, 'sessions', '2026', `rollout-2026-01-01T00-00-00-${id(n)}.jsonl`), { payload: { id: id(n), cwd } });
+    const unit = path.join(LIVE_HOME, 'units', 'codex.json');
+    try {
+      run.addSession(id(1));
+      run.addSession(id(4));
+      write(unit, { id: 'codex', sessionId: id(1), cwd: run.repo, threads: [{ sessionId: id(2) }, {}] });
+      rollout(1, run.repo);
+      rollout(2, run.repo);
+      rollout(3, run.repo); // not started by the run
+      rollout(4, dir); // elsewhere
+      expect(cleanupPlan(run.name).codex.sort()).toEqual([id(1), id(2)]);
+    } finally {
+      for (const p of [run.root, unit, path.join(CODEX_HOME, 'sessions')]) fs.rmSync(p, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a run that is still going', async () => {
+    const run = new Run('trial');
+    try {
+      write(path.join(run.root, 'pid'), String(process.ppid));
+      expect(await removeRun(run.name)).toBe(false);
+      expect(fs.existsSync(run.root)).toBe(true);
+      // Long without a sign of life: the id belongs to another program now.
+      fs.utimesSync(path.join(run.root, 'pid'), 0, 0);
+      expect(await removeRun(run.name)).toBe(true);
+    } finally {
+      fs.rmSync(run.root, { recursive: true, force: true });
+    }
+  });
+
   it('removes only the conversations the run started, and refuses while the live panel holds its conversations', async () => {
     const run = new Run('live');
     const other = new Run('live');

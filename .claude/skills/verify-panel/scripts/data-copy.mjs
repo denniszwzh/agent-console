@@ -1,11 +1,13 @@
 // Step 1: a trial panel on a copy of the conversations, to see what the build does to existing data.
 //
-// Usage: node data-copy.mjs [--build <folder with dist/>] [--port 4398] [--check <file.mjs>] [--browser msedge|chrome] [--names]
+// Usage: node data-copy.mjs [--build <folder with dist/>] [--port 4398] [--check <file.mjs> [--check-only]]
+//                           [--browser msedge|chrome] [--names]
 //   --build: the version to test (default: this repository). --check: the feature's own check, see SKILL.md.
+//   --check-only: skip the general checks, while developing.
 //   --names: print folders in failures; keep that output private.
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIVE_HOME, REPO, Report, TrialPanel, apiGet, openPanel, preflight, runScript, openSession, parseArgs, fail, readJson, readSidebar, runFeatureCheck, skipTour, sleep } from './panel.mjs';
+import { CHECK_ARGS, LIVE_HOME, REPO, Report, TrialPanel, apiGet, openPanel, preflight, runScript, openSession, parseArgs, fail, readJson, readSidebar, requireCheck, runFeatureCheck, skipTour, sleep } from './panel.mjs';
 import { Run, removeRun } from './runs.mjs';
 import { checkGrouping, checkOpening, checkProblems, short } from './view-checks.mjs';
 
@@ -14,27 +16,77 @@ export const COPIED = ['units', 'units-index.json', 'ui-settings.json', 'worktre
 /** Settings that would open the live port or the remote entry. */
 const LIVE_ONLY_SETTINGS = ['port', 'remote'];
 
-export async function copyData(from, to, port) {
-  if (path.resolve(from) === path.resolve(to)) throw new Error('the copy must be another folder');
-  fs.mkdirSync(to, { recursive: true });
-  for (const name of COPIED) {
+/**
+ * Copies the data files. Times are kept: the index of the conversations is checked against them. A file that `linkTo`
+ * already has, unchanged, becomes a second name of that file instead of a second copy.
+ */
+async function copyFiles(from, to, names, linkTo) {
+  fs.mkdirSync(to, { recursive: true, mode: 0o700 });
+  const files = [];
+  for (const name of names) {
     const src = path.join(from, name);
     if (!fs.existsSync(src)) continue;
-    if (!fs.statSync(src).isDirectory()) {
-      fs.cpSync(src, path.join(to, name), { preserveTimestamps: true });
-      continue;
+    if (!fs.statSync(src).isDirectory()) files.push(name);
+    else {
+      fs.mkdirSync(path.join(to, name));
+      files.push(...fs.readdirSync(src).filter((n) => n.endsWith('.json')).map((n) => path.join(name, n)));
     }
-    fs.mkdirSync(path.join(to, name));
-    const files = fs.readdirSync(src).filter((n) => n.endsWith('.json'));
-    // Times are kept: the index of the conversations is checked against them.
-    const copyNext = async () => {
-      for (let f = files.pop(); f; f = files.pop()) await fs.promises.cp(path.join(src, f), path.join(to, name, f), { preserveTimestamps: true });
-    };
-    await Promise.all(Array.from({ length: 16 }, copyNext));
   }
+  const total = files.length;
+  let copied = 0;
+  const copyNext = async () => {
+    for (let f = files.pop(); f; f = files.pop()) {
+      let now = await fs.promises.stat(path.join(from, f));
+      const old = linkTo && (await fs.promises.stat(path.join(linkTo, f)).catch(() => null));
+      if (old && old.size === now.size && Math.abs(old.mtimeMs - now.mtimeMs) < 2) {
+        await fs.promises.link(path.join(linkTo, f), path.join(to, f));
+        continue;
+      }
+      // The running panel can replace the file meanwhile: content and time must belong together.
+      for (let before; !before || before.mtimeMs !== now.mtimeMs || before.size !== now.size; ) {
+        before = now;
+        await fs.promises.copyFile(path.join(from, f), path.join(to, f));
+        now = await fs.promises.stat(path.join(from, f));
+      }
+      await fs.promises.utimes(path.join(to, f), now.atime, now.mtime);
+      copied += now.size;
+    }
+  };
+  await Promise.all(Array.from({ length: 16 }, copyNext));
+  return { total, copied };
+}
+
+export async function copyData(from, to, port) {
+  if (path.resolve(from) === path.resolve(to)) throw new Error('the copy must be another folder');
+  await copyFiles(from, to, COPIED);
   const config = readJson(path.join(from, 'config.json'), {});
   for (const k of LIVE_ONLY_SETTINGS) delete config[k];
   fs.writeFileSync(path.join(to, 'config.json'), JSON.stringify({ ...config, port }));
+}
+
+/**
+ * Backs the conversations and settings of a data folder up, next to it, without token, passwords, sign-in sessions and
+ * certificates. Files that did not change since the newest backup share its space; each backup can still be deleted
+ * on its own.
+ */
+export async function backupData(home, now = new Date()) {
+  const base = `${path.basename(home)}-backup-`;
+  const parent = path.dirname(home);
+  const older = fs.readdirSync(parent).filter((n) => n.startsWith(base) && !n.endsWith('.tmp') && fs.existsSync(path.join(parent, n, 'units'))).sort();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const folder = path.join(parent, base + stamp);
+  // Under another name until it is complete, so that a half backup never looks like one.
+  let result;
+  try {
+    result = await copyFiles(home, `${folder}.tmp`, [...COPIED, 'config.json'], older.length ? path.join(parent, older.at(-1)) : undefined);
+    fs.renameSync(`${folder}.tmp`, folder);
+  } catch (e) {
+    fs.rmSync(`${folder}.tmp`, { recursive: true, force: true });
+    throw e;
+  }
+  const unfinished = fs.readdirSync(parent).filter((n) => n.startsWith(base) && n.endsWith('.tmp')).map((n) => path.join(parent, n));
+  return { unfinished, folder, older: older.map((n) => path.join(parent, n)), ...result };
 }
 
 /** What decides the place of each conversation, and which ones are being answered now. */
@@ -132,7 +184,7 @@ async function checkDamage(trial, run, before, several, options, report) {
     report.check('damaged files: the affected conversations open', true);
     checkProblems(panel, report);
   } catch (e) {
-    report.check('damaged files', false, e.message.slice(0, 300));
+    report.error('damaged files', e);
   } finally {
     await panel.close();
   }
@@ -155,8 +207,10 @@ async function checkReadOnly(trial, panel, sidebar, report) {
 let started = 0;
 
 async function main() {
-  const args = parseArgs({ build: REPO, port: '4398', check: '', browser: 'msedge', names: false });
+  const args = parseArgs({ build: REPO, port: '4398', ...CHECK_ARGS, browser: 'msedge', names: false });
   if (!fs.existsSync(path.join(LIVE_HOME, 'units'))) fail(`No conversations in ${LIVE_HOME}.`);
+  requireCheck(args);
+  const checkOnly = args['check-only'];
   await preflight(args);
   const report = new Report('data copy');
   const run = new Run('copy');
@@ -173,34 +227,37 @@ async function main() {
     await checkReadOnly(trial, panel, await readSidebar(panel.page), report);
     // Before the sidebar is read: a conversation that changes from here on may move.
     const stateBefore = await state(panel);
-    const sidebar = await checkGrouping(panel, run.home, report, args);
-    await compareWithLive(sidebar, report, args.names);
-    await checkOpening(panel, sidebar, report);
-    const several = [];
-    for (const id of ids(sidebar)) {
-      const units = await panel.units(id);
-      if (units.length > 1) several.push([id, units]);
-      if (several.length === 2) break;
+    const sidebar = checkOnly ? await readSidebar(panel.page) : await checkGrouping(panel, run.home, report, args);
+    if (!checkOnly) {
+      await compareWithLive(sidebar, report, args.names);
+      await checkOpening(panel, sidebar, report);
     }
     await runFeatureCheck(args.check, { page: panel.page, panel, sidebar, report, readSidebar, openSession });
     checkProblems(panel, report);
-    await panel.close();
-
-    await trial.restart();
-    panel = await openPanel(run.home, options);
-    await checkRestart(panel, sidebar, stateBefore, report);
-    checkProblems(panel, report);
-    await panel.close();
-    await checkDamage(trial, run, ids(sidebar), several, options, report);
+    if (!checkOnly) {
+      const several = [];
+      for (const id of ids(sidebar)) {
+        const units = await panel.units(id);
+        if (units.length > 1) several.push([id, units]);
+        if (several.length === 2) break;
+      }
+      await panel.close();
+      await trial.restart();
+      panel = await openPanel(run.home, options);
+      await checkRestart(panel, sidebar, stateBefore, report);
+      checkProblems(panel, report);
+      await panel.close();
+      await checkDamage(trial, run, ids(sidebar), several, options, report);
+    }
   } catch (e) {
-    report.check('run finished', false, e.message.slice(0, 400));
+    report.error('run finished', e);
   } finally {
     await panel?.close().catch(() => undefined);
     await trial.stop();
     report.check('live settings and token are untouched', fingerprint() === live);
     report.check('the copy is deleted', await removeRun(run.name));
   }
-  report.finish('new turns, hooks, answers from a real agent, Codex runs, the remote entry, Claude Desktop, long use.');
+  report.finish('new turns, hooks, answers from a real agent, Codex runs, the remote entry, Claude Desktop, long use.', { checkOnly });
 }
 
 if (process.argv[1] && path.basename(process.argv[1]) === 'data-copy.mjs') await runScript(main);
