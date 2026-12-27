@@ -169,6 +169,26 @@ describe('NodeWatch', () => {
     expect(stat).toHaveBeenCalledTimes(2);
   });
 
+  it('ignores a check that was still waiting for the disk when it was stopped', async () => {
+    let gone!: () => void;
+    const stat = vi.fn(() => new Promise<unknown>((_, reject) => (gone = () => reject(fail('ENOENT')))));
+    const startsAtLogin = vi.fn(() => true);
+    const bus = new EventBus();
+    const events: ServerEvent[] = [];
+    bus.subscribe((e) => events.push(e));
+    const w = new NodeWatch({ bus, locations: [NODE], stat, startsAtLogin });
+    const first = w.check();
+    gone();
+    await first;
+    const second = w.check(); // The second miss, which would say moved.
+    w.stop();
+    gone();
+    await second;
+    expect(w.status()).toEqual({ moved: false, startsAtLogin: false });
+    expect(startsAtLogin).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+  });
+
   it('does not start a check while the last one has not returned', async () => {
     vi.useFakeTimers();
     let answer!: () => void;

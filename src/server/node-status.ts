@@ -21,6 +21,8 @@ export class NodeWatch {
   private readonly stat: (file: string) => Promise<unknown>;
   private current: NodeStatus = { moved: false, startsAtLogin: false };
   private misses = 0;
+  /** Counts stop() calls, so that a check which was waiting for the disk then is dropped. */
+  private stops = 0;
   private pending: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
 
@@ -57,12 +59,15 @@ export class NodeWatch {
   }
 
   stop(): void {
+    this.stops += 1;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
 
   private async look(): Promise<void> {
+    const stops = this.stops;
     const states = await Promise.all(this.locations.map((file) => fileState(file, this.stat)));
+    if (stops !== this.stops) return;
     if (states.includes('present')) {
       this.misses = 0;
       this.change(false);

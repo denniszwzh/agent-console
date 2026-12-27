@@ -181,7 +181,8 @@ longer there (an upgrade, a version manager, a renamed folder). On the computer 
    it first, then open another new terminal. Use this terminal for the next steps: an old one can still point at the
    old Node.js.
 2. If `agent-console` is no longer found (the global command can move with Node.js), run `npm install -g .` in the
-   Agent Console folder, or on Ubuntu with a system Node.js run `./scripts/install.sh` again.
+   Agent Console folder, or on Ubuntu with a system Node.js run
+   `./scripts/install.sh --no-hooks --no-remote --no-autostart` again.
 3. If you set up start at login, point it at the new Node.js (on Ubuntu it also records this terminal's `PATH`):
 
    ```
@@ -190,7 +191,8 @@ longer there (an upgrade, a version manager, a renamed folder). On the computer 
 
    It shows the start-at-login file and asks `Apply? (y/N)`: answer `y`. The two `--no-` options leave your hooks and
    remote access as they are. (The `agent-console setup --autostart` in the notice works too, but it also goes through
-   the hooks and remote access, and may ask about them.)
+   the hooks and remote access, and may ask about them.) If it prints `Start at login: already set up.` and asks
+   nothing, the entry is already right: go on to the next step.
 4. Stop Agent Console and start it again:
    - Windows: close its window (or press Ctrl+C in the terminal it runs in), then run `agent-console`.
    - Ubuntu with start at login: `systemctl --user restart agent-console`

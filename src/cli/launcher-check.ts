@@ -19,6 +19,8 @@ const systemRoot = (): string => process.env.SystemRoot || 'C:\\Windows';
 /** Ends the shell and what it started. */
 function endTree(child: ChildProcess): void {
   if (process.platform === 'win32') {
+    // Once the shell has ended, its pid may belong to another process.
+    if (child.exitCode !== null || child.signalCode !== null) return;
     // killTree names taskkill without a folder, which would also run one planted in the current folder.
     killTree(child, 'win32', (_file, args, opts, cb) => execFile(`${systemRoot()}\\System32\\taskkill.exe`, args, opts, cb));
     return;
