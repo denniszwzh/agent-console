@@ -18,7 +18,9 @@ gives it the hook script to run:
 
 The launcher holds the path of the Node.js that last ran the panel or `install`. If that is gone, it uses the `node` on
 `PATH`, and without one it exits silently. The panel rewrites it at every start when something changed; a hook that
-runs at the very moment of a rewrite can be missed. The read-only guard of the forks does not use the launcher (see
+runs at the very moment of a rewrite can be missed. On Windows, when a session's folder is a network path
+(`\\server\share\...`), `cmd.exe` adds a warning that UNC paths are not supported to the hook's error output; the event
+is still delivered. The read-only guard of the forks does not use the launcher (see
 [Security](security.md#read-only-forks)).
 
 ## Hook time budget

@@ -173,7 +173,9 @@ describe('runInstall / runUninstall and the hook launcher (temp dirs only)', () 
       const e = env({ windows: true, dataDir: bad, ensureLauncher: ensure, exec });
       const refused = await runInstall(t, confirm, (s) => logs.push(s), e);
       expect(refused.map((r) => r.agent)).toEqual(['claude', 'codex']);
-      expect(refused[0].reason).toContain('cannot pass on (^)');
+      expect(refused[0].reason).toBe(
+        `Hooks were not changed: the path ${launcherPath(bad, true)} contains characters that Windows shells cannot pass on (^). Move the folder, or set AGENT_CONSOLE_HOME to another one.`,
+      );
       expect(refused[1].reason).toBe(refused[0].reason);
       expect(logs).toEqual([refused[0].reason]);
       expect(confirm).not.toHaveBeenCalled();
@@ -185,13 +187,19 @@ describe('runInstall / runUninstall and the hook launcher (temp dirs only)', () 
     });
 
     it.each([
-      ['2.1.138 (Claude Code)', 'Claude Code 2.1.138 is too old'],
-      ['garbage', 'version could not be read'],
+      [
+        '2.1.138 (Claude Code)',
+        'Claude hooks were not changed: Claude Code 2.1.138 is too old; update it to 2.1.139 or newer, then run agent-console install again.',
+      ],
+      [
+        'garbage',
+        'Claude hooks were not changed: the Claude Code version could not be read; check that "claude --version" works, then run agent-console install again.',
+      ],
     ])('claude printing %s: Claude settings stay, Codex goes on', async (printed, reason) => {
       const logs: string[] = [];
       const e = env({ windows: true, exec: claudeVersion(printed) });
       const refused = await runInstall(t, async () => true, (s) => logs.push(s), e);
-      expect(refused).toEqual([{ agent: 'claude', reason: expect.stringContaining(reason) }]);
+      expect(refused).toEqual([{ agent: 'claude', reason }]);
       expect(logs).toContain(refused[0].reason);
       expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(orig);
       expect(fs.readFileSync(hooksFile, 'utf8')).toContain('codex-stop.js');

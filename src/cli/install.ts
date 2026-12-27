@@ -152,10 +152,11 @@ export async function runInstall(
   const scripts = [...hookScripts(CLAUDE_SCRIPTS), ...hookScripts(CODEX_SCRIPTS)];
   const pathProblem = hookPathProblem([launcherPath(env.dataDir, env.windows), ...scripts], env.windows);
   if (pathProblem !== null) {
-    log(pathProblem);
+    const reason = `Hooks were not changed: ${pathProblem}`;
+    log(reason);
     if (!codex) skipCodex();
     const agents = codex ? (['claude', 'codex'] as const) : (['claude'] as const);
-    return agents.map((agent) => ({ agent, reason: pathProblem }));
+    return agents.map((agent) => ({ agent, reason }));
   }
   const refused: Refusal[] = [];
   // The launcher must be there before a settings file points at it.
@@ -166,8 +167,9 @@ export async function runInstall(
   const claude = env.windows ? await claudeOnPath(env.exec) : null;
   const claudeProblem = claude && claudeHookProblem(claude);
   if (claudeProblem) {
-    log(claudeProblem);
-    refused.push({ agent: 'claude', reason: claudeProblem });
+    const reason = `Claude hooks were not changed: ${claudeProblem}`;
+    log(reason);
+    refused.push({ agent: 'claude', reason });
   } else {
     if (claude?.status === 'absent') {
       log(`Claude Code was not found on PATH; its hooks need version ${MIN_HOOK_VERSION} or newer.`);

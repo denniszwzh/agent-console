@@ -364,7 +364,7 @@ Only the user can do these; give the exact command or instruction and wait for t
 | --- | --- |
 | `platform` | Windows, Linux, WSL or other. Always `ok`; for WSL it notes that remote access and start at login are unsupported. |
 | `node` | Node.js 22 or newer. `error` when older: install Node.js 22 or newer. |
-| `claude-cli` | `claude` on PATH. `skipped` when only `codex` is installed; `missing` when neither is installed: install Claude Code or Codex. |
+| `claude-cli` | `claude` on PATH. `skipped` when only `codex` is installed; `missing` when neither is installed: install Claude Code or Codex. It does not check the version that questions in the panel need (2.1.295 or newer); the panel says so when you ask. |
 | `codex-cli` | `codex` on PATH. `skipped` when not installed. |
 | `claude-hooks` | The Stop and UserPromptSubmit hooks in `~/.claude/settings.json`. `missing` with fix `agent-console install` when absent, pointing at another folder, or still the old `node ...` command; when `install` would refuse to write them, the message gives that reason and no fix. Fix `npm run build` when a hook script is missing. On Windows `action-needed` when the hooks are installed but Claude Code is older than 2.1.139. `error` when the file cannot be read. `skipped` without Claude Code. |
 | `codex-hooks` | The Stop, UserPromptSubmit and Interrupt hooks in `~/.codex/hooks.json`. Same statuses and fixes as `claude-hooks`, without the Claude Code version. `skipped` when `~/.codex` does not exist (run Codex once first). |

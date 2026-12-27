@@ -141,7 +141,7 @@ function checkHooksFile(
   // Also beside a new entry: the client runs both.
   const old = Object.values(hooks).some((groups) => entriesOf(groups).some(isOldCommand));
   if (absent.length > 0 || old) {
-    if (refusal !== null) return result({ status: 'missing', message: refusal });
+    if (refusal !== null) return result({ status: 'missing', message: `${where} hooks cannot be installed: ${refusal}` });
     const message = old
       ? `${where} hooks use the old command, which needs Node.js on the client's PATH`
       : `${where} hooks are not installed or point at another folder (${absent.join(', ')})`;

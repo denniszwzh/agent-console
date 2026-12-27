@@ -31,11 +31,11 @@ describe('hookPathProblem', () => {
 
   it('suggests moving the install folder, or the data folder for the launcher', () => {
     expect(hookPathProblem([script('a%b^c')], true)).toBe(
-      `Hooks were not changed: the path ${script('a%b^c')} contains characters that Windows shells cannot pass on (% ^). Move the Agent Console folder.`,
+      `the path ${script('a%b^c')} contains characters that Windows shells cannot pass on (% ^). Move the Agent Console folder.`,
     );
     const launcher = 'C:\\d$\\bin\\hook.cmd';
     expect(hookPathProblem([launcher, script('ok')], true)).toBe(
-      `Hooks were not changed: the path ${launcher} contains characters that Windows shells cannot pass on ($). Move the folder, or set AGENT_CONSOLE_HOME to another one.`,
+      `the path ${launcher} contains characters that Windows shells cannot pass on ($). Move the folder, or set AGENT_CONSOLE_HOME to another one.`,
     );
   });
 });
@@ -101,10 +101,10 @@ describe('claudeOnPath', () => {
 describe('claudeHookProblem', () => {
   it('names a version that is too old or cannot be read', () => {
     expect(claudeHookProblem({ status: 'ok', version: '2.1.138' })).toBe(
-      'Claude hooks were not changed: Claude Code 2.1.138 is too old; update it to 2.1.139 or newer, then run agent-console install again.',
+      'Claude Code 2.1.138 is too old; update it to 2.1.139 or newer, then run agent-console install again.',
     );
     expect(claudeHookProblem({ status: 'unreadable' })).toBe(
-      'Claude hooks were not changed: the Claude Code version could not be read; check that "claude --version" works, then run agent-console install again.',
+      'the Claude Code version could not be read; check that "claude --version" works, then run agent-console install again.',
     );
     expect(claudeHookProblem({ status: 'ok', version: '2.1.139' })).toBeNull();
     expect(claudeHookProblem({ status: 'absent' })).toBeNull();

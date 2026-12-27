@@ -236,7 +236,9 @@ describe('runDoctor', () => {
     writeClaudeHooks(path.join(d.targets.codexDir, 'hooks.json'), OLD_CODEX);
     const checks = await runDoctor(d);
     const claude = get(checks, 'claude-hooks');
-    expect(claude.message).toContain('Claude Code 2.1.100 is too old; update it to 2.1.139 or newer');
+    expect(claude.message).toBe(
+      'Claude hooks cannot be installed: Claude Code 2.1.100 is too old; update it to 2.1.139 or newer, then run agent-console install again.',
+    );
     expect(claude).not.toHaveProperty('fix');
     // Codex does not care about the Claude Code version.
     expect(get(checks, 'codex-hooks').fix).toBe('agent-console install');
@@ -247,8 +249,10 @@ describe('runDoctor', () => {
     writeClaudeHooks(d.targets.claudeSettings, OLD_CLAUDE);
     writeClaudeHooks(path.join(d.targets.codexDir, 'hooks.json'), OLD_CODEX);
     const checks = await runDoctor(d);
-    for (const id of ['claude-hooks', 'codex-hooks'] as const) {
-      expect(get(checks, id).message).toContain('cannot pass on (%)');
+    for (const [id, name] of [['claude-hooks', 'Claude'], ['codex-hooks', 'Codex']] as const) {
+      expect(get(checks, id).message).toBe(
+        `${name} hooks cannot be installed: the path ${launcherPath(d.dataDir, true)} contains characters that Windows shells cannot pass on (%). Move the folder, or set AGENT_CONSOLE_HOME to another one.`,
+      );
       expect(get(checks, id)).not.toHaveProperty('fix');
     }
   });

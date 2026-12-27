@@ -9,6 +9,7 @@ const ALWAYS_UNSAFE = /[\^%$`“”„]/g;
 // These only split a path that reaches the shell unquoted, which happens when it has no space or tab.
 const UNSAFE_UNQUOTED = /[&();,=]/g;
 
+/** The reason and the remedy only: the caller says what was not done. */
 export function hookPathProblem(paths: string[], windows: boolean): string | null {
   if (!windows) return null;
   for (const p of paths) {
@@ -18,7 +19,7 @@ export function hookPathProblem(paths: string[], windows: boolean): string | nul
     const remedy = /[\\/]bin[\\/]hook\.cmd$/i.test(p)
       ? 'Move the folder, or set AGENT_CONSOLE_HOME to another one.'
       : 'Move the Agent Console folder.';
-    return `Hooks were not changed: the path ${p} contains characters that Windows shells cannot pass on (${[...new Set(found)].join(' ')}). ${remedy}`;
+    return `the path ${p} contains characters that Windows shells cannot pass on (${[...new Set(found)].join(' ')}). ${remedy}`;
   }
   return null;
 }
@@ -46,12 +47,13 @@ export async function claudeOnPath(exec: Exec): Promise<ClaudeOnPath> {
   return version === null ? { status: 'unreadable' } : { status: 'ok', version };
 }
 
+/** As hookPathProblem: the reason and the remedy only. */
 export function claudeHookProblem(c: ClaudeOnPath): string | null {
   if (c.status === 'unreadable') {
-    return 'Claude hooks were not changed: the Claude Code version could not be read; check that "claude --version" works, then run agent-console install again.';
+    return 'the Claude Code version could not be read; check that "claude --version" works, then run agent-console install again.';
   }
   if (c.status === 'ok' && !atLeast(c.version, MIN_HOOK_VERSION)) {
-    return `Claude hooks were not changed: Claude Code ${c.version} is too old; update it to ${MIN_HOOK_VERSION} or newer, then run agent-console install again.`;
+    return `Claude Code ${c.version} is too old; update it to ${MIN_HOOK_VERSION} or newer, then run agent-console install again.`;
   }
   return null;
 }
