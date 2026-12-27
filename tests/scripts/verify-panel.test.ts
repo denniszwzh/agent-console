@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without type declarations
 import { copyData, restartDifferences } from '../../.claude/skills/verify-panel/scripts/data-copy.mjs';
 // @ts-expect-error plain ESM script without type declarations
-import { CLAUDE_HOME, LIVE_HOME, cleanEnv } from '../../.claude/skills/verify-panel/scripts/panel.mjs';
+import { CLAUDE_HOME, LIVE_HOME, REPO, cleanEnv } from '../../.claude/skills/verify-panel/scripts/panel.mjs';
 // @ts-expect-error plain ESM script without type declarations
 import { Run, cleanupPlan, hookSettings, removeRun } from '../../.claude/skills/verify-panel/scripts/runs.mjs';
 // @ts-expect-error plain ESM script without type declarations
@@ -118,6 +118,22 @@ describe('verify-panel: hooks of the disposable conversations', () => {
     );
     const hook = (name: string) => [{ hooks: [{ type: 'command', command: 'run', args: [`${home}/bin/hook`, path.join(build, 'dist', 'hooks', name)] }] }];
     expect(await hookSettings(build, home)).toEqual({ hooks: { Stop: hook('claude-stop.js'), UserPromptSubmit: hook('claude-prompt.js') } });
+  });
+
+  // Against the real build, so a renamed or changed function of the launcher module fails here.
+  it('match what the launcher module of this build exports', async () => {
+    const home = path.join(dir, 'data');
+    const launcher = path.join(home, 'bin', process.platform === 'win32' ? 'hook.cmd' : 'hook.sh');
+    const { hooks } = await hookSettings(REPO, home);
+    for (const [event, script] of [['Stop', 'claude-stop.js'], ['UserPromptSubmit', 'claude-prompt.js']] as const) {
+      const [{ type, command, args = [] }] = hooks[event][0].hooks;
+      const line = [command, ...args].join(' ');
+      expect(type).toBe('command');
+      expect(command).not.toMatch(/^node /);
+      expect(line).toContain(launcher);
+      expect(line).toContain(path.join(REPO, 'dist', 'hooks', script));
+      expect(line).toContain('--agent-console-hook');
+    }
   });
 
   it('start node directly in a build without a launcher', async () => {

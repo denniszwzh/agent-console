@@ -13,7 +13,7 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
   unit) and `units-index.json` (a cache of the unit list, checked against each file's size and mtime at start;
   safe to delete, the next start reads every unit file again). `worktrees.json` remembers the main repository of git
   worktrees outside it, so their sessions keep their project after the folder is deleted (`src/server/worktree-registry.ts`).
-  `bin/` holds the launcher the installed hooks run to find Node.js, rewritten at each start (`src/server/hook-launcher.ts`).
+  `bin/` holds the launcher the installed hooks run to find Node.js, checked at each start and rewritten when it differs (`src/server/hook-launcher.ts`).
 - The `UserPromptSubmit` hooks (`src/hooks/claude-prompt.ts`, `src/hooks/codex-activity.ts`) add the panel's drawing
   rules (`src/shared/drawing.ts`) to a main session's context when a prompt mentions drawing. `config.json`
   `drawingHints` limits that: `"on"` (default), `"off"`, or `"skip-claude-desktop"` (leaves out Claude

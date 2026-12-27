@@ -177,17 +177,29 @@ command), do this in order:
 The panel shows **Node.js was moved or removed. Restart Agent Console.** when the Node.js it was started with is no
 longer there (an upgrade, a version manager, a renamed folder). On the computer that runs Agent Console:
 
-1. If `agent-console` is no longer found (the global command can move with Node.js), run `npm install -g .` in the
-   Agent Console folder.
-2. If you set up start at login, run `agent-console setup --autostart`, so that it points at the new Node.js.
-3. Stop Agent Console and start it again:
+1. Open a new terminal and check that `node --version` shows 22 or newer. If Node.js was removed or is older, install
+   it first, then open another new terminal. Use this terminal for the next steps: an old one can still point at the
+   old Node.js.
+2. If `agent-console` is no longer found (the global command can move with Node.js), run `npm install -g .` in the
+   Agent Console folder, or on Ubuntu with a system Node.js run `./scripts/install.sh` again.
+3. If you set up start at login, point it at the new Node.js (on Ubuntu it also records this terminal's `PATH`):
+
+   ```
+   agent-console setup --no-hooks --no-remote --autostart
+   ```
+
+   It shows the start-at-login file and asks `Apply? (y/N)`: answer `y`. The two `--no-` options leave your hooks and
+   remote access as they are. (The `agent-console setup --autostart` in the notice works too, but it also goes through
+   the hooks and remote access, and may ask about them.)
+4. Stop Agent Console and start it again:
    - Windows: close its window (or press Ctrl+C in the terminal it runs in), then run `agent-console`.
    - Ubuntu with start at login: `systemctl --user restart agent-console`
    - Otherwise: press Ctrl+C in its terminal, then run `agent-console`.
 
 The notice then goes away, and the launcher records the new Node.js. Until then the hooks use the `node` on the
 client's `PATH`, so most of the time no reply is lost and no client needs a restart. A client whose `PATH` is out of
-date skips its hooks silently; turns missed that way are
+date skips its hooks silently, and one whose `PATH` has a Node.js older than 22 loses the events without a message;
+turns missed that way are
 [recovered at the next start](how-it-works.md#turns-finished-while-agent-console-was-not-running).
 
 Hooks installed before the launcher run `node` from the client's `PATH`. To get them going again at once, restart the
