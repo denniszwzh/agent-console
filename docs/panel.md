@@ -50,6 +50,15 @@ start time. A session that has never replied is not known after a restart and sh
 turn started by another session's message or a background task shows that as its label instead of the raw message. The
 Codex hooks print nothing, so they add nothing to the model's context.
 
+## "Node.js was moved" notice
+
+A warning at the top of the conversation says **Node.js was moved or removed. Restart Agent Console.** when the
+Node.js that runs the panel is no longer on disk. It appears 30 to 60 seconds after that, on every open panel, local
+or remote, and cannot be dismissed. Until you restart, new replies may not appear and you cannot ask Claude questions.
+It goes away once the panel has been restarted, or within 30 seconds after Node.js is back in place. With start at
+login set up, the notice also asks you to run `agent-console setup --autostart` first. See
+[If Node.js moved](install.md#if-nodejs-moved).
+
 ## Session names and the quick switcher
 
 Each session is listed under the agent's own name for it. For Claude this is the last `custom-title` record in the

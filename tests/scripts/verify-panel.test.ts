@@ -7,7 +7,7 @@ import { copyData, restartDifferences } from '../../.claude/skills/verify-panel/
 // @ts-expect-error plain ESM script without type declarations
 import { CLAUDE_HOME, LIVE_HOME, cleanEnv } from '../../.claude/skills/verify-panel/scripts/panel.mjs';
 // @ts-expect-error plain ESM script without type declarations
-import { Run, cleanupPlan, removeRun } from '../../.claude/skills/verify-panel/scripts/runs.mjs';
+import { Run, cleanupPlan, hookSettings, removeRun } from '../../.claude/skills/verify-panel/scripts/runs.mjs';
 // @ts-expect-error plain ESM script without type declarations
 import { expectedRoot } from '../../.claude/skills/verify-panel/scripts/view-checks.mjs';
 
@@ -103,6 +103,27 @@ describe('verify-panel: conversations of a run', () => {
       fs.rmSync(path.dirname(users), { recursive: true, force: true });
       fs.rmSync(run.root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('verify-panel: hooks of the disposable conversations', () => {
+  it('run through the launcher of the build under test', async () => {
+    const build = path.join(dir, 'build');
+    const home = path.join(dir, 'data');
+    write(path.join(build, 'package.json'), { type: 'module' });
+    write(
+      path.join(build, 'dist', 'server', 'hook-launcher.js'),
+      `export const launcherPath = (dir) => dir + '/bin/hook';
+       export const claudeHook = (script, launcher) => ({ command: 'run', args: [launcher, script] });`,
+    );
+    const hook = (name: string) => [{ hooks: [{ type: 'command', command: 'run', args: [`${home}/bin/hook`, path.join(build, 'dist', 'hooks', name)] }] }];
+    expect(await hookSettings(build, home)).toEqual({ hooks: { Stop: hook('claude-stop.js'), UserPromptSubmit: hook('claude-prompt.js') } });
+  });
+
+  it('start node directly in a build without a launcher', async () => {
+    const build = path.join(dir, 'old-build');
+    const hook = (name: string) => [{ hooks: [{ type: 'command', command: `node "${path.join(build, 'dist', 'hooks', name)}"` }] }];
+    expect(await hookSettings(build, dir)).toEqual({ hooks: { Stop: hook('claude-stop.js'), UserPromptSubmit: hook('claude-prompt.js') } });
   });
 });
 

@@ -7,6 +7,20 @@ panel shows the reply and the files written in that turn. A question about a pas
 [read-only fork](security.md#read-only-forks) of the session, and nothing from a thread is sent back to the main
 session. The details:
 
+## How the hooks find Node.js
+
+A hook command runs a launcher script in the data folder (`bin/hook.cmd` on Windows, `bin/hook.sh` elsewhere) and
+gives it the hook script to run:
+
+- Claude Code on Windows starts `cmd.exe` directly (`command` plus `args`, no shell).
+- Codex on Windows runs a `cmd.exe /d /c call ...` command line in its shell.
+- On Ubuntu both run `/bin/sh` with the launcher.
+
+The launcher holds the path of the Node.js that last ran the panel or `install`. If that is gone, it uses the `node` on
+`PATH`, and without one it exits silently. The panel rewrites it at every start when something changed; a hook that
+runs at the very moment of a rewrite can be missed. The read-only guard of the forks does not use the launcher (see
+[Security](security.md#read-only-forks)).
+
 ## Hook time budget
 
 The hooks never break the CLI. If the server is not running they exit silently. Each hook has a hard budget of
@@ -46,7 +60,7 @@ When it ends, the server logs `Recovered N turns in M sessions from transcripts 
 
 - Window: the first run looks back 30 days. Later runs go over every turn again since the start of the previous run that
   finished (minus 5 minutes of slack), at most 30 days back, because a live hook can also fail while the server is
-  running (for example in a client started before Node.js was on its PATH). The whole time the server was down is always
+  running (for example in a client that could not find Node.js). The whole time the server was down is always
   covered, even when it was longer than 30 days. The first start after upgrading from a version that judged a session by
   its latest unit, or by the time the server was last seen running, also looks back 30 days, once.
 - Matching: every turn in the window is compared with the session's existing units one by one, so a session whose
