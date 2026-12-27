@@ -63,15 +63,23 @@ export function nodeLocations(execPath: string = process.execPath): string[] {
   return pathKey(real) === pathKey(execPath) ? [real] : [real, execPath];
 }
 
-/** True only for ENOENT / ENOTDIR; false when it cannot be told. */
-export async function fileGone(file: string): Promise<boolean> {
+/** Gone only for ENOENT / ENOTDIR; any other failure means it cannot be told. */
+export async function fileState(
+  file: string,
+  stat: (file: string) => Promise<unknown> = (f) => fs.promises.stat(f),
+): Promise<'present' | 'gone' | 'unknown'> {
   try {
-    await fs.promises.stat(file);
-    return false;
+    await stat(file);
+    return 'present';
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return code === 'ENOENT' || code === 'ENOTDIR';
+    return code === 'ENOENT' || code === 'ENOTDIR' ? 'gone' : 'unknown';
   }
+}
+
+/** True only when the file is known to be gone. */
+export async function fileGone(file: string): Promise<boolean> {
+  return (await fileState(file)) === 'gone';
 }
 
 export function launcherPath(dir: string = dataDirPath(), windows: boolean = isWindows): string {

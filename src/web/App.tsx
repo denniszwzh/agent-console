@@ -260,6 +260,8 @@ export function App() {
           if (isUiSettings(e.settings)) receiveUi(e.settings);
           return;
         }
+        // Not about a session; nothing here shows it yet.
+        if (e.type === 'node-status.updated') return;
         if (e.type === 'activity.updated') {
           schedule('activity', loadActivity);
           // Names and last-change times come with the session list.
