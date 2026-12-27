@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEvent, RunRequest } from '../../src/agents/adapter.js';
 import {
   buildClaudeArgs,
@@ -223,10 +223,42 @@ describe('createClaudeAdapter.run', () => {
 
   it('emits an error when the binary cannot be spawned', async () => {
     fake('');
-    const adapter = createClaudeAdapter({ bin: path.join(home, 'no-such-binary'), guardScript: guardStub });
-    const ev = await collect(adapter.run({ parentSessionId: 'p', fork: true, prompt: 'x', cwd: home }));
-    expect(ev[ev.length - 1].type).toBe('error');
+    const bin = path.join(home, 'no-such-binary');
+    const adapter = createClaudeAdapter({ bin, guardScript: guardStub, readVersion: supported });
+    const ev = await collect(adapter.run({ ...ask, cwd: home }));
+    expect(ev).toEqual([{ type: 'error', message: expect.stringContaining(`failed to start ${bin}: `) }]);
   });
+
+  it('emits an error when the version cannot be read because the binary is missing', async () => {
+    fake('');
+    const bin = path.join(home, 'no-such-binary');
+    const adapter = createClaudeAdapter({ bin, guardScript: guardStub });
+    const ev = await collect(adapter.run({ ...ask, cwd: home }));
+    expect(ev).toEqual([{ type: 'error', message: expect.stringContaining(`failed to start ${bin}: `) }]);
+  });
+
+  it('ends the version read when the question is cancelled', async () => {
+    const pidFile = path.join(home, 'version.pid');
+    const adapter = fake(
+      `import fs from 'node:fs';
+      if (process.argv.includes('--version')) {
+        fs.writeFileSync(${JSON.stringify(`${pidFile}.new`)}, String(process.pid));
+        fs.renameSync(${JSON.stringify(`${pidFile}.new`)}, ${JSON.stringify(pidFile)});
+        setInterval(() => {}, 1000);
+      }`,
+      { readVersion: undefined },
+    );
+    const ac = new AbortController();
+    const result = collect(adapter.run({ ...ask, cwd: home }, ac.signal));
+    // Well under the 10 s after which the version read gives up by itself.
+    await vi.waitFor(() => expect(fs.existsSync(pidFile)).toBe(true), { timeout: 8000 });
+    const cancelled = Date.now();
+    ac.abort();
+    expect(await result).toEqual([{ type: 'error', message: 'aborted' }]);
+    expect(Date.now() - cancelled).toBeLessThan(1500);
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 10_000 });
+  }, 30_000);
 
   it('takes less along when it runs in the place of a deleted worktree', async () => {
     const adapter = fake(ECHO_ARGS);
