@@ -29,12 +29,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const opts = parseArgs(process.argv.slice(2));
 
-// Isolate the guard settings file from the user's real ~/.agent-console.
+// Keep the report and anything else written out of the user's real ~/.agent-console.
 process.env.AGENT_CONSOLE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-measure-home-'));
-const { buildClaudeArgs, createClaudeAdapter } = await import(pathToFileURL(path.join(repoRoot, 'dist/agents/claude.js')).href);
+const { buildClaudeArgs, createClaudeAdapter, guardSettings } = await import(pathToFileURL(path.join(repoRoot, 'dist/agents/claude.js')).href);
 const { questionPrompt } = await import(pathToFileURL(path.join(repoRoot, 'dist/server/prompts.js')).href);
-createClaudeAdapter(); // writes guard-settings.json (throws if the guard script is missing)
-const guardSettings = path.join(process.env.AGENT_CONSOLE_HOME, 'guard-settings.json');
+createClaudeAdapter(); // throws if the guard script is missing
+const settings = guardSettings(process.execPath, path.join(repoRoot, 'dist/hooks/claude-guard.js'));
 const FORK_ENV = { AGENT_CONSOLE_FORK: '1', GIT_OPTIONAL_LOCKS: '0' };
 
 /** The argument list forks used before the hook-only guard (the baseline). */
@@ -42,10 +42,10 @@ const oldArgs = (parent) => [
   '-p', '--resume', parent, '--fork-session', '--output-format', 'stream-json', '--verbose',
   '--tools', 'Read,Grep,Glob,Bash,PowerShell',
   '--disallowedTools', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit',
-  '--strict-mcp-config', '--permission-mode', 'default', '--settings', guardSettings,
+  '--strict-mcp-config', '--permission-mode', 'default', '--settings', settings,
   '--setting-sources', 'project,local',
 ];
-const newArgs = (parent) => buildClaudeArgs({ parentSessionId: parent, fork: true, prompt: '', cwd: '.' }, guardSettings);
+const newArgs = (parent) => buildClaudeArgs({ parentSessionId: parent, fork: true, prompt: '', cwd: '.' }, settings);
 const withoutTools = (args) => {
   const i = args.indexOf('--tools');
   return i < 0 ? args : [...args.slice(0, i), ...args.slice(i + 2)];

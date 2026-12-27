@@ -3,13 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { dataDir } from '../server/paths.js';
+import { fileGone, nodeLocations } from '../server/hook-launcher.js';
 import type { AgentAdapter, AgentEvent, RunRequest } from './adapter.js';
+import { atLeast, MIN_ASK_VERSION, readClaudeVersion, type VersionRead } from './claude-version.js';
 import { killTree } from './kill.js';
 
 const STDERR_TAIL_CHARS = 2000;
 
-export function buildClaudeArgs(req: RunRequest, guardSettingsPath: string): string[] {
+export function buildClaudeArgs(req: RunRequest, settings: string): string[] {
   return [
     '-p',
     '--resume', req.parentSessionId,
@@ -22,7 +23,7 @@ export function buildClaudeArgs(req: RunRequest, guardSettingsPath: string): str
     // tool and denies anything but Read/Grep/Glob and checked shell commands.
     '--strict-mcp-config',
     '--permission-mode', 'default',
-    '--settings', guardSettingsPath,
+    '--settings', settings,
     // Skip user-level settings so the user's own hooks/plugins (e.g. SessionStart hooks that write
     // files into the cwd) never run inside a read-only fork. The --settings guard above still applies.
     // The main folder's local settings never applied in a worktree, so they stay out when it takes a deleted one's place.
@@ -78,35 +79,80 @@ export interface ClaudeAdapterOptions {
   guardScript?: string;
   /** Arguments placed before the Claude arguments (lets tests run a fake CLI through node). */
   binArgs?: string[];
+  /** Where Node.js may be, best first; defaults to the Node.js that runs this process. */
+  nodes?: string[];
+  readVersion?: (signal?: AbortSignal) => Promise<VersionRead>;
 }
 
-function writeGuardSettings(guardScript: string, folderGone = false): string {
-  // Never run a fork without its read-only hook: a missing script would make the hook fail open.
-  if (!fs.existsSync(guardScript)) throw new Error(`guard script not found: ${guardScript} (run npm run build)`);
-  const file = path.join(dataDir(), folderGone ? 'guard-settings-folder-gone.json' : 'guard-settings.json');
-  const script = path.resolve(guardScript).replace(/\\/g, '/');
-  const settings = {
+/** The --settings JSON with the read-only guard. Passed as text: a file could be changed by another panel. */
+export function guardSettings(node: string, guardScript: string, folderGone = false): string {
+  const guard = {
+    type: 'command',
+    // With `args` no shell and no PATH is involved.
+    command: node,
+    args: [guardScript, ...(folderGone ? ['folder-gone'] : [])],
+    timeout: 30,
+    // Without this a guard that cannot start or times out would let the tool run.
+    onFailure: 'block',
+  };
+  return JSON.stringify({
     // Flag settings outrank project and local settings: a repo's "disableAllHooks": true must not disable the guard.
     disableAllHooks: false,
-    hooks: {
-      // Every tool: the guard allows only the read-only tools and checked shell commands.
-      PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `node "${script}"${folderGone ? ' folder-gone' : ''}` }] }],
-    },
-  };
-  fs.writeFileSync(file, JSON.stringify(settings, null, 2));
-  return file;
+    // Every tool: the guard allows only the read-only tools and checked shell commands.
+    hooks: { PreToolUse: [{ matcher: '*', hooks: [guard] }] },
+  });
+}
+
+const guardMissing = (guardScript: string): string => `guard script not found: ${guardScript} (run npm run build)`;
+
+/** Why a question must not start Claude Code with this version read, or null. */
+function versionProblem(read: VersionRead, bin: string): string | null {
+  switch (read.status) {
+    case 'ok':
+      return atLeast(read.version, MIN_ASK_VERSION) ? null : `Update Claude Code to ${MIN_ASK_VERSION} or newer to ask questions`;
+    case 'failed':
+      return `failed to start ${bin}: ${read.message}`;
+    case 'aborted':
+      return 'aborted';
+    default:
+      return 'Could not read the Claude Code version; try again';
+  }
+}
+
+async function firstPresent(files: string[]): Promise<string | null> {
+  for (const file of files) if (!(await fileGone(file))) return file;
+  return null;
 }
 
 export function createClaudeAdapter(opts: ClaudeAdapterOptions = {}): AgentAdapter {
   const bin = opts.bin ?? 'claude';
-  const guardScript = opts.guardScript ?? fileURLToPath(new URL('../hooks/claude-guard.js', import.meta.url));
-  const guardSettingsPath = writeGuardSettings(guardScript);
-  const folderGoneSettingsPath = writeGuardSettings(guardScript, true);
+  const guardScript = path.resolve(opts.guardScript ?? fileURLToPath(new URL('../hooks/claude-guard.js', import.meta.url)));
+  if (!fs.existsSync(guardScript)) throw new Error(guardMissing(guardScript));
+  const nodes = opts.nodes ?? nodeLocations();
+  const readVersion = opts.readVersion ?? ((signal) => readClaudeVersion(bin, opts.binArgs ?? [], { signal }));
 
   return {
     kind: 'claude',
     async *run(req, signal) {
-      const args = [...(opts.binArgs ?? []), ...buildClaudeArgs(req, req.folderGone ? folderGoneSettingsPath : guardSettingsPath)];
+      // Never run a fork without its read-only guard: every check comes before Claude Code starts.
+      const node = await firstPresent(nodes);
+      if (node === null) {
+        yield { type: 'error', message: 'Node.js was moved or removed; restart Agent Console' };
+        return;
+      }
+      if (await fileGone(guardScript)) {
+        yield { type: 'error', message: guardMissing(guardScript) };
+        return;
+      }
+      // Read for every question: Claude Code can be updated or replaced while the panel runs.
+      const read = await readVersion(signal);
+      const problem = signal?.aborted ? 'aborted' : versionProblem(read, bin);
+      if (problem !== null) {
+        yield { type: 'error', message: problem };
+        return;
+      }
+
+      const args = [...(opts.binArgs ?? []), ...buildClaudeArgs(req, guardSettings(node, guardScript, req.folderGone))];
       const child = spawn(bin, args, {
         cwd: req.cwd,
         env: { ...process.env, AGENT_CONSOLE_FORK: '1', GIT_OPTIONAL_LOCKS: '0' },
