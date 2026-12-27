@@ -1,4 +1,4 @@
-import type { Anchor, FilePreview, PreviewPage, ReviewUnit, ServerEvent, SessionActivity, SessionSummary, Source, Thread } from '../shared/types.js';
+import type { Anchor, FilePreview, NodeStatus, PreviewPage, ReviewUnit, ServerEvent, SessionActivity, SessionSummary, Source, Thread } from '../shared/types.js';
 import type { UiSettings, UiSettingsPatch } from '../shared/ui-settings.js';
 import { browserHubDeps, subscribeShared } from './event-hub.js';
 
@@ -74,6 +74,7 @@ export const api = {
         !page ? '' : 'from' in page ? `&from=${page.from}` : `&until=${page.until}`
       }`,
     ),
+  nodeStatus: () => request<NodeStatus>('GET', '/api/node-status'),
   uiSettings: () => request<UiSettings>('GET', '/api/ui-settings'),
   /** A stale `revision` rejects with an ApiError of status 409 whose `data` is the server's current settings. */
   saveUiSettings: (patch: UiSettingsPatch) => request<UiSettings>('PUT', '/api/ui-settings', patch),

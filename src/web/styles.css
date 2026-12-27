@@ -2405,6 +2405,19 @@ body.reading-resizing {
 .main > .banner-responding {
   margin: 0.5rem 1.25rem;
 }
+/* Takes no height while empty; a tall notice scrolls in itself, so the conversation keeps room. */
+.node-moved-notice {
+  flex: none;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.node-moved-notice > .callout {
+  margin: 0.5rem 1.25rem;
+}
+.layout-compact .node-moved-notice > .callout {
+  margin-left: 0.5rem;
+  margin-right: 0.5rem;
+}
 .stream-content > .banner-responding {
   margin: 0.25rem 1.25rem 0.5rem;
 }

@@ -225,7 +225,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     }
   }, [latest?.id, units, applyPin]);
 
-  // Content grew (a diagram rendered, an image loaded): stay where the view was put.
+  // Content grew (a diagram rendered, an image loaded) or the view changed height (a notice above it): stay where
+  // the view was put.
   useEffect(() => {
     const content = contentRef.current;
     if (!content || typeof ResizeObserver === 'undefined') return;
@@ -236,6 +237,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
       applyPin();
     });
     ro.observe(content);
+    if (streamRef.current) ro.observe(streamRef.current);
     return () => ro.disconnect();
   }, [applyPin]);
 
