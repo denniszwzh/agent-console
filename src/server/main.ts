@@ -15,6 +15,7 @@ import { NodeWatch } from './node-status.js';
 import { runStartupRecovery } from './reconcile/startup.js';
 import { SessionQueue } from './session-queue.js';
 import { SessionMetaService, defaultSessionMetaOptions } from './session-meta.js';
+import { usePathOnlyForPrograms } from './program-lookup.js';
 import { UnitStore } from './store.js';
 import { ProjectResolver } from './project.js';
 import { WorktreeRegistry } from './worktree-registry.js';
@@ -102,6 +103,7 @@ export async function startRemote(
 
 /** Starts the server; returns the local entry's app. */
 export async function start(opts: { showToken?: boolean; startsAtLogin?: () => boolean } = {}): Promise<FastifyInstance> {
+  usePathOnlyForPrograms(); // First: before anything can start another program.
   const { config, error: configError } = readConfigFile();
   if (configError) console.warn(configError);
   const preview = resolveFilePreviewMode(config.filePreview);
