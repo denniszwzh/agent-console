@@ -5,7 +5,7 @@ import { requireNode } from '../../src/cli/require-node.js';
 
 const src = path.join(import.meta.dirname, '..', '..', 'src');
 const imports = (file: string): string[] =>
-  [...fs.readFileSync(path.join(src, file), 'utf8').matchAll(/^import\s(?:[^;]*?from\s)?'([^']+)'/gm)].map((m) => m[1]);
+  [...fs.readFileSync(path.join(src, file), 'utf8').matchAll(/^(?:import|export)\s(?:[^;'"]*?from\s)?'([^']+)'/gm)].map((m) => m[1]);
 
 describe('requireNode', () => {
   it('prints one line to stderr and exits 1 on a Node.js that is too old', () => {
@@ -22,6 +22,21 @@ describe('requireNode', () => {
       expect(error).not.toHaveBeenCalled();
       expect(exit).not.toHaveBeenCalled();
     } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('checks the running Node.js as soon as it is imported', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const exit = vi.fn();
+    vi.resetModules();
+    vi.stubGlobal('process', Object.create(process, { versions: { value: { node: '22.11.0' } }, exit: { value: exit } }));
+    try {
+      await import('../../src/cli/require-node.js');
+      expect(error).toHaveBeenCalledWith('Node.js 22.11.0 is too old; Agent Console needs 22.12 or newer');
+      expect(exit).toHaveBeenCalledWith(1);
+    } finally {
+      vi.unstubAllGlobals();
       vi.restoreAllMocks();
     }
   });
