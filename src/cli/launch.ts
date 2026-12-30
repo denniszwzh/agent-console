@@ -1,8 +1,11 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { callServer } from '../hooks/client.js';
 import { start } from '../server/main.js';
 import { dataDir, ensureToken, readConfig, readServerInfo } from '../server/paths.js';
+import { autostartFile, defaultAutostartEnv, type AutostartEnv } from './autostart.js';
+import { detectPlatform, realExec } from './platform.js';
 
 /** Longest wait for the opener command; some xdg-open setups only return when the browser exits. */
 export const OPEN_BROWSER_TIMEOUT_MS = 5_000;
@@ -49,8 +52,17 @@ export async function probeRunningConsole(): Promise<boolean> {
   return Array.isArray(await callServer('GET', '/api/activity', undefined, PROBE_TIMEOUT_MS));
 }
 
+/**
+ * Whether the start-at-login entry is there. Its content is not compared: on Windows that starts
+ * PowerShell, and writing a current entry again does no harm.
+ */
+export function startsAtLogin(env: AutostartEnv): boolean {
+  const file = autostartFile(env);
+  return file !== null && fs.existsSync(file);
+}
+
 export interface LaunchDeps {
-  start: (opts: { showToken: boolean }) => Promise<unknown>;
+  start: (opts: { showToken: boolean; startsAtLogin: () => boolean }) => Promise<unknown>;
   probe: () => Promise<boolean>;
   openBrowser: (url: string) => Promise<void> | void;
   log: (s: string) => void;
@@ -67,7 +79,7 @@ export async function launch(deps: Partial<LaunchDeps> = {}): Promise<number | n
   const d: LaunchDeps = { start, probe: probeRunningConsole, openBrowser, log: console.log, open: true, error: console.error, ...deps };
   const port = readConfig().port;
   try {
-    await d.start({ showToken: d.open });
+    await d.start({ showToken: d.open, startsAtLogin: () => startsAtLogin(defaultAutostartEnv(realExec, detectPlatform())) });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
     const info = readServerInfo();

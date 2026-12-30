@@ -148,6 +148,13 @@ export interface SessionActivity {
   prompt?: string;
 }
 
+/** Whether the Node.js the server runs on was moved or removed (GET /api/node-status). */
+export interface NodeStatus {
+  moved: boolean;
+  /** Start at login is set up, so its entry has to be written again; false while not moved. */
+  startsAtLogin: boolean;
+}
+
 /** Notification pushed over SSE (GET /api/events); clients refetch on receipt. */
 export type ServerEvent =
   /** `recovered` is set for units recreated at startup from a transcript (no notification, no auto-select). */
@@ -157,7 +164,9 @@ export type ServerEvent =
   /** Sent on the external entry only, to the streams of a session that was just signed out; the stream then ends. */
   | { type: 'auth.revoked' }
   /** Sidebar settings changed; carries the full new settings. */
-  | { type: 'ui-settings.updated'; settings: UiSettings };
+  | { type: 'ui-settings.updated'; settings: UiSettings }
+  /** The server's Node.js was moved, or is back; carries the full new status. */
+  | { type: 'node-status.updated'; status: NodeStatus };
 
 /** A file opened from a link in a reply, for the preview tab. */
 export interface FilePreview {

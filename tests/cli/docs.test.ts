@@ -15,6 +15,7 @@ const CHECK_IDS = [
   'claude-hooks',
   'codex-hooks',
   'codex-trust',
+  'hook-launcher',
   'server',
   'remote-config',
   'remote-password',

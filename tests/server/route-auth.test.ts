@@ -74,6 +74,7 @@ describe('every /api route requires the token (final review item 13)', () => {
           'POST /api/units/:id/threads',
           'POST /api/threads/:id/send',
           'GET /api/units/:id/image',
+          'GET /api/node-status',
         ]),
       );
       // The conclusion hand-back routes are gone.

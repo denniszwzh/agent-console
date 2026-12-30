@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { CLAUDE_HOME, CODEX_HOME, LIVE_HOME, cleanEnv, holdFile, holderOf, readJson, sleep } from './panel.mjs';
 
 export const RUNS = path.join(fs.realpathSync.native(os.tmpdir()), 'agent-console-verify');
@@ -92,10 +93,14 @@ export class Run {
     await Promise.allSettled([...this.#running]);
   }
 
-  #start({ id, resume, cwd = this.repo, prompt, args = [], env = {}, model, hooksFrom }) {
+  async #start({ id, resume, cwd = this.repo, prompt, args = [], env = {}, model, hooksFrom }) {
     this.addSession(id ?? resume);
     const full = ['-p', ...(resume ? ['--resume', resume] : ['--session-id', id]), '--model', model, '--strict-mcp-config', '--output-format', 'json', ...args];
-    if (hooksFrom) full.push('--setting-sources', 'project,local', '--settings', this.#hookSettings(hooksFrom));
+    if (hooksFrom) {
+      const file = path.join(this.root, 'hooks.json');
+      fs.writeFileSync(file, JSON.stringify(await hookSettings(hooksFrom, this.home)));
+      full.push('--setting-sources', 'project,local', '--settings', file);
+    }
     return new Promise((resolve, reject) => {
       const child = spawn('claude', full, { cwd, env: cleanEnv({ ...this.#panelHome(), ...env }), windowsHide: true });
       let out = '';
@@ -152,13 +157,6 @@ export class Run {
     return turn;
   }
 
-  #hookSettings(build) {
-    const file = path.join(this.root, 'hooks.json');
-    const hook = (name) => [{ hooks: [{ type: 'command', command: `node "${path.resolve(build, 'dist', 'hooks', name)}"` }] }];
-    fs.writeFileSync(file, JSON.stringify({ hooks: { Stop: hook('claude-stop.js'), UserPromptSubmit: hook('claude-prompt.js') } }));
-    return file;
-  }
-
   transcript(id) {
     for (const dir of transcriptFolders(this.root)) {
       const file = path.join(dir, `${id}.jsonl`);
@@ -166,6 +164,22 @@ export class Run {
     }
     return '';
   }
+}
+
+/**
+ * Claude settings with the two hooks of the build in `build`, run the way that build installs them. The launcher in
+ * `home` must exist before a conversation starts: the trial panel of the build writes it at its start.
+ * A build from before the launcher has no such module; its hooks start `node` from PATH.
+ */
+export async function hookSettings(build, home) {
+  const module = path.resolve(build, 'dist', 'server', 'hook-launcher.js');
+  const launcher = fs.existsSync(module) ? await import(pathToFileURL(module).href) : null;
+  const hook = (name) => {
+    const script = path.resolve(build, 'dist', 'hooks', name);
+    const command = launcher ? launcher.claudeHook(script, launcher.launcherPath(home)) : { command: `node "${script}"` };
+    return [{ hooks: [{ type: 'command', ...command }] }];
+  };
+  return { hooks: { Stop: hook('claude-stop.js'), UserPromptSubmit: hook('claude-prompt.js') } };
 }
 
 function hasTranscript(id) {

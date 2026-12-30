@@ -5,11 +5,15 @@ What a read-only fork may do, who can reach the panel, and which files it will s
 ## Read-only forks
 
 - Claude forks run with `--tools Read,Grep,Glob,Bash,PowerShell`, `--strict-mcp-config`, `--permission-mode default`,
-  `--setting-sources project,local` (your user-level hooks and plugins stay out) and a `--settings` file with a
+  `--setting-sources project,local` (your user-level hooks and plugins stay out) and `--settings` with a
   PreToolUse guard for every tool: Read, Grep and Glob are left to Claude Code's normal permission checks (so a read
   outside the project folder is refused) except UNC and device paths, which are denied; Bash and PowerShell may run
-  only a small read-only command list; every other tool is denied (the file also forces `disableAllHooks: false`, so
+  only a small read-only command list; every other tool is denied (the settings also force `disableAllHooks: false`, so
   a repository cannot switch the guard off).
+- The guard is started directly, without a shell or `PATH`, by the full path of the Node.js that runs the panel, and
+  it fails closed (`onFailure: "block"`): a guard that cannot start, crashes or times out blocks the tool. This needs
+  Claude Code 2.1.295 or newer; with an older one, and when Node.js or the guard script is gone, the question is
+  refused before Claude Code starts.
 - Forks keep the main session's tool definitions on purpose (no `--disallowedTools`): removing a tool changes the
   start of the request, so the fork could not reuse the main session's prompt cache and would pay to re-cache the
   whole conversation. `--tools` makes Claude Code refuse the other tools without changing the definitions, and the
@@ -17,12 +21,23 @@ What a read-only fork may do, who can reach the panel, and which files it will s
   guard against the real CLI (it costs real tokens).
 - Codex forks run with `-s read-only`, `--disable plugins`, `--disable apps`, `-c features.hooks=false` and every
   configured MCP server disabled by name.
+- On Windows the panel finds `claude`, `codex`, `git` and every other program it starts through `PATH` only, so a
+  `claude.exe` inside a project folder is not started in their place. For this it sets
+  `NoDefaultCurrentDirectoryInExePath` for itself at start. Codex inherits that during a question, so a command it runs
+  with `cmd.exe` needs `.\` in front of a program in the current folder (`.\tool.exe`), as PowerShell always does.
+  Claude Code sets the same variable by itself. The panel changes nothing for windows you open yourself.
 - When a conversation's git worktree was deleted, its questions run from the main repository (see [Deleted
   worktrees](how-it-works.md#deleted-worktrees)) and must not get more access than before. The guard then also refuses Read,
   Grep and Glob, which Claude Code would now allow there, and the main folder's `.claude/settings.local.json` is not loaded.
   Its `.claude/settings.json` is, with the hooks and deny rules in it; local deny rules of the deleted worktree are gone with
   it. For Codex, MCP servers configured in the main folder are disabled too.
 - Before and after every run the server fingerprints `git status`; any change shows as a warning in the turn.
+
+## Hook launcher
+
+The hooks run `bin/hook.cmd` (or `hook.sh`) from the data folder every time an agent finishes a turn or gets a prompt.
+It holds paths only, no token. Anyone who can change it could already change your agent settings or the hook scripts,
+but that is not so if you point `AGENT_CONSOLE_HOME` at a folder other people can write to: do not.
 
 ## Access and file previews
 

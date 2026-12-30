@@ -263,9 +263,14 @@ function stubClaude(cwd) {
       process.exit(0);
     }, 1500);
   `;
+  // The panel asks for the version before each question.
+  const version = `console.log('2.1.356 (Claude Code)')`;
   process.env.README_MEDIA_ANSWERS = JSON.stringify(Object.values(STORY).map((s) => [s.question, s.answer]));
   const spawn = childProcess.spawn;
-  childProcess.spawn = (command, argv, options) => (command === 'claude' ? spawn(process.execPath, ['-e', stub], { ...options, cwd }) : spawn(command, argv, options));
+  childProcess.spawn = (command, argv, options) => {
+    if (command !== 'claude') return spawn(command, argv, options);
+    return spawn(process.execPath, ['-e', argv.includes('--version') ? version : stub], { ...options, cwd });
+  };
   syncBuiltinESMExports();
 }
 

@@ -5,7 +5,7 @@ import { loadOrCreateCert } from '../server/remote/tls.js';
 import { dataDirPath } from '../server/paths.js';
 import type { CliArgs } from './args.js';
 import { autostartFile, autostartState, autostartSupported, defaultAutostartEnv, enableAutostart, type AutostartEnv } from './autostart.js';
-import { applyChange, defaultTargets, readSettings, runInstall, type InstallTargets } from './install.js';
+import { applyChange, defaultInstallEnv, defaultTargets, readSettings, runInstall, type InstallTargets, type Refusal } from './install.js';
 import { probeRunningConsole } from './launch.js';
 import { runSetPassword } from './password-cli.js';
 import { detectHostnames, detectPlatform, realExec, type Exec, type HostnameCandidates, type PlatformKind } from './platform.js';
@@ -118,13 +118,17 @@ export async function runSetup(args: CliArgs, d: SetupDeps): Promise<SetupResult
       d.log('Skipped (--no-hooks).');
       return;
     }
+    let refused: Refusal[];
     try {
-      await runInstall(d.targets, confirmFor('Hooks'), d.log);
+      const env = defaultInstallEnv({ windows: d.platform === 'windows', exec: d.exec });
+      refused = await runInstall(d.targets, confirmFor('Hooks'), d.log, env);
     } catch (e) {
       r.errors.push(`Hooks: ${message(e)}`);
       return;
     }
-    if (!noTerminal.has('Hooks') && !declined.has('Hooks')) r.done.push('Hooks are installed');
+    // A path problem refuses both agents for one reason; list it once.
+    for (const reason of new Set(refused.map((x) => x.reason))) r.todo.push({ what: reason });
+    if (refused.length === 0 && !noTerminal.has('Hooks') && !declined.has('Hooks')) r.done.push('Hooks are installed');
     let codexHooks = '';
     try {
       codexHooks = JSON.stringify(readSettings(path.join(d.targets.codexDir, 'hooks.json')));

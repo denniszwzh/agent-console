@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +12,10 @@ import {
   type CheckId,
   type DoctorDeps,
 } from '../../src/cli/doctor.js';
-import { codexHookCommands, hookCommands, CODEX_TRUST_NOTICE } from '../../src/cli/install.js';
+import { codexHookCommands, hookCommands, hookScript, CODEX_TRUST_NOTICE } from '../../src/cli/install.js';
+import type { HookCommand } from '../../src/server/hook-launcher.js';
+import { launcherContent, launcherPath } from '../../src/server/hook-launcher.js';
+import type { RunHook } from '../../src/cli/launcher-check.js';
 import type { AutostartEnv } from '../../src/cli/autostart.js';
 import type { Exec } from '../../src/cli/platform.js';
 import { loadOrCreateCert } from '../../src/server/remote/tls.js';
@@ -27,35 +31,60 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-const IDS: CheckId[] = ['platform', 'node', 'claude-cli', 'codex-cli', 'claude-hooks', 'codex-hooks', 'codex-trust', 'server', 'file-preview', 'remote-config', 'remote-password', 'remote-cert', 'firewall', 'autostart'];
+const IDS: CheckId[] = ['platform', 'node', 'claude-cli', 'codex-cli', 'claude-hooks', 'codex-hooks', 'codex-trust', 'hook-launcher', 'server', 'file-preview', 'remote-config', 'remote-password', 'remote-cert', 'firewall', 'autostart'];
 
-const hasBoth: Exec = async () => ({ code: 0, stdout: '', stderr: '' });
+/** Answers every probe with success; `where` and `--version` describe a Claude Code of this version. */
+const claudeVersion = (version: string): Exec => async (cmd, args) => ({
+  code: 0,
+  stdout: cmd.endsWith('where.exe') ? 'C:\\bin\\claude.exe\r\n' : args.includes('--version') ? `${version} (Claude Code)\n` : '',
+  stderr: '',
+});
+const hasBoth = claudeVersion('2.1.300');
 
-function group(command: string) {
-  return [{ hooks: [{ type: 'command', command }] }];
+const runsFine: RunHook = async (_file, _args, stdin) => ({
+  code: 0,
+  stdout: JSON.stringify({ node: '/n/node', version: '24.1.0', sha256: createHash('sha256').update(stdin).digest('hex') }),
+  stderr: '',
+});
+
+/** The commands install writes for these dependencies. */
+const envOf = (d: DoctorDeps) => ({ windows: d.platform === 'windows', dataDir: d.dataDir });
+
+function writeLauncher(d: DoctorDeps) {
+  const windows = d.platform === 'windows';
+  const file = launcherPath(d.dataDir, windows);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, launcherContent([process.execPath], windows));
 }
 
-function writeClaudeHooks(file: string, cmds: Record<string, string>) {
+function group(hook: HookCommand) {
+  return [{ hooks: [{ type: 'command', ...hook }] }];
+}
+
+function writeClaudeHooks(file: string, cmds: object) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ hooks: Object.fromEntries(Object.entries(cmds).map(([k, v]) => [k, group(v)])) }));
 }
 
-/** Makes the hook scripts named by the commands look present without writing into src/. */
+/** Makes hook scripts look present without writing into src/. */
 let presentScripts: Set<string> | null = null;
-function touchScripts(cmds: Record<string, string>) {
+function touchScripts(...names: string[]) {
   if (!presentScripts) {
     const scripts = (presentScripts = new Set<string>());
     const real = fs.existsSync.bind(fs);
     vi.spyOn(fs, 'existsSync').mockImplementation((p) => scripts.has(path.normalize(String(p))) || real(p));
   }
-  for (const c of Object.values(cmds)) presentScripts.add(path.normalize(/"([^"]+)"/.exec(c)![1]!));
+  for (const n of names) presentScripts.add(path.normalize(hookScript(n)));
 }
+const CLAUDE_SCRIPTS = ['claude-stop.js', 'claude-prompt.js'];
+const CODEX_SCRIPTS = ['codex-stop.js', 'codex-activity.js'];
 
 /** Installs valid Claude hooks so that a stopped server is the only thing left to do. */
 function withClaudeHooks(d: DoctorDeps): DoctorDeps {
-  const c = hookCommands();
-  touchScripts(c);
+  const c = hookCommands(envOf(d));
+  touchScripts(...CLAUDE_SCRIPTS);
   writeClaudeHooks(d.targets.claudeSettings, c);
+  writeLauncher(d);
   return d;
 }
 
@@ -79,6 +108,8 @@ function deps(over: Partial<DoctorDeps> = {}): DoctorDeps {
       exec: hasBoth,
     } satisfies AutostartEnv,
     now: () => new Date(),
+    dataDir: path.join(tmp, 'data'),
+    runHook: runsFine,
     ...over,
   };
 }
@@ -120,10 +151,9 @@ describe('runDoctor', () => {
 
   it('accepts installed hooks whose scripts exist, and asks Codex users to trust them', async () => {
     const d = deps();
-    const c = hookCommands();
-    const x = codexHookCommands();
-    touchScripts(c);
-    touchScripts(x);
+    const c = hookCommands(envOf(d));
+    const x = codexHookCommands(envOf(d));
+    touchScripts(...CLAUDE_SCRIPTS, ...CODEX_SCRIPTS);
     writeClaudeHooks(d.targets.claudeSettings, c);
     writeClaudeHooks(path.join(d.targets.codexDir, 'hooks.json'), x);
     const checks = await runDoctor(d);
@@ -135,8 +165,8 @@ describe('runDoctor', () => {
   it('hooks pointing at a moved folder count as missing', async () => {
     const d = deps();
     writeClaudeHooks(d.targets.claudeSettings, {
-      Stop: 'node "D:/old/agent-console/dist/hooks/claude-stop.js" --agent-console-hook',
-      UserPromptSubmit: 'node "D:/old/agent-console/dist/hooks/claude-prompt.js" --agent-console-hook',
+      Stop: { command: 'node "D:/old/agent-console/dist/hooks/claude-stop.js" --agent-console-hook' },
+      UserPromptSubmit: { command: 'node "D:/old/agent-console/dist/hooks/claude-prompt.js" --agent-console-hook' },
     });
     const c = get(await runDoctor(d), 'claude-hooks');
     expect(c).toMatchObject({ status: 'missing', fix: 'agent-console install' });
@@ -144,14 +174,118 @@ describe('runDoctor', () => {
 
   it('hooks whose script files are missing ask for a build', async () => {
     const d = deps();
-    const c = hookCommands();
-    const x = codexHookCommands();
+    const c = hookCommands(envOf(d));
+    const x = codexHookCommands(envOf(d));
     writeClaudeHooks(d.targets.claudeSettings, c);
     writeClaudeHooks(path.join(d.targets.codexDir, 'hooks.json'), x);
     const checks = await runDoctor(d);
     expect(get(checks, 'claude-hooks')).toMatchObject({ status: 'missing', fix: 'npm run build' });
     expect(get(checks, 'codex-hooks')).toMatchObject({ status: 'missing', fix: 'npm run build' });
     expect(get(checks, 'codex-trust').status).toBe('skipped');
+  });
+
+  const oldCommands = (scripts: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(scripts).map(([ev, s]) => [ev, { command: `node "D:/x/agent-console/dist/hooks/${s}" --agent-console-hook` }]),
+    );
+  const OLD_CLAUDE = oldCommands({ Stop: 'claude-stop.js', UserPromptSubmit: 'claude-prompt.js' });
+  const OLD_CODEX = oldCommands({ Stop: 'codex-stop.js', UserPromptSubmit: 'codex-activity.js', Interrupt: 'codex-activity.js' });
+
+  it('tells old commands apart from hooks that are not there', async () => {
+    const d = deps();
+    writeClaudeHooks(d.targets.claudeSettings, OLD_CLAUDE);
+    writeClaudeHooks(path.join(d.targets.codexDir, 'hooks.json'), OLD_CODEX);
+    const checks = await runDoctor(d);
+    for (const [id, name] of [['claude-hooks', 'Claude'], ['codex-hooks', 'Codex']] as const) {
+      expect(get(checks, id)).toEqual({
+        id,
+        status: 'missing',
+        message: `${name} hooks use the old command, which needs Node.js on the client's PATH`,
+        fix: 'agent-console install',
+      });
+    }
+    expect(get(checks, 'hook-launcher')).toMatchObject({ status: 'skipped', message: 'no hooks of this installation use the launcher' });
+  });
+
+  it.each([
+    ['claude-hooks', 'Claude', OLD_CLAUDE],
+    ['codex-hooks', 'Codex', OLD_CODEX],
+  ] as const)('reports an old command left beside the new one (%s)', async (id, name, old) => {
+    const d = withClaudeHooks(deps());
+    touchScripts(...CODEX_SCRIPTS);
+    const file = id === 'claude-hooks' ? d.targets.claudeSettings : path.join(d.targets.codexDir, 'hooks.json');
+    const fresh = id === 'claude-hooks' ? hookCommands(envOf(d)) : codexHookCommands(envOf(d));
+    writeClaudeHooks(file, fresh);
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    settings.hooks.Stop.push(...group((old as Record<string, HookCommand>).Stop!));
+    fs.writeFileSync(file, JSON.stringify(settings));
+    const checks = await runDoctor(d);
+    expect(get(checks, id)).toEqual({
+      id,
+      status: 'missing',
+      message: `${name} hooks use the old command, which needs Node.js on the client's PATH`,
+      fix: 'agent-console install',
+    });
+    // The new hooks are there, so Codex still has to trust them.
+    if (id === 'codex-hooks') expect(get(checks, 'codex-trust').status).toBe('action-needed');
+  });
+
+  it('names the reason instead of install when Claude Code is too old for new hooks', async () => {
+    const d = deps({ exec: claudeVersion('2.1.100') });
+    writeClaudeHooks(d.targets.claudeSettings, OLD_CLAUDE);
+    writeClaudeHooks(path.join(d.targets.codexDir, 'hooks.json'), OLD_CODEX);
+    const checks = await runDoctor(d);
+    const claude = get(checks, 'claude-hooks');
+    expect(claude.message).toBe(
+      'Claude hooks cannot be installed: Claude Code 2.1.100 is too old; update it to 2.1.139 or newer, then run agent-console install again.',
+    );
+    expect(claude).not.toHaveProperty('fix');
+    // Codex does not care about the Claude Code version.
+    expect(get(checks, 'codex-hooks').fix).toBe('agent-console install');
+  });
+
+  it('names a path problem instead of install', async () => {
+    const d = deps({ dataDir: path.join(tmp, 'a%b') });
+    writeClaudeHooks(d.targets.claudeSettings, OLD_CLAUDE);
+    writeClaudeHooks(path.join(d.targets.codexDir, 'hooks.json'), OLD_CODEX);
+    const checks = await runDoctor(d);
+    for (const [id, name] of [['claude-hooks', 'Claude'], ['codex-hooks', 'Codex']] as const) {
+      expect(get(checks, id).message).toBe(
+        `${name} hooks cannot be installed: the path ${launcherPath(d.dataDir, true)} contains characters that Windows shells cannot pass on (%). Move the folder, or set AGENT_CONSOLE_HOME to another one.`,
+      );
+      expect(get(checks, id)).not.toHaveProperty('fix');
+    }
+  });
+
+  it('new hooks on a Claude Code that ignores them need action', async () => {
+    const d = withClaudeHooks(deps({ exec: claudeVersion('2.1.100') }));
+    expect(get(await runDoctor(d), 'claude-hooks')).toEqual({
+      id: 'claude-hooks',
+      status: 'action-needed',
+      message: 'Claude Code 2.1.100 ignores these hooks; update it to 2.1.139 or newer',
+    });
+    // Other systems run the command without `args`, so the version does not matter there.
+    const linux = withClaudeHooks(deps({ platform: 'linux', exec: claudeVersion('2.1.100') }));
+    expect(get(await runDoctor(linux), 'claude-hooks').status).toBe('ok');
+  });
+
+  it('tests the launcher for installed hooks and writes nothing', async () => {
+    const d = withClaudeHooks(deps());
+    const snapshot = () =>
+      (fs.readdirSync(tmp, { recursive: true }) as string[]).sort().map((f) => [f, fs.statSync(path.join(tmp, f)).mtimeMs]);
+    const before = snapshot();
+    const runHook = vi.fn(runsFine);
+    expect(get(await runDoctor({ ...d, runHook }), 'hook-launcher')).toMatchObject({ status: 'ok' });
+    expect(runHook).toHaveBeenCalledTimes(1);
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('a missing launcher makes doctor fail', async () => {
+    const d = withClaudeHooks(deps());
+    fs.rmSync(launcherPath(d.dataDir, true));
+    const checks = await runDoctor(d);
+    expect(get(checks, 'hook-launcher')).toMatchObject({ status: 'missing', fix: 'agent-console install' });
+    expect(doctorExitCode(checks)).toBe(1);
   });
 
   it('a broken settings.json is an error; a missing Codex dir is skipped', async () => {
@@ -322,7 +456,8 @@ describe('runDoctor', () => {
     const prev = process.env.AGENT_CONSOLE_HOME;
     process.env.AGENT_CONSOLE_HOME = missing;
     try {
-      await runDoctor({ ...defaultDoctorDeps(), exec: hasBoth });
+      const targets = { claudeSettings: path.join(tmp, 'none.json'), codexDir: path.join(tmp, 'none') };
+      await runDoctor({ ...defaultDoctorDeps(), targets, exec: hasBoth, runHook: runsFine });
     } finally {
       if (prev === undefined) delete process.env.AGENT_CONSOLE_HOME;
       else process.env.AGENT_CONSOLE_HOME = prev;
@@ -333,7 +468,7 @@ describe('runDoctor', () => {
   it('--json shape and text format', async () => {
     const checks = await runDoctor(deps({ probeServer: async () => false }));
     const parsed = JSON.parse(JSON.stringify({ checks })) as { checks: Check[] };
-    expect(parsed.checks).toHaveLength(14);
+    expect(parsed.checks).toHaveLength(15);
     for (const c of parsed.checks) {
       expect(typeof c.id).toBe('string');
       expect(typeof c.status).toBe('string');

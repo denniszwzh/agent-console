@@ -1,12 +1,27 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { atLeast, MIN_HOOK_VERSION } from '../agents/claude-version.js';
 import { canonicalHost, remoteUrls, type RemoteConfig } from '../server/remote/config.js';
 import { dataDirPath } from '../server/paths.js';
+import { launcherPath, type HookCommand } from '../server/hook-launcher.js';
 import { resolveFilePreviewMode } from '../server/readable-file.js';
 import { autostartState, autostartSupported, defaultAutostartEnv, type AutostartEnv } from './autostart.js';
-import { CODEX_TRUST_NOTICE, codexHookCommands, defaultTargets, hookCommands, readSettings, type InstallTargets } from './install.js';
+import {
+  CLAUDE_SCRIPTS,
+  CODEX_SCRIPTS,
+  CODEX_TRUST_NOTICE,
+  codexHookCommands,
+  defaultTargets,
+  hookCommands,
+  hookScripts,
+  readSettings,
+  type InstallTargets,
+} from './install.js';
+import { claudeHookProblem, claudeOnPath, hookPathProblem, type ClaudeOnPath } from './install-checks.js';
 import { probeRunningConsole } from './launch.js';
+import { checkLauncher, realRunHook, type RunHook } from './launcher-check.js';
+import { isOurs, sameHook, type CodexHookCmds, type HookCmds } from './settings-merge.js';
 import { commandExists, detectPlatform, realExec, type Exec, type PlatformKind } from './platform.js';
 import { firewallCommand, firewallStatus, resolveRemoteFromConfig, WINDOWS_FIREWALL_NOTE } from './remote-setup.js';
 
@@ -19,6 +34,7 @@ export type CheckId =
   | 'claude-hooks'
   | 'codex-hooks'
   | 'codex-trust'
+  | 'hook-launcher'
   | 'server'
   | 'file-preview'
   | 'remote-config'
@@ -45,6 +61,9 @@ export interface DoctorDeps {
   probeServer: () => Promise<boolean>;
   autostart: AutostartEnv;
   now: () => Date;
+  /** Where the hook launcher lives. */
+  dataDir: string;
+  runHook: RunHook;
   /** Test hook: path of ufw.conf. */
   ufwConf?: string;
 }
@@ -65,6 +84,8 @@ export function defaultDoctorDeps(): DoctorDeps {
     probeServer: async () => fs.existsSync(path.join(dir, 'server.json')) && (await probeRunningConsole()),
     autostart: defaultAutostartEnv(realExec, platform),
     now: () => new Date(),
+    dataDir: dir,
+    runHook: realRunHook,
   };
 }
 
@@ -73,39 +94,63 @@ const RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
 const PLATFORM_NAMES: Record<PlatformKind, string> = { windows: 'Windows', linux: 'Linux', wsl: 'WSL (Linux on Windows)', other: 'other' };
 const WSL_UNSUPPORTED = 'remote access and start at login are not supported under WSL';
 
-type HookState = { status: 'ok' } | { status: 'missing'; message: string; fix: string } | { status: 'error'; message: string };
+type HookState =
+  | { status: 'ok' }
+  | { status: 'missing' | 'action-needed'; message: string; fix?: string }
+  | { status: 'error'; message: string };
 
-/** The script path inside the quotes of `node "<path>" --agent-console-hook`. */
-function scriptOf(command: string): string | null {
-  return /"([^"]+)"/.exec(command)?.[1] ?? null;
+interface HookResult {
+  state: HookState;
+  /** Every hook install writes is there, with its script. */
+  complete: boolean;
+  /** At least one installed entry runs this installation through the launcher. */
+  usesLauncher: boolean;
 }
 
-function hasCommand(hooks: unknown, event: string, command: string): boolean {
-  const groups = (hooks as Record<string, unknown> | undefined)?.[event];
-  if (!Array.isArray(groups)) return false;
-  return groups.some(
-    (g) => Array.isArray(g?.hooks) && (g.hooks as Array<{ command?: unknown }>).some((h) => h?.command === command),
-  );
+function entriesOf(groups: unknown): unknown[] {
+  return Array.isArray(groups) ? groups.flatMap((g) => (Array.isArray(g?.hooks) ? (g.hooks as unknown[]) : [])) : [];
 }
 
-function checkHooksFile(file: string, expected: Record<string, string>, where: string): HookState {
+/** Ours, but from before the launcher: it needs Node.js on the client's PATH. */
+function isOldCommand(hook: unknown): boolean {
+  return isOurs(hook) && (hook as { command: string }).command.startsWith('node ');
+}
+
+function checkHooksFile(
+  file: string,
+  expected: HookCmds | CodexHookCmds,
+  scripts: string[],
+  where: string,
+  /** Why install would leave these hooks as they are, or null. */
+  refusal: string | null,
+): HookResult {
   let settings: object;
   try {
     settings = readSettings(file);
   } catch (e) {
-    return { status: 'error', message: `${file} cannot be read: ${e instanceof Error ? e.message : String(e)}` };
+    const message = `${file} cannot be read: ${e instanceof Error ? e.message : String(e)}`;
+    return { state: { status: 'error', message }, complete: false, usesLauncher: false };
   }
-  const hooks = (settings as { hooks?: unknown }).hooks;
-  const events = Object.keys(expected);
-  const absent = events.filter((ev) => !hasCommand(hooks, ev, expected[ev]!));
-  if (absent.length > 0) {
-    return { status: 'missing', message: `${where} hooks are not installed or point at another folder (${absent.join(', ')})`, fix: 'agent-console install' };
+  const hooks = ((settings as { hooks?: unknown }).hooks ?? {}) as Record<string, unknown>;
+  const wanted = Object.entries(expected as unknown as Record<string, HookCommand>);
+  const absent = wanted.filter(([ev, cmd]) => !entriesOf(hooks[ev]).some((h) => sameHook(h, cmd))).map(([ev]) => ev);
+  const usesLauncher = absent.length < wanted.length;
+  const lost = scripts.filter((s) => !fs.existsSync(s));
+  const complete = absent.length === 0 && lost.length === 0;
+  const result = (state: HookState): HookResult => ({ state, complete, usesLauncher });
+  // Also beside a new entry: the client runs both.
+  const old = Object.values(hooks).some((groups) => entriesOf(groups).some(isOldCommand));
+  if (absent.length > 0 || old) {
+    if (refusal !== null) return result({ status: 'missing', message: `${where} hooks cannot be installed: ${refusal}` });
+    const message = old
+      ? `${where} hooks use the old command, which needs Node.js on the client's PATH`
+      : `${where} hooks are not installed or point at another folder (${absent.join(', ')})`;
+    return result({ status: 'missing', message, fix: 'agent-console install' });
   }
-  const lost = events.map((ev) => scriptOf(expected[ev]!)).filter((s): s is string => s !== null && !fs.existsSync(s));
   if (lost.length > 0) {
-    return { status: 'missing', message: `${where} hooks are installed but a hook script is missing: ${lost[0]}`, fix: 'npm run build' };
+    return result({ status: 'missing', message: `${where} hooks are installed but a hook script is missing: ${lost[0]}`, fix: 'npm run build' });
   }
-  return { status: 'ok' };
+  return result({ status: 'ok' });
 }
 
 /**
@@ -234,34 +279,65 @@ export async function runDoctor(d: DoctorDeps): Promise<Check[]> {
   );
   out.push(hasCodex ? { id: 'codex-cli', status: 'ok', message: 'codex is on PATH' } : { id: 'codex-cli', status: 'skipped', message: 'not installed' });
 
+  const windows = d.platform === 'windows';
+  const commandEnv = { windows, dataDir: d.dataDir };
+  const pathProblem = hookPathProblem(
+    [launcherPath(d.dataDir, windows), ...hookScripts(CLAUDE_SCRIPTS), ...hookScripts(CODEX_SCRIPTS)],
+    windows,
+  );
+  // Only Windows hooks are started with `args`, so only there does the Claude Code version matter.
+  const claude: ClaudeOnPath | null = windows && hasClaude ? await claudeOnPath(d.exec) : null;
+
+  // Read also without the CLI on PATH: the launcher check covers whatever the settings say.
+  const claudeHooks = checkHooksFile(
+    d.targets.claudeSettings,
+    hookCommands(commandEnv),
+    hookScripts(CLAUDE_SCRIPTS),
+    'Claude',
+    pathProblem ?? (claude && claudeHookProblem(claude)),
+  );
   if (!hasClaude) {
     out.push({ id: 'claude-hooks', status: 'skipped', message: 'Claude Code is not installed' });
+  } else if (claudeHooks.state.status !== 'ok') {
+    out.push({ id: 'claude-hooks', ...claudeHooks.state });
+  } else if (claude?.status === 'ok' && !atLeast(claude.version, MIN_HOOK_VERSION)) {
+    const message = `Claude Code ${claude.version} ignores these hooks; update it to ${MIN_HOOK_VERSION} or newer`;
+    out.push({ id: 'claude-hooks', status: 'action-needed', message });
   } else {
-    const s = checkHooksFile(d.targets.claudeSettings, hookCommands(), 'Claude');
-    out.push(
-      s.status === 'ok'
-        ? { id: 'claude-hooks', status: 'ok', message: 'Stop and UserPromptSubmit hooks are installed' }
-        : { ...s, id: 'claude-hooks' },
-    );
+    out.push({ id: 'claude-hooks', status: 'ok', message: 'Stop and UserPromptSubmit hooks are installed' });
   }
 
-  let codexOk = false;
-  if (!fs.existsSync(d.targets.codexDir)) {
+  const codexHooks = fs.existsSync(d.targets.codexDir)
+    ? checkHooksFile(
+        path.join(d.targets.codexDir, 'hooks.json'),
+        codexHookCommands(commandEnv),
+        hookScripts(CODEX_SCRIPTS),
+        'Codex',
+        pathProblem,
+      )
+    : null;
+  if (!codexHooks) {
     out.push({ id: 'codex-hooks', status: 'skipped', message: `${d.targets.codexDir} does not exist` });
+  } else if (codexHooks.state.status !== 'ok') {
+    out.push({ id: 'codex-hooks', ...codexHooks.state });
   } else {
-    const s = checkHooksFile(path.join(d.targets.codexDir, 'hooks.json'), codexHookCommands(), 'Codex');
-    codexOk = s.status === 'ok';
-    out.push(
-      s.status === 'ok'
-        ? { id: 'codex-hooks', status: 'ok', message: 'Stop, UserPromptSubmit and Interrupt hooks are installed' }
-        : { ...s, id: 'codex-hooks' },
-    );
+    out.push({ id: 'codex-hooks', status: 'ok', message: 'Stop, UserPromptSubmit and Interrupt hooks are installed' });
   }
   out.push(
-    codexOk
+    codexHooks?.complete
       ? { id: 'codex-trust', status: 'action-needed', message: CODEX_TRUST_NOTICE }
       : { id: 'codex-trust', status: 'skipped', message: 'Codex hooks are not installed' },
   );
+  out.push({
+    id: 'hook-launcher',
+    ...(await checkLauncher({
+      ...commandEnv,
+      claude: claudeHooks.usesLauncher,
+      codex: codexHooks?.usesLauncher ?? false,
+      exec: d.exec,
+      run: d.runHook,
+    })),
+  });
 
   out.push(
     (await d.probeServer())

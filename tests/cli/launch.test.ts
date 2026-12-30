@@ -4,6 +4,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AutostartEnv } from '../../src/cli/autostart.js';
+import { startsAtLogin } from '../../src/cli/launch.js';
 import { launch, OPEN_BROWSER_TIMEOUT_MS, openBrowser } from '../../src/cli/main.js';
 import { buildApp } from '../../src/server/app.js';
 import { ensureToken, writeServerInfo } from '../../src/server/paths.js';
@@ -81,7 +83,7 @@ describe('launch (final review item 12)', () => {
     const d = deps();
     expect(await launch({ ...d, open: false })).toBeNull();
     expect(d.openBrowser).not.toHaveBeenCalled();
-    expect(d.start).toHaveBeenCalledWith({ showToken: false });
+    expect(d.start).toHaveBeenCalledWith({ showToken: false, startsAtLogin: expect.any(Function) });
     expect(d.log.mock.calls.map((c) => String(c[0])).join('\n')).not.toContain('token=');
   });
 
@@ -146,6 +148,37 @@ describe('launch (final review item 12)', () => {
       await new Promise((r) => srv.close(r));
     }
   }, 10_000);
+});
+
+describe('startsAtLogin', () => {
+  const env = (platform: AutostartEnv['platform']): AutostartEnv => ({
+    platform,
+    nodePath: 'node',
+    mainJs: 'main.js',
+    startupDir: path.join(home, 'startup'),
+    systemdUserDir: path.join(home, 'systemd'),
+    serviceEnv: { PATH: '' },
+    exec: () => Promise.reject(new Error('no program is started for this')),
+  });
+  const write = (dir: string, name: string) => {
+    fs.mkdirSync(path.join(home, dir), { recursive: true });
+    fs.writeFileSync(path.join(home, dir, name), '');
+  };
+
+  it.each([
+    ['windows', 'startup', 'Agent Console.lnk'],
+    ['linux', 'systemd', 'agent-console.service'],
+  ] as const)('%s: true only when the start-at-login file exists', (platform, dir, name) => {
+    expect(startsAtLogin(env(platform))).toBe(false);
+    write(dir, name);
+    expect(startsAtLogin(env(platform))).toBe(true);
+  });
+
+  it('wsl: always false', () => {
+    write('startup', 'Agent Console.lnk');
+    write('systemd', 'agent-console.service');
+    expect(startsAtLogin(env('wsl'))).toBe(false);
+  });
 });
 
 describe('openBrowser', () => {

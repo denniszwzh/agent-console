@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReviewUnit, Thread } from '../shared/types.js';
+import type { NodeStatus, ReviewUnit, Thread } from '../shared/types.js';
 import { isUiSettings } from '../shared/ui-settings.js';
 import { ApiError, api, subscribeEvents, type AuthMode, type SessionActivity, type SessionSummary } from './api.js';
 import { ConversationView } from './components/ConversationView.js';
 import { Icon } from './components/Icon.js';
 import { Login } from './components/Login.js';
+import { NodeMovedNotice } from './components/NodeMovedNotice.js';
 import { Notifications } from './components/Notifications.js';
 import { RespondingBanner, useNow } from './components/Responding.js';
 import { SessionSwitcher, useHoldSwitcher } from './components/SessionSwitcher.js';
@@ -61,6 +62,7 @@ export function App() {
   const [unauthorized, setUnauthorized] = useState(false);
   // How this entry authenticates; null until known (or when the server does not say).
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
+  const [nodeStatus, setNodeStatus] = useState<NodeStatus | null>(null);
   const [loaded, setLoaded] = useState(false);
   // The first load failed: say so and offer Retry instead of a skeleton that never ends.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -146,6 +148,9 @@ export function App() {
     setErrors([]);
     setNotes([]);
     setFocus(null);
+    setNodeStatus(null);
+    // A read still on its way belongs to the old sign-in.
+    seq.current.set('node-status', (seq.current.get('node-status') ?? 0) + 1);
     // The next sign-in starts like a fresh page: what finished meanwhile is part of the first load, not news.
     unitsSeen.current.clear();
     notified.current.clear();
@@ -216,6 +221,11 @@ export function App() {
   const loadSessions = useCallback(() => latest('sessions', api.sessions, setSessions), [latest]);
   const loadActivity = useCallback(() => latest('activity', api.activity, setActivity), [latest]);
 
+  // Only feeds the notice: a failed read keeps what is shown and is not reported.
+  const loadNodeStatus = useCallback(() => {
+    latest('node-status', async () => api.nodeStatus(), setNodeStatus).catch(() => {});
+  }, [latest]);
+
   const loadAll = useCallback(async () => {
     setLoadFailed(false);
     try {
@@ -260,6 +270,12 @@ export function App() {
           if (isUiSettings(e.settings)) receiveUi(e.settings);
           return;
         }
+        if (e.type === 'node-status.updated') {
+          // The event is newer than any read still on its way.
+          seq.current.set('node-status', (seq.current.get('node-status') ?? 0) + 1);
+          setNodeStatus(e.status);
+          return;
+        }
         if (e.type === 'activity.updated') {
           schedule('activity', loadActivity);
           // Names and last-change times come with the session list.
@@ -272,6 +288,8 @@ export function App() {
         if (e.type === 'unit.created' && !e.recovered) setSelected((cur) => cur ?? e.sessionId);
       },
       () => {
+        // Read on every connection, the first one included: a change made before it was open sent us no event.
+        loadNodeStatus();
         // Events may have been missed while disconnected: resync everything.
         if (connectedBefore) {
           void loadAll();
@@ -288,7 +306,7 @@ export function App() {
       unsubscribe();
       timers.forEach(clearTimeout);
     };
-  }, [unauthorized, loadAll, loadSessions, loadActivity, loadUnits, reportError, markUnauthorized, reloadUi, receiveUi]);
+  }, [unauthorized, loadAll, loadSessions, loadActivity, loadUnits, reportError, markUnauthorized, reloadUi, receiveUi, loadNodeStatus]);
 
   // A session that is responding before its first reply has no units yet: list it too, on top.
   const sidebarSessions = useMemo(() => {
@@ -621,6 +639,7 @@ export function App() {
           onDismissError={(message) => setErrors((prev) => prev.filter((e) => e.message !== message))}
         />
         <div className="main">
+          <NodeMovedNotice status={nodeStatus} />
           {showConversation ? (
             <ConversationView
               key={selected}

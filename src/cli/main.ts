@@ -5,7 +5,7 @@ import { parseCliArgs, UsageError, type CliArgs } from './args.js';
 import { defaultAutostartEnv } from './autostart.js';
 import { runClientKit } from './client-kit.js';
 import { defaultDoctorDeps, doctorExitCode, formatChecks, runDoctor } from './doctor.js';
-import { defaultTargets, runInstall, runUninstall } from './install.js';
+import { defaultTargets, runInstall, runUninstall, type InstallEnv, type InstallTargets } from './install.js';
 import { launch } from './launch.js';
 import { runLogoutAll, runSetPassword } from './password-cli.js';
 import { detectPlatform, realExec } from './platform.js';
@@ -44,6 +44,16 @@ Options:
   --out <dir>         client-kit: output directory
   -h, --help          show this help`;
 
+/** The `install` command; resolves to its exit code, 1 when a hook change was refused. */
+export async function runInstallCommand(
+  confirm: (q: string) => Promise<boolean>,
+  targets: InstallTargets = defaultTargets(),
+  log?: (s: string) => void,
+  env?: InstallEnv,
+): Promise<number> {
+  return (await runInstall(targets, confirm, log, env)).length > 0 ? 1 : 0;
+}
+
 async function main(): Promise<void> {
   let args: CliArgs;
   try {
@@ -63,7 +73,7 @@ ${USAGE}`);
     case 'uninstall': {
       const c = makeCliConfirm({ yes: args.yes, interactive: isInteractive() });
       if (args.command === 'install') {
-        await runInstall(defaultTargets(), c.confirm);
+        process.exitCode = await runInstallCommand(c.confirm);
       } else {
         await runUninstall(defaultTargets(), c.confirm, undefined, defaultAutostartEnv(realExec, detectPlatform()));
       }

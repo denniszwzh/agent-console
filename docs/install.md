@@ -14,6 +14,8 @@ access and start at login are not supported.
   [Codex CLI](https://github.com/openai/codex) (tested with 0.167.0; the Codex `Interrupt` hook needs a version
   that has that event), installed and signed in, with `claude` / `codex` on your `PATH`. The read-only forks run
   these same commands under your own account.
+- Claude Code 2.1.139 or newer for the hooks on Windows, and 2.1.295 or newer to ask Claude a question in the panel
+  (on every system).
 
 Nothing else is needed: every dependency comes from the public npm registry, and the panel is built locally (no CDN).
 
@@ -113,6 +115,20 @@ Each file is shown as a before/after dump of its `hooks` section and only writte
 the installer writes points at this folder's `dist/hooks/` and ends with `--agent-console-hook`, which is how
 `uninstall` finds them again.
 
+**The hook launcher.** The hook commands do not call `node` directly. They run a small script,
+`~/.agent-console/bin/hook.cmd` (Windows) or `hook.sh` (Ubuntu), which finds Node.js, so the hooks keep working when
+Node.js moves. `install` writes it, and every start of the panel updates it. It belongs to the data folder that was in
+use at install time (`AGENT_CONSOLE_HOME`), so use the same value for the panel.
+
+**When `install` leaves the hooks alone.** It says why, and `install` exits with code 1:
+
+- Windows only: the path of the data folder or of the Agent Console folder contains `^`, `%`, `$`, a backtick or a
+  curly quote (`“ ” „`), or contains one of `& ( ) ; , =` and no space. Windows shells cannot pass such a path on.
+  Move the folder, or for the data folder set `AGENT_CONSOLE_HOME` to another one. Neither agent's hooks are changed.
+- Windows only: Claude Code is older than 2.1.139, or its version cannot be read (check `claude --version`). The
+  Claude hooks are not changed; the Codex hooks are still installed. Without `claude` on `PATH`, the Claude hooks are
+  installed with a note about the version they need.
+
 **Codex trust step:** Codex silently skips hooks it has not been told to trust. After installing, open the Codex
 TUI once and run `/hooks` to review and trust the Agent Console hooks (`Stop`, `UserPromptSubmit`, `Interrupt`).
 Until then Codex turns will not appear in the panel. Hooks added or changed by a later `install` need the same
@@ -144,14 +160,58 @@ npm install
 ```
 
 `npm install` rebuilds `dist/`. Restart the panel afterwards (stop the running `agent-console` process and start it
-again). The hooks keep working as long as the folder stays where it is; if a new version changes them, run
-`agent-console setup` (or `agent-console install`) again and repeat the Codex trust step. `agent-console doctor`
-tells you what is out of date. If you moved the folder, run `agent-console setup` again so the hooks and start at
-login point at the new place.
+again). The hooks keep working as long as the folder stays where it is. `agent-console doctor` tells you what is out
+of date. If you moved the folder, run `agent-console setup` again so the hooks and start at login point at the new
+place.
+
+If a new version changes the hook commands (as the hook launcher did: `doctor` then says the hooks use the old
+command), do this in order:
+
+1. Restart the panel, so that it writes the launcher. The old hooks keep working meanwhile.
+2. Run `agent-console install` (or `agent-console setup`).
+3. In Codex, run `/hooks` and trust the hooks again.
+4. Restart the Claude Code and Codex sessions that were already open.
+
+## If Node.js moved
+
+The panel shows **Node.js was moved or removed. Restart Agent Console.** when the Node.js it was started with is no
+longer there (an upgrade, a version manager, a renamed folder). On the computer that runs Agent Console:
+
+1. Open a new terminal and check that `node --version` shows 22 or newer. If Node.js was removed or is older, install
+   it first, then open another new terminal. Use this terminal for the next steps: an old one can still point at the
+   old Node.js.
+2. If `agent-console` is no longer found (the global command can move with Node.js), run `npm install -g .` in the
+   Agent Console folder, or on Ubuntu with a system Node.js run
+   `./scripts/install.sh --no-hooks --no-remote --no-autostart` again.
+3. If you set up start at login, point it at the new Node.js (on Ubuntu it also records this terminal's `PATH`):
+
+   ```
+   agent-console setup --no-hooks --no-remote --autostart
+   ```
+
+   It shows the start-at-login file and asks `Apply? (y/N)`: answer `y`. The two `--no-` options leave your hooks and
+   remote access as they are. (The `agent-console setup --autostart` in the notice works too, but it also goes through
+   the hooks and remote access, and may ask about them.) If it prints `Start at login: already set up.` and asks
+   nothing, the entry is already right: go on to the next step.
+4. Stop Agent Console and start it again:
+   - Windows: close its window (or press Ctrl+C in the terminal it runs in), then run `agent-console`.
+   - Ubuntu with start at login: `systemctl --user restart agent-console`
+   - Otherwise: press Ctrl+C in its terminal, then run `agent-console`.
+
+The notice then goes away, and the launcher records the new Node.js. Until then the hooks use the `node` on the
+client's `PATH`, so most of the time no reply is lost and no client needs a restart. A client whose `PATH` is out of
+date skips its hooks silently, and one whose `PATH` has a Node.js older than 22 loses the events without a message;
+turns missed that way are
+[recovered at the next start](how-it-works.md#turns-finished-while-agent-console-was-not-running).
+
+Hooks installed before the launcher run `node` from the client's `PATH`. To get them going again at once, restart the
+Claude Code or Codex client (from a new terminal, so that it sees the new `PATH`), then follow
+[Update](#update) to replace them.
 
 ## Uninstall
 
-Remove the hooks before you delete the folder:
+Remove the hooks before you delete the folder. Use the version that installed them, or a newer one: an older Agent
+Console does not recognise the Claude hooks of a newer one on Windows, so it leaves them or adds a second set.
 
 ```
 agent-console uninstall
@@ -159,7 +219,8 @@ npm uninstall -g agent-console
 ```
 
 `uninstall` removes only the hooks that `install` added (with the same confirm-and-backup flow), and the start-at-login
-entry if `setup` made one. Without a terminal it changes nothing unless you add `--yes`, and it prints an
+entry if `setup` made one. The launcher in `~/.agent-console/bin/` stays, for clients that are still open with the old
+settings. Without a terminal it changes nothing unless you add `--yes`, and it prints an
 "Action needed" line. If `install.sh` linked `~/.local/bin/agent-console` (system Node.js on Ubuntu), remove that link
 too: `rm ~/.local/bin/agent-console`. Then delete the folder, and `~/.agent-console/` to remove all data. A client that trusted
 the certificate can remove it with `setup-client.ps1 -Remove` (Windows) or `bash setup-client.sh --remove` (Ubuntu)
@@ -303,11 +364,12 @@ Only the user can do these; give the exact command or instruction and wait for t
 | --- | --- |
 | `platform` | Windows, Linux, WSL or other. Always `ok`; for WSL it notes that remote access and start at login are unsupported. |
 | `node` | Node.js 22 or newer. `error` when older: install Node.js 22 or newer. |
-| `claude-cli` | `claude` on PATH. `skipped` when only `codex` is installed; `missing` when neither is installed: install Claude Code or Codex. |
+| `claude-cli` | `claude` on PATH. `skipped` when only `codex` is installed; `missing` when neither is installed: install Claude Code or Codex. It does not check the version that questions in the panel need (2.1.295 or newer); the panel says so when you ask. |
 | `codex-cli` | `codex` on PATH. `skipped` when not installed. |
-| `claude-hooks` | The Stop and UserPromptSubmit hooks in `~/.claude/settings.json`. `missing` with fix `agent-console install` when absent or pointing at another folder; fix `npm run build` when a hook script is missing. `error` when the file cannot be read. `skipped` without Claude Code. |
-| `codex-hooks` | The Stop, UserPromptSubmit and Interrupt hooks in `~/.codex/hooks.json`. Same statuses and fixes as `claude-hooks`. `skipped` when `~/.codex` does not exist (run Codex once first). |
+| `claude-hooks` | The Stop and UserPromptSubmit hooks in `~/.claude/settings.json`. `missing` with fix `agent-console install` when absent, pointing at another folder, or still the old `node ...` command; when `install` would refuse to write them, the message gives that reason and no fix. Fix `npm run build` when a hook script is missing. On Windows `action-needed` when the hooks are installed but Claude Code is older than 2.1.139. `error` when the file cannot be read. `skipped` without Claude Code. |
+| `codex-hooks` | The Stop, UserPromptSubmit and Interrupt hooks in `~/.codex/hooks.json`. Same statuses and fixes as `claude-hooks`, without the Claude Code version. `skipped` when `~/.codex` does not exist (run Codex once first). |
 | `codex-trust` | `action-needed` whenever the Codex hooks are installed: doctor cannot see Codex's trust state, so open `codex` and run `/hooks` to trust them. `skipped` otherwise. |
+| `hook-launcher` | Runs the hook launcher the way the installed hooks do, with only the system folders on `PATH` (on Windows for Codex: in `cmd` and each PowerShell found). `skipped` when no installed hook uses it; `missing` with fix `agent-console install` without the launcher file; `action-needed` with fix `restart Agent Console` when the file is damaged or the Node.js it records is gone; `error` when it fails in a shell or finds Node.js older than 22. It does not test clients that are already open. |
 | `server` | Whether Agent Console is running. Not running is `action-needed` (fix: `agent-console`), not an error: starting it is a normal next step. |
 | `file-preview` | The `filePreview` mode in `config.json`. `ok` with the mode (`relaxed` when not set); `action-needed` for any other value, which the server treats as `strict`; `error` when `config.json` cannot be read or parsed: the server then uses the default settings with `strict` file previews. |
 | `remote-config` | The `remote` block in `config.json`. `skipped` when not set up or turned off; `error` for invalid JSON, an invalid block, or `remote.port` equal to `port`; `action-needed` under WSL; `ok` with the addresses otherwise. |
