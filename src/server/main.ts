@@ -10,9 +10,12 @@ import { UiSettingsStore } from './ui-settings.js';
 import type { AgentKind } from '../shared/types.js';
 import { buildApp, type AppDeps } from './app.js';
 import { EventBus } from './events.js';
+import { ensureLauncher } from './hook-launcher.js';
+import { NodeWatch } from './node-status.js';
 import { runStartupRecovery } from './reconcile/startup.js';
 import { SessionQueue } from './session-queue.js';
 import { SessionMetaService, defaultSessionMetaOptions } from './session-meta.js';
+import { usePathOnlyForPrograms } from './program-lookup.js';
 import { UnitStore } from './store.js';
 import { ProjectResolver } from './project.js';
 import { WorktreeRegistry } from './worktree-registry.js';
@@ -99,7 +102,8 @@ export async function startRemote(
 }
 
 /** Starts the server; returns the local entry's app. */
-export async function start(opts: { showToken?: boolean } = {}): Promise<FastifyInstance> {
+export async function start(opts: { showToken?: boolean; startsAtLogin?: () => boolean } = {}): Promise<FastifyInstance> {
+  usePathOnlyForPrograms(); // First: before anything can start another program.
   const { config, error: configError } = readConfigFile();
   if (configError) console.warn(configError);
   const preview = resolveFilePreviewMode(config.filePreview);
@@ -115,14 +119,23 @@ export async function start(opts: { showToken?: boolean } = {}): Promise<Fastify
   const sessionMeta = new SessionMetaService(defaultSessionMetaOptions());
   const activity = new ActivityTracker(bus);
   const uiSettings = new UiSettingsStore();
+  const nodeWatch = new NodeWatch({ bus, startsAtLogin: opts.startsAtLogin });
   // Both entries share every service; only the local one serves hooks.
   const queue = new SessionQueue();
-  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings, queue, projects };
+  const shared = { store, port: config.port, bus, engine, sessionMeta, activity, uiSettings, queue, projects, nodeWatch };
   const app = buildApp({ ...shared, token });
+  app.addHook('onClose', async () => nodeWatch.stop());
   // Turns that end after this moment belong to the live Stop hook; earlier ones are reconcile's.
   const startedAtMs = Date.now();
   await app.listen({ host: '127.0.0.1', port: config.port });
   writeServerInfo(config.port);
+  nodeWatch.start();
+  // Only after listening: a second start that finds the port taken must not rewrite the running panel's launcher.
+  const launcher = ensureLauncher();
+  if (launcher.status === 'failed') console.warn(`Hook launcher was not updated: ${launcher.reason}`);
+  else if (launcher.status === 'updated' && launcher.was && launcher.was !== launcher.node) {
+    console.log(`Hook launcher now uses ${launcher.node} (was ${launcher.was})`);
+  }
   // Known worktrees are remembered at every start, before any of them is deleted.
   projects.learn(store.folders());
   const locate = (agent: AgentKind, sessionId: string, known?: string) => sessionMeta.transcriptFor(agent, sessionId, known);

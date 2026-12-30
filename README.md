@@ -133,6 +133,8 @@ Good to know:
 - Codex skips hooks it has not been told to trust. Open the Codex TUI once and run `/hooks` to trust the Agent
   Console hooks; until then Codex turns do not appear in the panel.
 - Keep the clone, and keep it outside OneDrive: the hooks run the scripts in its `dist/hooks/`.
+- The hooks find Node.js through a small script in `~/.agent-console/bin/`. If the panel says Node.js was moved, see
+  [If Node.js moved](docs/install.md#if-nodejs-moved).
 - `-ExecutionPolicy Bypass` applies to that one run only. If PowerShell refuses to run `agent-console`, use
   `agent-console.cmd`.
 - `agent-console doctor` checks the installation at any time.

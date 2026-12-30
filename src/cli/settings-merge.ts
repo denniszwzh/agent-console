@@ -1,11 +1,15 @@
+import { HOOK_MARKER, type HookCommand } from '../server/hook-launcher.js';
+
+export { HOOK_MARKER };
+
 export class HooksShapeError extends Error {}
 
 type Json = Record<string, unknown>;
-type Group = { matcher?: string; hooks?: Array<{ type?: string; command?: string; timeout?: number }> };
+type Group = { matcher?: string; hooks?: unknown[] };
 
 export interface HookCmds {
-  Stop: string;
-  UserPromptSubmit: string;
+  Stop: HookCommand;
+  UserPromptSubmit: HookCommand;
 }
 
 /**
@@ -13,9 +17,9 @@ export interface HookCmds {
  * panel's "responding" status.
  */
 export interface CodexHookCmds {
-  Stop: string;
-  UserPromptSubmit: string;
-  Interrupt: string;
+  Stop: HookCommand;
+  UserPromptSubmit: HookCommand;
+  Interrupt: HookCommand;
 }
 
 const CODEX_EVENTS: Array<keyof CodexHookCmds> = ['Stop', 'UserPromptSubmit', 'Interrupt'];
@@ -24,35 +28,44 @@ const CODEX_TIMEOUTS: Partial<Record<keyof CodexHookCmds, number>> = { Interrupt
 
 const EVENTS: Array<keyof HookCmds> = ['Stop', 'UserPromptSubmit'];
 
-/** Appended to every hook command install writes, so uninstall finds them wherever the package lives. */
-export const HOOK_MARKER = '--agent-console-hook';
-
 const SCRIPTS = ['claude-stop.js', 'claude-prompt.js', 'codex-stop.js', 'codex-activity.js'];
 
 /**
- * True when a hook command is one of ours: one of our hook scripts, carrying the marker. Commands
- * installed before the marker existed are recognised by an "agent-console" folder in their path.
+ * True when a hook entry is one of ours: it runs one of our hook scripts and carries the marker (as the last
+ * argument, or at the end of a command without `args`). Commands installed before the marker existed are
+ * recognised by an "agent-console" folder in their path.
  */
-function isOurs(command: unknown): boolean {
+export function isOurs(h: unknown): boolean {
+  const { command, args } = (h ?? {}) as { command?: unknown; args?: unknown };
   if (typeof command !== 'string') return false;
-  const c = command.toLowerCase();
-  if (!SCRIPTS.some((s) => c.includes(s))) return false;
-  return c.endsWith(HOOK_MARKER) || /[\\/]agent-console[\\/]/.test(c);
+  const list = Array.isArray(args) ? args.map(String) : [];
+  const parts = [command, ...list].map((p) => p.toLowerCase());
+  if (!parts.some((p) => SCRIPTS.some((s) => p.includes(s)))) return false;
+  const marked = Array.isArray(args) ? parts.at(-1) === HOOK_MARKER : parts[0]!.endsWith(HOOK_MARKER);
+  return marked || parts.some((p) => /[\\/]agent-console[\\/]/.test(p));
+}
+
+/** True when an entry runs exactly `b`. The timeout is not compared, so a user's own value survives. */
+export function sameHook(a: unknown, b: HookCommand): boolean {
+  const { command, args } = (a ?? {}) as { command?: unknown; args?: unknown };
+  if (command !== b.command) return false;
+  if (b.args === undefined) return args === undefined;
+  return Array.isArray(args) && args.length === b.args.length && b.args.every((v, i) => args[i] === v);
 }
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-/** Removes our entries from a group list (except commands `keep` accepts); groups left empty by that are dropped. */
-function stripOurs(groups: Group[], keep: (command: string) => boolean = () => false): Group[] {
+/** Removes our entries from a group list (except entries `keep` accepts); groups left empty by that are dropped. */
+function stripOurs(groups: Group[], keep: (hook: unknown) => boolean = () => false): Group[] {
   const out: Group[] = [];
   for (const g of groups) {
     if (!g || !Array.isArray(g.hooks)) {
       out.push(g);
       continue;
     }
-    const kept = g.hooks.filter((h) => !isOurs(h?.command) || keep(h.command as string));
+    const kept = g.hooks.filter((h) => !isOurs(h) || keep(h));
     if (kept.length === g.hooks.length) out.push(g);
     else if (kept.length > 0) out.push({ ...g, hooks: kept });
   }
@@ -85,9 +98,9 @@ function assertHooksShape(settings: object): void {
 
 /** Throws unless every generated command is recognisable by removeHooks. */
 export function assertRecognisable(hookCmds: HookCmds | CodexHookCmds): void {
-  for (const c of Object.values(hookCmds)) {
+  for (const c of Object.values(hookCmds) as HookCommand[]) {
     if (!isOurs(c)) {
-      throw new Error(`hook command is not recognisable as agent-console's (it must end with ${HOOK_MARKER}): ${c}`);
+      throw new Error(`hook command is not recognisable as agent-console's (it must end with ${HOOK_MARKER}): ${[c.command, ...(c.args ?? [])].join(' ')}`);
     }
   }
 }
@@ -103,7 +116,7 @@ export function addCodexHooks(settings: object, hookCmds: CodexHookCmds): object
 
 function addEvents<K extends string>(
   settings: object,
-  hookCmds: Record<K, string>,
+  hookCmds: Record<K, HookCommand>,
   events: K[],
   timeouts: Partial<Record<K, number>> = {},
 ): object {
@@ -120,11 +133,11 @@ function addEvents<K extends string>(
   for (const event of events) {
     const wanted = hookCmds[event];
     const groups = Array.isArray(hooks[event]) ? (hooks[event] as Group[]) : [];
-    // An identical command of ours stays where it is (so re-running never reorders other tools' hooks).
+    // An identical entry of ours stays where it is (so re-running never reorders other tools' hooks).
     // Any other command of ours is stale and is removed; a missing one is appended.
     let found = false;
-    const kept = stripOurs(groups, (c) => {
-      if (c === wanted && !found) {
+    const kept = stripOurs(groups, (h) => {
+      if (!found && sameHook(h, wanted)) {
         found = true;
         return true;
       }
@@ -132,7 +145,8 @@ function addEvents<K extends string>(
     });
     if (!found) {
       const timeout = timeouts[event];
-      kept.push({ hooks: [{ type: 'command', command: wanted, ...(timeout ? { timeout } : {}) }] });
+      const { command, args } = wanted;
+      kept.push({ hooks: [{ type: 'command', command, ...(args ? { args: [...args] } : {}), ...(timeout ? { timeout } : {}) }] });
     }
     hooks[event] = kept;
   }

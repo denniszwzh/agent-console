@@ -36,6 +36,8 @@ CASES = {
     "hook helper on the server side": (["src/server/paths.ts"], ["npm run build", "npm test"], [BUILD, HOOKS, RESTART]),
     "drawing rules": (["src/shared/drawing.ts"], ["npm run build", "npm test", THEMES, CLI], [BUILD, HOOKS, PAGE, RESTART]),
     "hook installer": (["src/cli/install.ts"], ["npm run build", "npm test", CLI], [BUILD, TRUST]),
+    "hook launcher": (["src/server/hook-launcher.ts"], ["npm run build", "npm test", CLI], [BUILD, RESTART, TRUST]),
+    "hook install checks": (["src/cli/install-checks.ts"], ["npm run build", "npm test", CLI], [BUILD, TRUST]),
     "fork arguments": (["src/agents/codex.ts"], ["npm run build", "npm test", CLI], [BUILD, RESTART]),
     "fork prompts": (["src/server/prompts.ts"], ["npm run build", "npm test", CLI], [BUILD, RESTART]),
     "server": (["src/server/threads.ts"], ["npm run build", "npm test"], [BUILD, RESTART]),

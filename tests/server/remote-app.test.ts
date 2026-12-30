@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ import { EventBus } from '../../src/server/events.js';
 import { UnitStore } from '../../src/server/store.js';
 import { ThreadEngine } from '../../src/server/threads.js';
 import { ActivityTracker } from '../../src/server/activity.js';
+import { NodeWatch } from '../../src/server/node-status.js';
 import { RemoteAuth } from '../../src/server/remote/auth.js';
 import type { RemoteConfig } from '../../src/server/remote/config.js';
 import { bumpEpoch, setPassword } from '../../src/server/remote/password.js';
@@ -50,7 +52,7 @@ function config(port = PORT): RemoteConfig {
   return { port, bindHost: '0.0.0.0', hostnames: ['ws1.corp'], sessionDays: 30 };
 }
 
-function mk(opts: { heartbeatMs?: number; port?: number; engine?: ThreadEngine; activity?: ActivityTracker; bus?: EventBus } = {}): {
+function mk(opts: { heartbeatMs?: number; port?: number; engine?: ThreadEngine; activity?: ActivityTracker; bus?: EventBus; nodeWatch?: NodeWatch } = {}): {
   app: FastifyInstance;
   bus: EventBus;
   auth: RemoteAuth;
@@ -69,6 +71,7 @@ function mk(opts: { heartbeatMs?: number; port?: number; engine?: ThreadEngine; 
     config: { port: 4317, concurrency: 1, hardGate: true, runTimeoutMs: 600_000 },
     webRoot: join(home, 'no-web'),
     activity: opts.activity,
+    nodeWatch: opts.nodeWatch,
     heartbeatMs: opts.heartbeatMs,
     remote: { config: config(opts.port), auth },
   });
@@ -123,6 +126,14 @@ describe('remote entry: route protection', () => {
     const res = await a.inject({ method: 'PUT', url: '/api/ui-settings', headers: withSession(id), payload: { revision: 0, recentDays: 7 } });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ revision: 1, recentDays: 7 });
+  });
+
+  it('the Node.js status needs a remote session', async () => {
+    const { app: a } = mk();
+    expect((await a.inject({ method: 'GET', url: '/api/node-status', headers: { host: HOST } })).statusCode).toBe(401);
+    const id = await signIn(a);
+    const res = await a.inject({ method: 'GET', url: '/api/node-status', headers: withSession(id) });
+    expect(res.json()).toStrictEqual({ moved: false, startsAtLogin: false });
   });
 
   it('hook routes and token sign-in are not served', async () => {
@@ -361,6 +372,15 @@ interface Stream {
   req: http.ClientRequest;
 }
 
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as AddressInfo;
+      s.close(() => resolve(port));
+    });
+  });
+
 function openStream(port: number, id: string): Promise<Stream> {
   return new Promise((resolve, reject) => {
     const req = http.get({ host: '127.0.0.1', port, path: '/api/events', headers: withSession(id) }, (res) => {
@@ -502,6 +522,36 @@ describe('remote entry: event stream revocation', () => {
     } finally {
       streamA.req.destroy();
       streamB.req.destroy();
+    }
+  });
+
+  it('both entries send a Node.js status change on their event streams', async () => {
+    const bus = new EventBus();
+    const gone = Object.assign(new Error('gone'), { code: 'ENOENT' });
+    const nodeWatch = new NodeWatch({ bus, locations: ['/opt/node/bin/node'], stat: () => Promise.reject(gone) });
+    const { app: remote } = mk({ bus, nodeWatch });
+    const id = await signIn(remote);
+    await remote.listen({ port: 0, host: '127.0.0.1' });
+    // The local entry's Host check needs the port it listens on, so it takes a free one first.
+    const port = await freePort();
+    const local = buildApp({ store: new UnitStore(), token: 'secret', port, bus, nodeWatch, webRoot: join(home, 'no-web') });
+    await local.listen({ port, host: '127.0.0.1' });
+    let localData = '';
+    const localReq = http.get({ host: '127.0.0.1', port, path: '/api/events', headers: { authorization: 'Bearer secret' } }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => (localData += chunk));
+    });
+    const stream = await openStream((remote.server.address() as AddressInfo).port, id);
+    try {
+      await until(() => localData.includes(': connected'), 2000);
+      await nodeWatch.check();
+      await nodeWatch.check();
+      const sent = 'data: {"type":"node-status.updated","status":{"moved":true,"startsAtLogin":false}}';
+      await until(() => stream.data.includes(sent) && localData.includes(sent), 2000);
+    } finally {
+      stream.req.destroy();
+      localReq.destroy();
+      await local.close();
     }
   });
 });

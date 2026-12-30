@@ -14,6 +14,8 @@ import { anchorOn, assistant, fakeActions, makeThread, makeUnit } from './fixtur
  * line); the stream shows 300px. `extra` grows the content without adding turns.
  */
 let extra = 0;
+/** Takes height away from the stream, as a notice above the conversation does. */
+let shrink = 0;
 const saved: [string, PropertyDescriptor | undefined][] = [];
 function define(name: string, get: (this: HTMLElement) => number) {
   saved.push([name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)]);
@@ -23,7 +25,7 @@ beforeAll(() => {
   define('scrollHeight', function () {
     return this.querySelectorAll('section.turn').length * 100 + 50 + extra;
   });
-  define('clientHeight', () => 300);
+  define('clientHeight', () => 300 - shrink);
   // 1280px wide = 80rem at jsdom's 16px root font size.
   define('clientWidth', () => 1280);
   define('offsetHeight', () => 100);
@@ -43,6 +45,7 @@ afterAll(() => {
 afterEach(() => {
   cleanup();
   extra = 0;
+  shrink = 0;
   scrolled.length = 0;
   vi.unstubAllGlobals();
 });
@@ -293,6 +296,38 @@ describe('ConversationView', () => {
     extra = 400;
     act(() => observers.forEach((cb) => cb()));
     expect(stream().scrollTop).toBe(500);
+  });
+
+  it('stays at the bottom when the stream gets shorter, and leaves a reader in the middle alone', () => {
+    const observed: { run: () => void; targets: Element[] }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private entry: (typeof observed)[number];
+        constructor(run: () => void) {
+          observed.push((this.entry = { run, targets: [] }));
+        }
+        observe(el: Element) {
+          this.entry.targets.push(el);
+        }
+        disconnect() {}
+      },
+    );
+    view(turns(10));
+    const resize = () => {
+      const watching = observed.filter((o) => o.targets.includes(stream()));
+      expect(watching.length).toBeGreaterThan(0);
+      act(() => watching.forEach((o) => o.run()));
+    };
+    // 750 + 300 visible = the whole 1050.
+    scrollTo(750);
+    shrink = 100;
+    resize();
+    expect(stream().scrollTop + stream().clientHeight).toBeGreaterThanOrEqual(stream().scrollHeight);
+    scrollTo(300);
+    shrink = 150;
+    resize();
+    expect(stream().scrollTop).toBe(300);
   });
 
   it('renders the newest 30 turns and loads 30 more near the top', () => {

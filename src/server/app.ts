@@ -14,6 +14,7 @@ import { registerHookRoutes, type TurnScanner } from './routes/hooks.js';
 import { registerUnitRoutes } from './routes/units.js';
 import { registerUiSettingsRoutes } from './routes/ui-settings.js';
 import { UiSettingsStore } from './ui-settings.js';
+import { registerNodeStatusRoutes, type NodeWatch } from './node-status.js';
 import type { ThreadEngine } from './threads.js';
 import type { SessionQueue } from './session-queue.js';
 import { readConfig } from './paths.js';
@@ -40,6 +41,8 @@ export interface AppDeps {
   bus?: EventBus;
   /** Sidebar settings shared by both entries; defaults to a store on the data directory. */
   uiSettings?: UiSettingsStore;
+  /** Says whether the server's Node.js was moved; absent means it is never reported as moved. */
+  nodeWatch?: NodeWatch;
   /** "Main session is working on a turn" state; defaults to a fresh tracker on the bus. */
   activity?: ActivityTracker;
   /** End-of-turn file scan used by Stop ingestion; defaults to the real git / modification-time scan. */
@@ -334,6 +337,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     api.get('/api/activity', async () => activity.list());
 
     registerUiSettingsRoutes(api, { settings: uiSettings, bus });
+    registerNodeStatusRoutes(api, () => deps.nodeWatch?.status() ?? { moved: false, startsAtLogin: false });
 
     api.get('/api/units', async (req, reply) => {
       const session = (req.query as { session?: unknown }).session;

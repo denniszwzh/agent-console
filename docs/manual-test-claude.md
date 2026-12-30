@@ -158,6 +158,25 @@ guard off (the PowerShell/Bash default-mode permission checks and the post-check
 The scratch repo and temporary home were deleted. The runs left their transcripts under
 `~/.claude/projects/<encoded temp folder>/` (new files only; nothing existing was modified).
 
+## Read-only guard: what happens when it cannot run (2026-12-27)
+
+Claude Code 2.1.356, 2.1.294 and 2.1.138 on Windows 11, against a fake model server with temporary settings. The model
+asked for one Bash write, and Bash was already allowed.
+
+| Hook | 2.1.356 | 2.1.294 | 2.1.138 |
+| --- | --- | --- | --- |
+| `node "script"`, no Node.js on `PATH` | **write ran** | **write ran** | **write ran** |
+| `command` + `args`, Node.js missing | **write ran** | **write ran** | **write ran** |
+| `command` + `args` + `onFailure: "block"`, Node.js or script missing | blocked | **write ran** | **write ran** |
+| Same, guard times out, exits 1 or is killed | blocked | not tested | not tested |
+| Same, guard exits 0 with broken or no output | **write ran** | not tested | not tested |
+| Same, guard works | blocked (by the guard) | blocked (by the guard) | **write ran** (`args` ignored) |
+| `"node" "script" \|\| exit 2` (needs Git Bash or `sh`) | blocked | blocked | blocked |
+
+`onFailure` came with 2.1.295, so the panel refuses questions on older versions. Exit 0 without output means "no
+decision" (Read, Grep and Glob rely on it); the guard prints its whole answer at once and answers any error with a
+denial.
+
 ## Addendum (2026-12-27): questions after the folder was deleted
 
 Claude Code 2.1.356, `--model haiku`, scratch repositories under `%TEMP%`, conversations made in a git worktree that was then deleted.

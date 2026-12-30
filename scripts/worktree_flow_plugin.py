@@ -21,7 +21,7 @@ STARTUP = (
     "src/server/turn-prompts.ts", "src/server/worktree-registry.ts", "tests/stress/", "vitest.stress.config.ts",
 )
 # Behaviour that only a real Claude Code or Codex CLI can prove.
-HOOK_INSTALL = ("src/cli/install.ts", "src/cli/settings-merge.ts")
+HOOK_INSTALL = ("src/cli/install.ts", "src/cli/install-checks.ts", "src/cli/settings-merge.ts", "src/server/hook-launcher.ts")
 REAL_CLI = ("src/hooks/", "src/agents/", "src/server/prompts.ts", "src/shared/drawing.ts") + HOOK_INSTALL
 # Everything a hook process loads: it runs from dist/ as soon as that is rebuilt.
 HOOK_CODE = ("src/hooks/", "src/agents/guard.ts", "src/server/paths.ts", "src/shared/drawing.ts", "tsconfig.json")

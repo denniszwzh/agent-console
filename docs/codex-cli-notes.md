@@ -319,6 +319,13 @@ ends with an error and Codex is not started. The compiled adapter was run once a
 Not covered: ChatGPT apps connectors other than via `--disable apps` (verified only through the model's tool list), and
 plugin-bundled skills (no observable side effect; `--disable plugins` removes them from the effective config).
 
+## Addendum (2026-12-27): the shell that runs hooks on Windows
+
+`codex-cli 0.180.0` on Windows 11 ran a command hook with PowerShell 7 (`pwsh -NoProfile -Command`), not the `cmd.exe /C`
+of earlier notes. VERIFIED. Its source uses the user's shell when it finds one and `cmd.exe /C` otherwise
+(`core/src/session/mod.rs`, `hooks/src/engine/command_runner.rs`), so a hook command must work in both. A command that
+starts with a quoted path fails in PowerShell; the installed one starts with the unquoted path of `cmd.exe`.
+
 ## Addendum (2026-12-27): questions after the folder was deleted
 
 Tested with `codex-cli 0.180.0`, a session made in a git worktree that was then deleted, through the compiled adapter from the main
