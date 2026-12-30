@@ -94,4 +94,18 @@ describe('nav-history', () => {
     expect(tabs(h)).toEqual([S, 'a', 'c']);
     expect(h.index).toBe(2);
   });
+
+  it('merged file places keep the position recorded last', () => {
+    const a1 = { tab: 'a', file: { top: 100, height: 900 } };
+    const a2 = { tab: 'a', file: { top: 500, height: 900 } };
+    const h = removeTab({ entries: [{ tab: S }, a1, { tab: 'b' }, a2, { tab: 'c' }], index: 4 }, 'b');
+    expect(h.entries).toEqual([{ tab: S }, a2, { tab: 'c' }]);
+    expect(h.index).toBe(2);
+  });
+
+  it('a merged file place without a position keeps the one there was', () => {
+    const a = { tab: 'a', file: { top: 100, height: 900 } };
+    const h = removeTab({ entries: [a, { tab: 'b' }, { tab: 'a' }], index: 2 }, 'b');
+    expect(h.entries).toEqual([a]);
+  });
 });
