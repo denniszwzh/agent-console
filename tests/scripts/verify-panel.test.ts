@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error plain ESM script without type declarations
 import { backupData, copyData, restartDifferences } from '../../.claude/skills/verify-panel/scripts/data-copy.mjs';
 // @ts-expect-error plain ESM script without type declarations
+import { CANNED_REPLY, startFakeModel } from '../../.claude/skills/verify-panel/scripts/fake-model.mjs';
+// @ts-expect-error plain ESM script without type declarations
+import { isolatedEnv, removeIsolated } from '../../.claude/skills/verify-panel/scripts/isolated.mjs';
+// @ts-expect-error plain ESM script without type declarations
 import { CLAUDE_HOME, CODEX_HOME, LIVE_HOME, REPO, Report, cleanEnv } from '../../.claude/skills/verify-panel/scripts/panel.mjs';
 // @ts-expect-error plain ESM script without type declarations
 import { Run, cleanupPlan, hookSettings, removeRun } from '../../.claude/skills/verify-panel/scripts/runs.mjs';
@@ -255,5 +259,65 @@ describe('verify-panel: environment of started processes', () => {
       delete process.env.ORCA_PANE_KEY;
       delete process.env.CLAUDECODE;
     }
+  });
+});
+
+describe('verify-panel: fake model', () => {
+  type Reply = { text?: string; hold?: boolean; tool?: { name: string; input: object } };
+  const user = (text: string) => ({ role: 'user', content: [{ type: 'text', text }] });
+  /** The two APIs: how a prompt is sent, how a tool's outcome follows it, and where each stream ends. */
+  const apis = {
+    codex: { path: '/v1/responses', body: (p: string) => ({ input: [user(p)], tools: [{ name: 'shell' }] }), outcome: { type: 'function_call_output', output: 'refused' }, list: 'input', end: 'response.completed' },
+    claude: { path: '/v1/messages?beta=true', body: (p: string) => ({ stream: true, messages: [user(p)], tools: [{ name: 'shell' }] }), outcome: { role: 'user', content: [{ type: 'tool_result', content: 'refused' }] }, list: 'messages', end: 'message_stop' },
+  } as const;
+
+  it.each(['codex', 'claude'] as const)('answers, asks for a tool and holds a reply for %s', async (agent) => {
+    const api = apis[agent];
+    const answer = (r: { prompt: string; toolResult?: string }): Reply =>
+      r.toolResult ? { text: `outcome ${r.toolResult}` } : r.prompt === 'use' ? { tool: { name: 'shell', input: { cmd: 'x' } } } : r.prompt === 'wait' ? { hold: true } : { text: CANNED_REPLY };
+    const model = await startFakeModel({ answer });
+    const post = (body: object, signal?: AbortSignal) => fetch(model.url + api.path, { method: 'POST', body: JSON.stringify(body), signal });
+    try {
+      const plain = await (await post(api.body('hello'))).text();
+      expect(plain).toContain(CANNED_REPLY);
+      expect(plain).toContain(`event: ${api.end}`);
+
+      const asked = await (await post(api.body('use'))).text();
+      expect(asked).toContain('"name":"shell"');
+      const body = api.body('use') as Record<string, unknown>;
+      expect(await (await post({ ...body, [api.list]: [...(body[api.list] as object[]), api.outcome] })).text()).toContain('outcome');
+
+      const stop = new AbortController();
+      const held = await post(api.body('wait'), stop.signal);
+      const last = model.log.at(-1);
+      expect([held.status, last.agent, last.tools, last.left]).toEqual([200, agent, ['shell'], false]);
+      stop.abort();
+      await vi.waitFor(() => expect(last.left).toBe(true));
+    } finally {
+      model.close();
+    }
+  });
+});
+
+describe('verify-panel: isolated trial', () => {
+  it('has an environment built from empty, with every home folder in the trial folder', () => {
+    vi.stubEnv('NoDefaultCurrentDirectoryInExePath', '1');
+    vi.stubEnv('OPENAI_API_KEY', 'secret');
+    try {
+      const env = isolatedEnv(dir, [path.join(dir, 'bin', 'codex.exe')]);
+      const homes = ['USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'AGENT_CONSOLE_HOME'];
+      for (const k of homes) expect(env[k].startsWith(dir)).toBe(true);
+      const system = ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'ProgramFiles', 'ProgramData'];
+      expect(Object.keys(env).sort()).toEqual([...homes, ...system, 'PATH'].sort());
+      expect(env.PATH.split(path.delimiter)[0]).toBe(path.join(dir, 'bin'));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('removes nothing but a trial folder', async () => {
+    write(path.join(dir, 'pid'), '1');
+    await expect(removeIsolated(dir)).rejects.toThrow('Not a trial folder');
+    expect(fs.existsSync(dir)).toBe(true);
   });
 });
