@@ -3,11 +3,22 @@ import type { StreamAnchor } from './scroll.js';
 /** Places kept for going back and forward; the oldest are dropped past this. */
 export const NAV_LIMIT = 50;
 
-/** A place in one conversation view: a tab, and on the conversation tab the reading position. */
+/** Where the reader was in a file tab. */
+export interface FilePlace {
+  top: number;
+  /** The content's height then: once it is as tall again, late content (diagrams, images) is in place. */
+  height: number;
+  /** A preview's first line shown then: the position means nothing in another part of the file. */
+  startLine?: number;
+}
+
+/** A place in one conversation view: a tab and the reading position in it. */
 export interface NavEntry {
   tab: string;
   /** The conversation tab only: where the reader was (null = at the bottom; undefined = not recorded). */
   anchor?: StreamAnchor | null;
+  /** File tabs only: where the reader was (undefined = not recorded). */
+  file?: FilePlace;
 }
 
 /** Like a browser's history, but of the panel's own tabs and jumps. Every function returns a new value. */
@@ -61,13 +72,17 @@ export function step(h: NavHistory, leaving: NavEntry, dir: -1 | 1, exists: (tab
 const sameAnchor = (a: StreamAnchor | null | undefined, b: StreamAnchor | null | undefined) =>
   a === b || (!!a && !!b && a.unitId === b.unitId && a.offset === b.offset);
 
-/** Merges neighbours that are the same place, keeping the index on the merged entry. */
+/**
+ * Merges neighbours that are the same place, keeping the index on the merged entry. Two visits to one file tab are
+ * the same place wherever the reader was in it; the later position is kept.
+ */
 function collapse(entries: NavEntry[], index: number): NavHistory {
   const out: NavEntry[] = [];
   let at = 0;
   entries.forEach((e, i) => {
     const prev = out[out.length - 1];
     if (prev && prev.tab === e.tab && sameAnchor(prev.anchor, e.anchor)) {
+      if (e.file) out[out.length - 1] = { ...prev, file: e.file };
       if (i === index) at = out.length - 1;
       return;
     }
