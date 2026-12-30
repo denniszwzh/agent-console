@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { ReviewUnit, SessionActivity, SessionSummary } from '../../shared/types.js';
 import { isLocalImageFile } from '../../shared/images.js';
 import { api, imageUrl } from '../api.js';
@@ -6,7 +6,7 @@ import { OpenFileLinkContext } from '../file-link-context.js';
 import { basename, sessionTitle } from '../labels.js';
 import { latestFollowUp, threadChain, type FocusTarget } from '../notifications.js';
 import { removeTab, renameTab, startHistory, step, visit, type FilePlace, type NavEntry, type NavHistory } from '../nav-history.js';
-import { useNavInput, type NavDirection } from '../nav-input.js';
+import { isMacPlatform, mouseNav, navKey, useNavInput, type NavDirection } from '../nav-input.js';
 import { isPreviewId, previewLabel, usePreviewTabs, type LoadPreview, type PreviewTab } from '../preview-tabs.js';
 import { narrower, readingWidthStyle, rootRemPx, wider, widthShortcut, type ReadingWidth } from '../reading-width.js';
 import { anchorTop, nearBottom, topAnchor, type StreamAnchor } from '../scroll.js';
@@ -33,7 +33,7 @@ const STREAM = 'stream';
 const FOCUS_TRIES = 30;
 /** How long the target of a notification stays highlighted. */
 const FLASH_MS = 2000;
-/** A file tab's restored position is held at most this long while its content is still growing. */
+/** A file tab's restored position is let go once its content has not changed height for this long. */
 const FILE_HOLD_MS = 5000;
 
 interface TempTab {
@@ -82,6 +82,12 @@ const tabId = (unitId: string, sourceId: string) => `${unitId}:${sourceId}`;
 /** A question typed on a file tab and not sent yet, focused or not: leaving the tab would lose it (its pane is unmounted). */
 function typingOnFileTab(): boolean {
   return [...document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('.file-pane textarea, .file-pane input')].some((el) => el.value.trim() !== '');
+}
+
+/** What a loaded preview shows: which part of the file, and Markdown as a document or (for a linked line) as lines. */
+function previewView({ data, target }: PreviewTab): string {
+  const markdown = data?.language === 'md' || data?.language === 'markdown';
+  return `${data?.startLine ?? 1}${markdown && target.line === undefined ? ' document' : ''}`;
 }
 
 /** The badge counts of one tab. */
@@ -139,11 +145,13 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const tabIdsRef = useRef<ReadonlySet<string>>(new Set([STREAM]));
   const filePaneRef = useRef<HTMLDivElement>(null);
   /** The file tab on screen, once its content is (null on the conversation tab and while a preview loads). */
-  const shownFile = useRef<{ tab: string; startLine?: number } | null>(null);
+  const shownFile = useRef<{ tab: string; view?: string } | null>(null);
   /** Where the reader last was in each file tab, for a click on the tab. */
   const filePlaces = useRef(new Map<string, FilePlace>());
   /** The position a file tab is being returned to, until its content is as tall as it was or the reader scrolls. */
   const fileHold = useRef<FilePlace | null>(null);
+  /** The preview tabs of the last render. */
+  const previewsRef = useRef<PreviewTab[]>([]);
 
   const setScroll = useCallback((top: number) => {
     const el = streamRef.current;
@@ -269,7 +277,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     const pane = filePaneRef.current;
     const shown = shownFile.current;
     if (!pane || !shown || shown.tab !== activeRef.current) return undefined;
-    return fileHold.current ?? { top: pane.scrollTop, height: pane.scrollHeight, startLine: shown.startLine };
+    return fileHold.current ?? { top: pane.scrollTop, height: pane.scrollHeight, view: shown.view };
   }, []);
 
   /** Puts the file tab on screen at the position it is being returned to. */
@@ -277,8 +285,8 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     const pane = filePaneRef.current;
     const hold = fileHold.current;
     if (!pane || !hold) return;
-    // A preview still loading, or showing another part of the file now.
-    if (!shownFile.current || shownFile.current.startLine !== hold.startLine) {
+    // A preview still loading, or showing the file another way now.
+    if (!shownFile.current || shownFile.current.view !== hold.view) {
       fileHold.current = null;
       return;
     }
@@ -332,15 +340,18 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const onMerge = useCallback(
     (from: string, to: string) => {
       navRef.current = renameTab(navRef.current, from, to);
-      if (activeRef.current === from) select(to);
-      // The link's line is where that tab is now, not where the reader was before.
-      filePlaces.current.delete(to);
-      if (activeRef.current === to) fileHold.current = null;
+      // A link to a line leads there, not to where the reader was before.
+      if (previewsRef.current.find((p) => p.id === from)?.target.line !== undefined) {
+        filePlaces.current.delete(to);
+        if (activeRef.current === to) fileHold.current = null;
+      }
+      if (activeRef.current === from) select(to, filePlaces.current.get(to));
     },
     [select],
   );
 
   const { previews, open: openFileLink, update: updatePreview, remove: removePreview, page: pagePreview } = usePreviewTabs(loadPreview, go, onMerge);
+  previewsRef.current = previews;
   /**
    * A file "Add to review" put in a unit's review: its tab is selected once it shows up. `units` is
    * the list seen when it was set; the first newer list decides (shown, or given up).
@@ -473,9 +484,13 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     applyFileHold();
     const content = filePaneRef.current?.firstElementChild;
     if (!fileHold.current || !content || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(applyFileHold);
+    let timer = setTimeout(releaseFile, FILE_HOLD_MS);
+    const ro = new ResizeObserver(() => {
+      applyFileHold();
+      clearTimeout(timer);
+      timer = setTimeout(releaseFile, FILE_HOLD_MS);
+    });
     ro.observe(content);
-    const timer = setTimeout(releaseFile, FILE_HOLD_MS);
     return () => {
       ro.disconnect();
       clearTimeout(timer);
@@ -666,7 +681,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     if (unit) file = { unit, sourceId: active.slice(sep + 1) };
   }
   const showingStream = file === null && !activePreview;
-  shownFile.current = file ? { tab: active } : activePreview?.data ? { tab: active, startLine: activePreview.data.startLine ?? 1 } : null;
+  shownFile.current = file ? { tab: active } : activePreview?.data ? { tab: active, view: previewView(activePreview) } : null;
   // The notification stack sits just above the thread bar, which is where the New reply button is: while the
   // button is shown, the stack is lifted over it (styles.css reads --stack-lift next to --bar-h).
   useLayoutEffect(() => {
@@ -730,7 +745,19 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const shown = units.slice(firstIndex);
 
   // One pane per tab, so a tab never starts at the position of the one before it.
-  const filePane = { ref: filePaneRef, className: 'file-pane', onWheel: releaseFile, onTouchStart: releaseFile, onKeyDown: releaseFile, onMouseDown: releaseFile };
+  // Going back or forward is not scrolling: letting go then would record a place the content had not grown back to.
+  const filePane = {
+    ref: filePaneRef,
+    className: 'file-pane',
+    onWheel: releaseFile,
+    onTouchStart: releaseFile,
+    onKeyDown: (e: ReactKeyboardEvent) => {
+      if (!['Alt', 'Meta', 'Control', 'Shift'].includes(e.key) && !navKey(e.nativeEvent, isMacPlatform())) releaseFile();
+    },
+    onMouseDown: (e: ReactMouseEvent) => {
+      if (!mouseNav(e.button)) releaseFile();
+    },
+  };
 
   return (
     <RevealContext.Provider value={reveal}>

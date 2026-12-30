@@ -114,9 +114,9 @@ arrives; one you opened stays until you close it.
 The mouse's back and forward side buttons, and **Alt+Left** / **Alt+Right** (**Cmd+[** / **Cmd+]** on a Mac), move
 back and forward through the places you went to in this conversation, the way an editor's Go Back does: tab
 switches, opening a file or a link, and jumps to a thread (a notification card or a thread-bar count). Each step
-returns to where you were reading, in the conversation and in a file. A click on a tab also returns to your last
-position in it; a file opened for the first time starts at its top, and a link to a line always goes to that line. A
-tab closed since is skipped. While a conversation is shown, the
+returns to where you were reading, in the conversation and in a file. A click on a tab, or on a link to a file that is
+already open, also returns to your last position in it; a file opened for the first time starts at its top, and a
+link to a line always goes to that line. A tab closed since is skipped. While a conversation is shown, the
 keys and buttons do not make the browser leave the panel, also over a scripted SVG; while a question typed on a file
 tab is not sent yet, they do nothing, since leaving the tab would drop the text. The history starts again when you
 switch sessions or reload. The browser's own back button, touchpad swipes and the screens without a conversation

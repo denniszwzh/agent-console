@@ -8,8 +8,8 @@ export interface FilePlace {
   top: number;
   /** The content's height then: once it is as tall again, late content (diagrams, images) is in place. */
   height: number;
-  /** A preview's first line shown then: the position means nothing in another part of the file. */
-  startLine?: number;
+  /** What a preview showed then (part of the file, document or lines): the position means nothing in another view. */
+  view?: string;
 }
 
 /** A place in one conversation view: a tab and the reading position in it. */

@@ -1353,7 +1353,11 @@ describe('ConversationView navigation history', () => {
       expect(pane().scrollTop).toBe(1460);
     });
 
-    it('leaving before the content grew back does not lose it', () => {
+    it.each([
+      // A real press reaches the pane before the release navigates.
+      ['the side button', () => (fireEvent.mouseDown(pane(), { button: 3 }), fireEvent.mouseUp(pane(), { button: 3 }))],
+      ['Alt+Left typed in the file', () => (fireEvent.keyDown(pane(), { key: 'Alt', code: 'AltLeft', altKey: true }), fireEvent.keyDown(pane(), { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true }))],
+    ])('leaving before the content grew back does not lose it (%s)', (_name, leave) => {
       resizes();
       extra = 2000;
       view(withFiles(turns(1), 'a'));
@@ -1364,7 +1368,8 @@ describe('ConversationView navigation history', () => {
       forward();
       // The browser cannot scroll that far yet.
       pane().scrollTop = 50;
-      back();
+      leave();
+      expect(selected()).toBe('Conversation');
       extra = 2000;
       forward();
       expect(pane().scrollTop).toBe(960);
@@ -1409,6 +1414,52 @@ describe('ConversationView navigation history', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('is held as long as content keeps coming in', () => {
+      vi.useFakeTimers();
+      try {
+        const resize = resizes();
+        extra = 5000;
+        view(withFiles(turns(1), 'a'));
+        open('a.ts');
+        scrollPane(960);
+        back();
+        extra = 1000;
+        forward();
+        for (extra = 2000; extra <= 4000; extra += 1000) {
+          act(() => vi.advanceTimersByTime(4000));
+          pane().scrollTop = 1500;
+          resize();
+          expect(pane().scrollTop).toBe(960);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('is not used once a Markdown file shows as numbered lines instead of a document', async () => {
+      lineAt(300);
+      const doc = () => loaded({ language: 'md', content: '# One\n\ntwo\n\nthree' });
+      view(linkTurn('See [a](a.md) and [b](a.md:3)'), { loadPreview: async () => doc() });
+      await clickLink(0);
+      scrollPane(960);
+      open(/Conversation/);
+      await clickLink(1);
+      expect(pane().scrollTop).toBe(300);
+      back();
+      back();
+      expect(pane().scrollTop).toBe(300);
+    });
+
+    it('a link without a line to a file already open returns to it', async () => {
+      view(linkTurn('See [a](a.ts) and [b](./a.ts)'), { loadPreview: async () => loaded() });
+      await clickLink(0);
+      scrollPane(960);
+      open(/Conversation/);
+      await clickLink(1);
+      expect(screen.getAllByRole('tab')).toHaveLength(2);
+      expect(pane().scrollTop).toBe(960);
     });
 
     it('wins over the linked line when a preview is revisited', async () => {
