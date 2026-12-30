@@ -87,6 +87,7 @@ await runScript(async () => {
   } catch (e) {
     report.error(t('trial finished', '試用順利跑完'), e);
   } finally {
+    if (!rehearse) say('正在停止並清掉試用，請先不要關視窗…');
     await panel?.stop();
     model?.close();
     hooks?.close();
