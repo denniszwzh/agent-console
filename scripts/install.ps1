@@ -4,7 +4,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 [--skip-install] [setup options]
 #
-# It checks Node.js 22+, npm and Git, runs "npm install" and "npm install -g ." in the repository (so the
+# It checks Node.js 22.12+, npm and Git, runs "npm install" and "npm install -g ." in the repository (so the
 # agent-console command is available), then runs "agent-console setup" with the remaining options, for
 # example --yes, --no-hooks, --no-remote, --host <name>, --remote-port <n>, --no-autostart.
 # --skip-install skips both npm steps and only runs setup.
@@ -46,15 +46,15 @@ if ($repo -like '*OneDrive*') {
 
 $missing = $false
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    Write-Host 'Node.js was not found. Install Node.js 22 or newer from https://nodejs.org/ and run this script again.'
+    Write-Host 'Node.js was not found. Install Node.js 22.12 or newer from https://nodejs.org/ and run this script again.'
     $missing = $true
 } else {
     $nodeVersion = [string](& node -p "process.versions.node")
-    if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^(\d+)\.') {
+    if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^(\d+)\.(\d+)\.') {
         Write-Host 'Could not read the Node.js version ("node -p process.versions.node" failed).'
         $missing = $true
-    } elseif ([int]$Matches[1] -lt 22) {
-        Write-Host "Node.js $nodeVersion is too old. Install Node.js 22 or newer from https://nodejs.org/ and run this script again."
+    } elseif ([int]$Matches[1] -lt 22 -or ([int]$Matches[1] -eq 22 -and [int]$Matches[2] -lt 12)) {
+        Write-Host "Node.js $nodeVersion is too old. Install Node.js 22.12 or newer from https://nodejs.org/ and run this script again."
         $missing = $true
     }
 }

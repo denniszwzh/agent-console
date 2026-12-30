@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findBash, findPwsh, findWindowsPowerShell } from './shells.js';
 
 const repo = path.join(import.meta.dirname, '..', '..');
@@ -32,6 +33,29 @@ function dryRunSh(...args: string[]): { status: number | null; out: string } {
 
 function lines(out: string): string[] {
   return out.split(/\r?\n/).filter((l) => l !== '');
+}
+
+const REFUSED = ['20.19.0', '22.0.0', '22.11.0'];
+const ACCEPTED = ['22.12.0', '23.0.0', '24.1.0', '100.0.0'];
+let fake = '';
+
+// A PATH with only a `node` that reports FAKE_NODE_VERSION. npm and git are missing on it, so the script always
+// stops after its checks and never installs anything.
+beforeAll(() => {
+  fake = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-install-'));
+  fs.writeFileSync(path.join(fake, 'node.cmd'), '@echo %FAKE_NODE_VERSION%\r\n');
+  fs.writeFileSync(path.join(fake, 'node'), '#!/bin/sh\necho "$FAKE_NODE_VERSION"\n', { mode: 0o755 });
+});
+afterAll(() => fs.rmSync(fake, { recursive: true, force: true }));
+
+function expectVersionCheck(r: { status: number | null; out: string }, version: string): void {
+  // Proves that the script got past the Node.js check, and that nothing was installed.
+  expect(r.out).toContain('npm was not found.');
+  expect(r.out).not.toContain('Running npm install');
+  expect(r.status).toBe(1);
+  expect(r.out).not.toContain('Could not read the Node.js version');
+  if (REFUSED.includes(version)) expect(r.out).toContain(`Node.js ${version} is too old. Install Node.js 22.12 or newer`);
+  else expect(r.out).not.toContain('is too old');
 }
 
 describe('install.ps1', () => {
@@ -87,6 +111,15 @@ for (const { name, exe } of powershells) {
         expect(r.status).toBe(1);
       }
     }, TIMEOUT);
+
+    it.skipIf(process.platform !== 'win32').each([...REFUSED, ...ACCEPTED])('checks Node.js %s', (version) => {
+      // One spelling only: Windows would otherwise get both `Path` and `PATH`.
+      const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
+      const r = spawnSync(shell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', installPs1], {
+        encoding: 'utf8', timeout: TIMEOUT, cwd: repo, env: { ...env, PATH: fake, FAKE_NODE_VERSION: version },
+      });
+      expectVersionCheck({ status: r.status, out: `${r.stdout}${r.stderr}` }, version);
+    }, TIMEOUT);
   });
 }
 
@@ -119,5 +152,16 @@ describe.skipIf(bash === null)('install.sh under bash', () => {
     const r = dryRunSh('--skip-install', '--yes', '--no-remote');
     expect(lines(r.out)).toEqual(['skip-install=true', 'setup-args=--yes --no-remote']);
     expect(r.status).toBe(0);
+  }, TIMEOUT);
+
+  it.each([...REFUSED, ...ACCEPTED])('checks Node.js %s', (version) => {
+    // PATH is replaced inside bash, so npm and git of this computer are not found. The script itself needs dirname
+    // before its checks, and the fake node needs nothing.
+    const script = 'export AC_DIRNAME="$(command -v dirname)"; dirname() { "$AC_DIRNAME" "$@"; }; grep() { return 1; }; ' +
+      'export -f dirname grep; PATH="$(cd "$1" && pwd)" exec "$BASH" "$2"';
+    const r = run(bash!, ['-c', script, 'bash', fake.replaceAll('\\', '/'), installSh.replaceAll('\\', '/')], {
+      FAKE_NODE_VERSION: version, WSL_DISTRO_NAME: '',
+    });
+    expectVersionCheck(r, version);
   }, TIMEOUT);
 });

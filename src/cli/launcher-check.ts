@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { killTree } from '../agents/kill.js';
-import { claudeHook, codexHook, fileGone, launcherNodes, launcherPath, MIN_NODE_MAJOR } from '../server/hook-launcher.js';
+import { claudeHook, codexHook, fileGone, launcherNodes, launcherPath } from '../server/hook-launcher.js';
+import { MIN_NODE, nodeTooOld } from '../server/node-version.js';
 import type { Check } from './doctor.js';
 import type { CommandResult, Exec } from './platform.js';
 
@@ -177,8 +178,8 @@ export async function checkLauncher(o: Options): Promise<Omit<Check, 'id'>> {
     if ('reason' in report) return { status: 'error', message: `the launcher does not work in ${name}: ${report.reason}` };
     ran.push(report);
   }
-  const old = ran.find((r) => Number.parseInt(r.version, 10) < MIN_NODE_MAJOR);
-  if (old) return { status: 'error', message: `the launcher uses Node.js ${old.version}, but ${MIN_NODE_MAJOR} or newer is needed` };
+  const old = ran.find((r) => nodeTooOld(r.version));
+  if (old) return { status: 'error', message: `the launcher uses Node.js ${old.version}, but ${MIN_NODE} or newer is needed` };
   const { node, version } = ran[0]!;
   return { status: 'ok', message: `hooks run with Node.js ${version} (${node}); this tests the launcher, not clients that are already open` };
 }

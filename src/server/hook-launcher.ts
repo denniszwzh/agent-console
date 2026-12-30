@@ -4,10 +4,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { nodeTooOld, tooOldMessage } from './node-version.js';
 import { dataDirPath, pathKey } from './paths.js';
 import { writeFileAtomic } from './remote/fs-atomic.js';
-
-export const MIN_NODE_MAJOR = 22;
 
 /** Carried by every hook command install writes, so uninstall finds them wherever the package lives. */
 export const HOOK_MARKER = '--agent-console-hook';
@@ -147,10 +146,7 @@ export function ensureLauncher(
   const file = launcherPath(o.dir, windows);
   try {
     const version = o.nodeVersion ?? process.versions.node;
-    if (Number.parseInt(version, 10) < MIN_NODE_MAJOR) {
-      const reason = `Node.js ${version} is too old; Agent Console needs ${MIN_NODE_MAJOR} or newer`;
-      return { status: 'failed', path: file, reason };
-    }
+    if (nodeTooOld(version)) return { status: 'failed', path: file, reason: tooOldMessage(version) };
     const nodes = o.nodes ?? nodeLocations();
     const content = launcherContent(nodes, windows);
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
