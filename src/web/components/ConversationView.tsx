@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { ReviewUnit, SessionActivity, SessionSummary } from '../../shared/types.js';
 import { isLocalImageFile } from '../../shared/images.js';
 import { api, imageUrl } from '../api.js';
 import { OpenFileLinkContext } from '../file-link-context.js';
 import { basename, sessionTitle } from '../labels.js';
 import { latestFollowUp, threadChain, type FocusTarget } from '../notifications.js';
-import { removeTab, renameTab, startHistory, step, visit, type NavEntry, type NavHistory } from '../nav-history.js';
-import { useNavInput, type NavDirection } from '../nav-input.js';
+import { removeTab, renameTab, startHistory, step, visit, type FilePlace, type NavEntry, type NavHistory } from '../nav-history.js';
+import { isMacPlatform, mouseNav, navKey, useNavInput, type NavDirection } from '../nav-input.js';
 import { isPreviewId, previewLabel, usePreviewTabs, type LoadPreview, type PreviewTab } from '../preview-tabs.js';
 import { narrower, readingWidthStyle, rootRemPx, wider, widthShortcut, type ReadingWidth } from '../reading-width.js';
 import { anchorTop, nearBottom, topAnchor, type StreamAnchor } from '../scroll.js';
@@ -33,6 +33,8 @@ const STREAM = 'stream';
 const FOCUS_TRIES = 30;
 /** How long the target of a notification stays highlighted. */
 const FLASH_MS = 2000;
+/** A file tab's restored position is let go once its content has not changed height for this long. */
+const FILE_HOLD_MS = 5000;
 
 interface TempTab {
   id: string;
@@ -80,6 +82,12 @@ const tabId = (unitId: string, sourceId: string) => `${unitId}:${sourceId}`;
 /** A question typed on a file tab and not sent yet, focused or not: leaving the tab would lose it (its pane is unmounted). */
 function typingOnFileTab(): boolean {
   return [...document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('.file-pane textarea, .file-pane input')].some((el) => el.value.trim() !== '');
+}
+
+/** What a loaded preview shows: which part of the file, and Markdown as a document or (for a linked line) as lines. */
+function previewView({ data, target }: PreviewTab): string {
+  const markdown = data?.language === 'md' || data?.language === 'markdown';
+  return `${data?.startLine ?? 1}${markdown && target.line === undefined ? ' document' : ''}`;
 }
 
 /** The badge counts of one tab. */
@@ -135,6 +143,15 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const navRef = useRef<NavHistory>(startHistory(STREAM));
   /** The tabs shown at the last render, so back and forward skip places whose tab is gone. */
   const tabIdsRef = useRef<ReadonlySet<string>>(new Set([STREAM]));
+  const filePaneRef = useRef<HTMLDivElement>(null);
+  /** The file tab on screen, once its content is (null on the conversation tab and while a preview loads). */
+  const shownFile = useRef<{ tab: string; view?: string } | null>(null);
+  /** Where the reader last was in each file tab, for a click on the tab. */
+  const filePlaces = useRef(new Map<string, FilePlace>());
+  /** The position a file tab is being returned to, until its content is as tall as it was or the reader scrolls. */
+  const fileHold = useRef<FilePlace | null>(null);
+  /** The preview tabs of the last render. */
+  const previewsRef = useRef<PreviewTab[]>([]);
 
   const setScroll = useCallback((top: number) => {
     const el = streamRef.current;
@@ -257,30 +274,66 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     };
   }, [report]);
 
-  /** Switches tabs, remembering the conversation's position when leaving it. */
-  const select = useCallback((id: string) => {
+  /** The reader's position in the file tab on screen; a return still under way counts as arrived. */
+  const filePlace = useCallback((): FilePlace | undefined => {
+    const pane = filePaneRef.current;
+    const shown = shownFile.current;
+    if (!pane || !shown || shown.tab !== activeRef.current) return undefined;
+    return fileHold.current ?? { top: pane.scrollTop, height: pane.scrollHeight, view: shown.view };
+  }, []);
+
+  /** Puts the file tab on screen at the position it is being returned to. */
+  const applyFileHold = useCallback(() => {
+    const pane = filePaneRef.current;
+    const hold = fileHold.current;
+    if (!pane || !hold) return;
+    // A preview still loading, or showing the file another way now.
+    if (!shownFile.current || shownFile.current.view !== hold.view) {
+      fileHold.current = null;
+      return;
+    }
+    pane.scrollTop = hold.top;
+    if (Math.abs(pane.scrollHeight - hold.height) <= 1) fileHold.current = null;
+  }, []);
+
+  const releaseFile = () => {
+    fileHold.current = null;
+  };
+
+  /** Switches tabs, remembering the position in the one being left; a file tab opens at `place`, else as if new. */
+  const select = useCallback((id: string, place?: FilePlace) => {
     const el = streamRef.current;
     if (activeRef.current === STREAM && id !== STREAM && el) savedTop.current = el.scrollTop;
+    const left = filePlace();
+    if (left) filePlaces.current.set(activeRef.current, left);
+    fileHold.current = place ?? null;
+    if (activeRef.current === id) {
+      // Already on screen, content and all: no switch will apply it, and there is nothing to wait for.
+      applyFileHold();
+      fileHold.current = null;
+    }
     // Set now, not on the next render, so callers (the preview-tab merge) see the switch at once.
     activeRef.current = id;
     setActive(id);
     // A turn tab the reader opened stays until they close it.
     setTemps((t) => (t.some((x) => x.id === id && x.auto) ? t.map((x) => (x.id === id ? { ...x, auto: undefined } : x)) : t));
-  }, []);
+  }, [filePlace, applyFileHold]);
 
-  /** The place being shown, as a history entry: the tab, and on the conversation the reading position. */
+  /** The place being shown, as a history entry: the tab and the reading position. */
   const here = useCallback((): NavEntry => {
     const tab = activeRef.current;
     const el = streamRef.current;
-    if (tab !== STREAM || !el) return { tab };
+    if (tab !== STREAM) return { tab, file: filePlace() };
+    if (!el) return { tab };
     return { tab, anchor: nearBottom(el) ? null : topAnchor(el) };
-  }, []);
+  }, [filePlace]);
 
   /** Goes to a tab as a step back and forward can retrace; a jump within the conversation is one too. */
   const go = useCallback(
     (id: string, opts?: { jump?: boolean }) => {
       navRef.current = visit(navRef.current, here(), { tab: id }, { ...opts, streamTab: STREAM });
-      select(id);
+      // The tab already shown stays where it is, and a jump goes to its own target.
+      select(id, opts?.jump || id === activeRef.current ? undefined : filePlaces.current.get(id));
     },
     [here, select],
   );
@@ -289,12 +342,18 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const onMerge = useCallback(
     (from: string, to: string) => {
       navRef.current = renameTab(navRef.current, from, to);
-      if (activeRef.current === from) select(to);
+      // A link to a line leads there, not to where the reader was before.
+      if (previewsRef.current.find((p) => p.id === from)?.target.line !== undefined) {
+        filePlaces.current.delete(to);
+        if (activeRef.current === to) fileHold.current = null;
+      }
+      if (activeRef.current === from) select(to, filePlaces.current.get(to));
     },
     [select],
   );
 
   const { previews, open: openFileLink, update: updatePreview, remove: removePreview, page: pagePreview } = usePreviewTabs(loadPreview, go, onMerge);
+  previewsRef.current = previews;
   /**
    * A file "Add to review" put in a unit's review: its tab is selected once it shows up. `units` is
    * the list seen when it was set; the first newer list decides (shown, or given up).
@@ -422,6 +481,24 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
     prevActive.current = active;
   }, [active, applyPin, setScroll]);
 
+  // Back on a file tab: return to where it was, also while its diagrams and images are still coming in.
+  useLayoutEffect(() => {
+    applyFileHold();
+    const content = filePaneRef.current?.firstElementChild;
+    if (!fileHold.current || !content || typeof ResizeObserver === 'undefined') return;
+    let timer = setTimeout(releaseFile, FILE_HOLD_MS);
+    const ro = new ResizeObserver(() => {
+      applyFileHold();
+      clearTimeout(timer);
+      timer = setTimeout(releaseFile, FILE_HOLD_MS);
+    });
+    ro.observe(content);
+    return () => {
+      ro.disconnect();
+      clearTimeout(timer);
+    };
+  }, [active, applyFileHold]);
+
   // Read through a ref so onOpenFile stays the same function and unchanged turns skip re-rendering.
   const unitsRef = useRef(units);
   unitsRef.current = units;
@@ -541,6 +618,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
       select(STREAM);
     }
     navRef.current = h;
+    filePlaces.current.delete(id);
   };
 
   /** Back or forward: to the place before or after this one, skipping tabs closed since. */
@@ -554,7 +632,7 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
       setJump(null);
       const { entry } = res;
       if (entry.tab !== STREAM) {
-        select(entry.tab);
+        select(entry.tab, entry.file);
         return;
       }
       if (entry.anchor !== undefined) {
@@ -596,12 +674,16 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   // The preview or file shown in the file pane, if one of their tabs is active.
   const activePreview = isPreviewId(active) ? previews.find((p) => p.id === active) : undefined;
   let file: { unit: ReviewUnit; sourceId: string } | null = null;
-  if (active !== STREAM && !isPreviewId(active) && items.some((t) => t.id === active)) {
+  // A new turn just arrived: the effect above is about to keep the file being read as a tab of the turn before.
+  // Taking its pane away until then would lose the reader's place.
+  const keeping = !!lastId.current && latest?.id !== lastId.current && active.startsWith(`${lastId.current}:`);
+  if (active !== STREAM && !isPreviewId(active) && (keeping || items.some((t) => t.id === active))) {
     const sep = active.indexOf(':');
     const unit = byId.get(active.slice(0, sep));
     if (unit) file = { unit, sourceId: active.slice(sep + 1) };
   }
   const showingStream = file === null && !activePreview;
+  shownFile.current = file ? { tab: active } : activePreview?.data ? { tab: active, view: previewView(activePreview) } : null;
   // The notification stack sits just above the thread bar, which is where the New reply button is: while the
   // button is shown, the stack is lifted over it (styles.css reads --stack-lift next to --bar-h).
   useLayoutEffect(() => {
@@ -663,6 +745,21 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
   const folder = basename(session?.project?.root ?? cwd);
   const title = session ? sessionTitle(session) : basename(cwd) || cwd;
   const shown = units.slice(firstIndex);
+
+  // One pane per tab, so a tab never starts at the position of the one before it.
+  // Going back or forward is not scrolling: letting go then would record a place the content had not grown back to.
+  const filePane = {
+    ref: filePaneRef,
+    className: 'file-pane',
+    onWheel: releaseFile,
+    onTouchStart: releaseFile,
+    onKeyDown: (e: ReactKeyboardEvent) => {
+      if (!['Alt', 'Meta', 'Control', 'Shift'].includes(e.key) && !navKey(e.nativeEvent, isMacPlatform())) releaseFile();
+    },
+    onMouseDown: (e: ReactMouseEvent) => {
+      if (!mouseNav(e.button)) releaseFile();
+    },
+  };
 
   return (
     <RevealContext.Provider value={reveal}>
@@ -746,14 +843,14 @@ export function ConversationView({ session, units, actionsFor, navToggle, respon
             {onReadingWidthChange && <ReadingWidthHandles streamRef={streamRef} width={readingWidth} onAdjustStart={holdPlace} onChange={onReadingWidthChange} onReaderScroll={release} />}
           </div>
           {file && fileSource && (
-            <div className="file-pane">
+            <div {...filePane} key={active}>
               <UnitProvider unit={file.unit} actions={actionsFor(file.unit)}>
                 <SourceView key={fileSource.id} source={fileSource} />
               </UnitProvider>
             </div>
           )}
           {activePreview && (
-            <div className="file-pane">
+            <div {...filePane} key={active}>
               <FilePreviewView
                 key={activePreview.id}
                 preview={activePreview.data}

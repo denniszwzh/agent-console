@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f6f8f" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/node-22%2B-2f6f8f" alt="Node.js 22 or newer">
+  <img src="https://img.shields.io/badge/node-22.12%2B-2f6f8f" alt="Node.js 22.12 or newer">
   <img src="https://img.shields.io/badge/platform-Windows%2011%20%7C%20Ubuntu-2f6f8f" alt="Platform: Windows 11 and Ubuntu">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20Codex%20CLI-c96442" alt="Works with Claude Code and Codex CLI">
   <img src="https://img.shields.io/badge/runs-100%25%20locally-1f2328" alt="Runs locally">
@@ -96,7 +96,7 @@ about 3 seconds.
 You need:
 
 - Windows 11 (the primary target) or Ubuntu. macOS should work but is not tested.
-- [Node.js](https://nodejs.org/) 22 or newer, with npm, and [git](https://git-scm.com/).
+- [Node.js](https://nodejs.org/) 22.12 or newer, with npm, and [git](https://git-scm.com/).
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and/or [Codex CLI](https://github.com/openai/codex),
   installed and signed in, with `claude` / `codex` on your `PATH`. Tested versions are listed in
   [docs/install.md](docs/install.md#requirements).

@@ -82,7 +82,7 @@ describe('checkLauncher', () => {
 
   it('reports a Node.js that is too old', async () => {
     writeLauncher(false);
-    expect(await check({ run: answer('20.11.1') })).toEqual({ status: 'error', message: 'the launcher uses Node.js 20.11.1, but 22 or newer is needed' });
+    expect(await check({ run: answer('22.11.0') })).toEqual({ status: 'error', message: 'the launcher uses Node.js 22.11.0, but 22.12 or newer is needed' });
   });
 
   it('runs the shell command once on other systems', async () => {

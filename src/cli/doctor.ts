@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { atLeast, MIN_HOOK_VERSION } from '../agents/claude-version.js';
 import { canonicalHost, remoteUrls, type RemoteConfig } from '../server/remote/config.js';
+import { MIN_NODE, nodeTooOld, tooOldMessage } from '../server/node-version.js';
 import { dataDirPath } from '../server/paths.js';
 import { launcherPath, type HookCommand } from '../server/hook-launcher.js';
 import { resolveFilePreviewMode } from '../server/readable-file.js';
@@ -261,11 +262,10 @@ export async function runDoctor(d: DoctorDeps): Promise<Check[]> {
     message: PLATFORM_NAMES[d.platform] + (d.platform === 'wsl' ? `; ${WSL_UNSUPPORTED}` : ''),
   });
 
-  const major = Number.parseInt(d.nodeVersion.split('.')[0] ?? '', 10);
   out.push(
-    major >= 22
-      ? { id: 'node', status: 'ok', message: `Node.js ${d.nodeVersion}` }
-      : { id: 'node', status: 'error', message: `Node.js ${d.nodeVersion} is too old; Agent Console needs 22 or newer`, fix: 'install Node.js 22 or newer' },
+    nodeTooOld(d.nodeVersion)
+      ? { id: 'node', status: 'error', message: tooOldMessage(d.nodeVersion), fix: `install Node.js ${MIN_NODE} or newer` }
+      : { id: 'node', status: 'ok', message: `Node.js ${d.nodeVersion}` },
   );
 
   const hasClaude = await commandExists('claude', d.exec, d.platform);
