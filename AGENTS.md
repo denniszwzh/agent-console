@@ -4,7 +4,7 @@ Notes for coding agents (Claude Code, Codex, ...) working in this repository.
 
 ## Project at a glance
 
-- Agent Console is a local web panel for Claude Code / Codex sessions. Server: Fastify 5, Node 22+, ESM TypeScript.
+- Agent Console is a local web panel for Claude Code / Codex sessions. Server: Fastify 5, Node 22.12+, ESM TypeScript.
   Panel: React 19 + Vite. Tests: vitest (`npm test`). Build: `npm run build` (writes `dist/`).
 - The CLI is `dist/cli/main.js` (`agent-console` when installed with `npm install -g .`). `agent-console` with no
   arguments starts the server.

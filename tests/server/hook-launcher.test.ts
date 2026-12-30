@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  MIN_NODE_MAJOR, ensureLauncher, fileGone, launcherContent, launcherNodes, launcherPath, nodeLocations,
+  ensureLauncher, fileGone, launcherContent, launcherNodes, launcherPath, nodeLocations,
 } from '../../src/server/hook-launcher.js';
 
 let root: string;
@@ -113,9 +113,8 @@ describe('ensureLauncher', () => {
   it('keeps the file when the running Node.js is too old', () => {
     run();
     const before = fs.readFileSync(launcherPath(root), 'utf8');
-    expect(MIN_NODE_MAJOR).toBe(22);
-    expect(run({ nodes: ['/old/node'], nodeVersion: '20.1.0' })).toEqual({
-      status: 'failed', path: launcherPath(root), reason: 'Node.js 20.1.0 is too old; Agent Console needs 22 or newer',
+    expect(run({ nodes: ['/old/node'], nodeVersion: '22.11.0' })).toEqual({
+      status: 'failed', path: launcherPath(root), reason: 'Node.js 22.11.0 is too old; Agent Console needs 22.12 or newer',
     });
     expect(fs.readFileSync(launcherPath(root), 'utf8')).toBe(before);
   });

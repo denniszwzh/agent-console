@@ -7,7 +7,7 @@ access and start at login are not supported.
 ## Requirements
 
 - Windows 11 (the primary target) or Ubuntu. macOS should work but is not tested.
-- [Node.js](https://nodejs.org/) 22 or newer, with npm.
+- [Node.js](https://nodejs.org/) 22.12 or newer, with npm.
 - [git](https://git-scm.com/), to clone the repository. The server also uses it for the post-run change check;
   outside a git repository that check is skipped.
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (tested with 2.1.302) and/or
@@ -23,7 +23,7 @@ Nothing else is needed: every dependency comes from the public npm registry, and
 
 ### Windows workstation
 
-You need Node.js 22 or newer (with npm) and Git. In PowerShell:
+You need Node.js 22.12 or newer (with npm) and Git. In PowerShell:
 
 ```powershell
 git clone https://github.com/denniszwzh/agent-console.git
@@ -43,7 +43,7 @@ point at this folder. The script warns when it sees `OneDrive` in the path.
 
 ### Ubuntu workstation
 
-You need Node.js 22 or newer (nvm or NodeSource; see the message the script prints), npm and Git.
+You need Node.js 22.12 or newer (nvm or NodeSource; see the message the script prints), npm and Git.
 
 ```bash
 git clone https://github.com/denniszwzh/agent-console.git
@@ -177,7 +177,7 @@ command), do this in order:
 The panel shows **Node.js was moved or removed. Restart Agent Console.** when the Node.js it was started with is no
 longer there (an upgrade, a version manager, a renamed folder). On the computer that runs Agent Console:
 
-1. Open a new terminal and check that `node --version` shows 22 or newer. If Node.js was removed or is older, install
+1. Open a new terminal and check that `node --version` shows 22.12 or newer. If Node.js was removed or is older, install
    it first, then open another new terminal. Use this terminal for the next steps: an old one can still point at the
    old Node.js.
 2. If `agent-console` is no longer found (the global command can move with Node.js), run `npm install -g .` in the
@@ -363,13 +363,13 @@ Only the user can do these; give the exact command or instruction and wait for t
 | Id | Meaning and fix |
 | --- | --- |
 | `platform` | Windows, Linux, WSL or other. Always `ok`; for WSL it notes that remote access and start at login are unsupported. |
-| `node` | Node.js 22 or newer. `error` when older: install Node.js 22 or newer. |
+| `node` | Node.js 22.12 or newer. When older, `doctor` and every other command only print that Node.js is too old (on stderr, also with `--json`) and exit with 1: install Node.js 22.12 or newer. |
 | `claude-cli` | `claude` on PATH. `skipped` when only `codex` is installed; `missing` when neither is installed: install Claude Code or Codex. It does not check the version that questions in the panel need (2.1.295 or newer); the panel says so when you ask. |
 | `codex-cli` | `codex` on PATH. `skipped` when not installed. |
 | `claude-hooks` | The Stop and UserPromptSubmit hooks in `~/.claude/settings.json`. `missing` with fix `agent-console install` when absent, pointing at another folder, or still the old `node ...` command; when `install` would refuse to write them, the message gives that reason and no fix. Fix `npm run build` when a hook script is missing. On Windows `action-needed` when the hooks are installed but Claude Code is older than 2.1.139. `error` when the file cannot be read. `skipped` without Claude Code. |
 | `codex-hooks` | The Stop, UserPromptSubmit and Interrupt hooks in `~/.codex/hooks.json`. Same statuses and fixes as `claude-hooks`, without the Claude Code version. `skipped` when `~/.codex` does not exist (run Codex once first). |
 | `codex-trust` | `action-needed` whenever the Codex hooks are installed: doctor cannot see Codex's trust state, so open `codex` and run `/hooks` to trust them. `skipped` otherwise. |
-| `hook-launcher` | Runs the hook launcher the way the installed hooks do, with only the system folders on `PATH` (on Windows for Codex: in `cmd` and each PowerShell found). `skipped` when no installed hook uses it; `missing` with fix `agent-console install` without the launcher file; `action-needed` with fix `restart Agent Console` when the file is damaged or the Node.js it records is gone; `error` when it fails in a shell or finds Node.js older than 22. It does not test clients that are already open. |
+| `hook-launcher` | Runs the hook launcher the way the installed hooks do, with only the system folders on `PATH` (on Windows for Codex: in `cmd` and each PowerShell found). `skipped` when no installed hook uses it; `missing` with fix `agent-console install` without the launcher file; `action-needed` with fix `restart Agent Console` when the file is damaged or the Node.js it records is gone; `error` when it fails in a shell or finds Node.js older than 22.12. It does not test clients that are already open. |
 | `server` | Whether Agent Console is running. Not running is `action-needed` (fix: `agent-console`), not an error: starting it is a normal next step. |
 | `file-preview` | The `filePreview` mode in `config.json`. `ok` with the mode (`relaxed` when not set); `action-needed` for any other value, which the server treats as `strict`; `error` when `config.json` cannot be read or parsed: the server then uses the default settings with `strict` file previews. |
 | `remote-config` | The `remote` block in `config.json`. `skipped` when not set up or turned off; `error` for invalid JSON, an invalid block, or `remote.port` equal to `port`; `action-needed` under WSL; `ok` with the addresses otherwise. |

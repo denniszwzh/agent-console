@@ -91,7 +91,7 @@ function withClaudeHooks(d: DoctorDeps): DoctorDeps {
 function deps(over: Partial<DoctorDeps> = {}): DoctorDeps {
   return {
     platform: 'windows',
-    nodeVersion: '22.5.0',
+    nodeVersion: '22.12.0',
     exec: hasBoth,
     targets: { claudeSettings: path.join(tmp, 'claude', 'settings.json'), codexDir: path.join(tmp, 'codex') },
     configFile: path.join(tmp, 'data', 'config.json'),
@@ -133,10 +133,19 @@ describe('runDoctor', () => {
     expect(doctorExitCode(checks)).toBe(0);
   });
 
-  it('reports a Node older than 22 as an error', async () => {
-    const checks = await runDoctor(deps({ nodeVersion: '20.11.1' }));
-    expect(get(checks, 'node').status).toBe('error');
+  it.each(['20.19.0', '22.11.0'])('reports Node.js %s as too old', async (nodeVersion) => {
+    const checks = await runDoctor(deps({ nodeVersion }));
+    expect(get(checks, 'node')).toEqual({
+      id: 'node',
+      status: 'error',
+      message: `Node.js ${nodeVersion} is too old; Agent Console needs 22.12 or newer`,
+      fix: 'install Node.js 22.12 or newer',
+    });
     expect(doctorExitCode(checks)).toBe(1);
+  });
+
+  it.each(['22.12.0', '23.0.0', '24.1.0'])('accepts Node.js %s', async (nodeVersion) => {
+    expect(get(await runDoctor(deps({ nodeVersion })), 'node')).toEqual({ id: 'node', status: 'ok', message: `Node.js ${nodeVersion}` });
   });
 
   it('skips a missing CLI, and reports missing when neither is installed', async () => {

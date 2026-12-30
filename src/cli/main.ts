@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import './require-node.js'; // must stay the first import
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseCliArgs, UsageError, type CliArgs } from './args.js';

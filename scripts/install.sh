@@ -5,7 +5,7 @@
 #
 #   ./scripts/install.sh [--skip-install] [setup options]
 #
-# It checks Node.js 22+, npm and Git, runs "npm install" in the repository, makes the agent-console command
+# It checks Node.js 22.12+, npm and Git, runs "npm install" in the repository, makes the agent-console command
 # available, then runs "agent-console setup" with the remaining options, for example --yes, --no-hooks,
 # --no-remote, --host <name>, --remote-port <n>, --no-autostart. --skip-install skips the npm steps and the
 # command link, and only runs setup. A lone "--" is ignored.
@@ -59,7 +59,7 @@ linux_command() {
   return 0
 }
 
-node_help="Install Node.js 22 or newer with nvm (https://github.com/nvm-sh/nvm) or NodeSource (https://github.com/nodesource/distributions); see also https://nodejs.org/"
+node_help="Install Node.js 22.12 or newer with nvm (https://github.com/nvm-sh/nvm) or NodeSource (https://github.com/nodesource/distributions); see also https://nodejs.org/"
 missing=false
 if ! linux_command node; then
   echo "Node.js was not found. $node_help"
@@ -67,13 +67,15 @@ if ! linux_command node; then
 else
   node_version="$(node -p 'process.versions.node' 2>/dev/null || true)"
   node_major="${node_version%%.*}"
-  case "$node_major" in
-    '' | *[!0-9]*)
+  node_minor="${node_version#*.}"
+  node_minor="${node_minor%%.*}"
+  case "$node_major.$node_minor" in
+    .* | *. | *[!0-9.]*)
       echo "Could not read the Node.js version (\"node -p process.versions.node\" failed)."
       missing=true
       ;;
     *)
-      if [ "$node_major" -lt 22 ]; then
+      if [ "$node_major" -lt 22 ] || { [ "$node_major" -eq 22 ] && [ "$node_minor" -lt 12 ]; }; then
         echo "Node.js $node_version is too old. $node_help"
         missing=true
       fi
