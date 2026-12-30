@@ -117,18 +117,22 @@ export function cleanEnv(extra = {}) {
   return { ...Object.fromEntries(kept), ...extra };
 }
 
-/** A GET request to a panel's API, signed in from its data folder. Errors never hold the token. */
-export async function apiGet(home, route) {
+/** A request to a panel's API, signed in from its data folder: a GET, or a POST with `body`. Errors never hold the token. */
+export async function apiCall(home, route, body) {
+  const method = body ? 'POST' : 'GET';
   const token = fs.readFileSync(path.join(home, 'token'), 'utf8').trim();
   let res;
   try {
-    res = await fetch(urlOf(home) + route, { headers: { Authorization: `Bearer ${token}` } });
+    const headers = { Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) };
+    res = await fetch(urlOf(home) + route, { method, headers, body: body && JSON.stringify(body) });
   } catch {
-    throw new Error(`the panel does not answer: GET ${route}`);
+    throw new Error(`the panel does not answer: ${method} ${route}`);
   }
-  if (!res.ok) throw new Error(`${res.status} GET ${route}`);
+  if (!res.ok) throw new Error(`${res.status} ${method} ${route}`);
   return res.json();
 }
+
+export const apiGet = (home, route) => apiCall(home, route);
 
 /** Waits until a panel accepts the token of its data folder. */
 export async function waitForPanel(home, tries = 120) {
@@ -178,11 +182,11 @@ export async function isPortFree(port) {
 /**
  * A trial panel of the build in `build`, on the data folder `home`. It ends with this script.
  * With `agents: false` the server finds no `claude` or `codex` command, so no question can reach a real conversation,
- * whoever asks it.
+ * whoever asks it. `env` replaces the whole environment, for a trial with home folders of its own (isolated.mjs).
  */
 export class TrialPanel {
-  constructor({ build, home, agents }) {
-    Object.assign(this, { build: path.resolve(build), home, agents });
+  constructor({ build, home, agents, env }) {
+    Object.assign(this, { build: path.resolve(build), home, agents, ownEnv: env });
     if (path.resolve(home) === path.resolve(LIVE_HOME)) fail('A trial panel must not use the live data folder.');
   }
 
@@ -191,6 +195,7 @@ export class TrialPanel {
   }
 
   get env() {
+    if (this.ownEnv) return this.ownEnv;
     const env = cleanEnv({ AGENT_CONSOLE_HOME: this.home });
     if (this.agents) return env;
     for (const k of Object.keys(env)) if (/^path$/i.test(k)) delete env[k];
@@ -228,11 +233,11 @@ export class TrialPanel {
 }
 
 /** Everything a trial needs, checked before anything is created. */
-export async function preflight({ build, port }) {
+export async function preflight({ build, port, needsBrowser = true }) {
   if (!fs.existsSync(path.join(path.resolve(build), 'dist', 'cli', 'main.js'))) fail(`No build in ${path.resolve(build)}: run "npm run build" there first.`);
   if (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535) fail('Invalid --port.');
   if (!(await isPortFree(port))) fail(`Port ${port} is in use; pass another --port.`);
-  loadChromium();
+  if (needsBrowser) loadChromium();
 }
 
 /** Switches the first-run tour off in a trial's data folder: it would cover the page. */

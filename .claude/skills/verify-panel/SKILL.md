@@ -1,6 +1,6 @@
 ---
 name: verify-panel
-description: Verify a change to Agent Console in a real, signed-in browser - on a copy of the user's conversations, with real disposable Claude sessions, and on the live panel after an update. Use before calling a panel, hook, thread, grouping, recovery or storage change done, when asked whether a PR works in the real panel, and to restart the live panel safely from an agent session.
+description: Verify a change to Agent Console in a real, signed-in browser - on a copy of the user's conversations, with real disposable Claude sessions, and on the live panel after an update. Use before calling a panel, hook, thread, grouping, recovery or storage change done, when asked whether a PR works in the real panel, to try hooks, trust prompts, Esc or the read-only guard with the real codex or claude program without using quota, and to restart the live panel safely from an agent session.
 ---
 
 # Verify a panel change
@@ -15,6 +15,9 @@ to the live panel.
 | 2. Disposable sessions | New trial panel, port 4399 | New behaviour with real Claude sessions and the build's real hooks | `node .claude/skills/verify-panel/scripts/real-sessions.mjs` |
 | 3. Live panel | The user's panel, after the update | The changed feature where the user will use it | `node .claude/skills/verify-panel/scripts/live-check.mjs`, then `real-sessions.mjs --live` |
 
+For hooks, trust, Esc, the guard or anything else about how the `codex` and `claude` programs behave, there is also the
+[fake-model trial](#fake-model-trial): the real programs, no quota. Run it before a step that costs quota.
+
 Every result line names the place it was measured. Keep that in your report: never present a trial result as a live one.
 Exit code 0 means all checks passed, 1 a failed check, 2 a usage problem, 3 that a check only timed out.
 
@@ -26,7 +29,7 @@ a failure. Only the comparison of two versions below may run in parallel, when n
 
 - `npm run build` in the version to test. Steps 1 and 2 test this repository, or another checkout with `--build <folder>`.
 - `npm install --no-save playwright-core` once per checkout. The browser is the installed Edge; `--browser chrome` for Chrome.
-- Step 2 and `--live` use a little of the user's Claude quota (about 25 turns on `--model haiku`, a few of them long): ask first,
+- The fake-model trial uses no quota and needs no consent. Step 2 and `--live` use a little of the user's Claude quota (about 25 turns on `--model haiku`, a few of them long): ask first,
   unless the user already agreed to it for this work.
 - To let the user try a change on made-up data, use the demo panel instead:
   [docs/dev/feature-flow.md](../../../docs/dev/feature-flow.md), "Trial panel".
@@ -37,7 +40,8 @@ The scripts only bring general checks. For each change, write down what the user
 
 1. Pick the general checks that touch it (`real-sessions.mjs --only turns,folders,expired,drawing,deleted,worktree`).
    `deleted` asks on conversations whose folder is gone. `codex` does so on a real Codex conversation; it runs only when
-   named, uses the user's Codex quota and needs the installed hooks, trusted in `/hooks`.
+   named, uses the user's Codex quota and needs the installed hooks, trusted in `/hooks`. The fake-model trial runs Codex
+   with the hooks of the build and without quota.
 2. Write a check for the rest, in a temporary folder, and pass it with `--check <file.mjs>` to every step that can show it:
 
    ```js
@@ -71,17 +75,64 @@ A check that deletes a folder uses `run.deleteFolder()`, which waits until Windo
 If a check fails, report how to reproduce it and the likely cause. A failure that also happens before the change is
 reported as an older problem, not hidden.
 
+## Fake-model trial
+
+The installed `codex` or `claude` runs against a small local server that plays the model, in home folders of its own, with
+the hooks of the build and a trial panel. Hooks, trust prompts, Esc, the guard and the panel are real; only the answer is
+canned. Windows only so far.
+
+| Use it for | Use the steps with a real model for |
+| --- | --- |
+| Whether a hook runs, what it sends, what happens on Esc or a refused tool | What a real model does with a prompt or with the drawing rules |
+| Codex with the hooks of the build, before anyone installs them | The hooks as installed in the user's settings, their plugins and sign-in (`--live`) |
+| A cheap repeat after each fix | Prompt cache, speed, real tool choices |
+
+```bash
+node .claude/skills/verify-panel/scripts/cli-trial.mjs --agent codex --rehearse     # and --agent claude; under a minute each
+```
+
+`--rehearse` does everything that needs no person. The rest, trusting the hooks in Codex and pressing Esc, is for a
+person: ask the user to double-click `scripts/codex-trial.cmd` or `scripts/claude-trial.cmd` and follow the steps in the
+window. Rehearse first, and give them the full path.
+
+To test a change with it:
+
+1. Copy `cli-trial.mjs` and the `.cmd` next to the originals, uncommitted. In the copies change the file name in the `.cmd`,
+   the steps, the `answer` of the fake model and the checks. `fake-model.mjs` and `isolated.mjs` stay as they are. Text in
+   the window is in the user's language.
+2. Show that it can fail: the same run with `--build ../before --port 4496` (see "Test the feature itself") must fail at the
+   check for the change, and only there. For "nothing was written" and the like also keep a control in which it is written.
+3. Try changed steps yourself before you hand them over: `conhost.exe --headless -- cmd.exe /c <the .cmd> --no-browser` takes
+   keys on stdin.
+
+What goes wrong when you build such a trial yourself or change `isolated.mjs`:
+
+- **Environment**: build it from empty. A copy of the current one, also with some variables removed, hides problems: agent
+  shells have `NoDefaultCurrentDirectoryInExePath` set, which other terminals do not.
+- **Codex home**: short and outside TEMP; the socket of its background server has a length limit.
+- **Codex trust**: `codex exec` runs untrusted hooks only with `--dangerously-bypass-hook-trust`, so it proves nothing about
+  trust. Only the interactive program does. Use that option in a trial folder only.
+- **Codex background server**: it outlives the window. End only the one whose program lies in the trial folder; the user's
+  own looks the same otherwise.
+- **PowerShell profile**: Windows does not look for it in the environment, so a shell started by Codex would run the user's,
+  which is also slow. `allow_login_shell = false` in the trial's `config.toml` prevents that.
+- **Browser**: Edge with a profile of its own. Cookies ignore the port, so a trial on 127.0.0.1 in the user's browser
+  replaces the sign-in of their panel.
+- **Copied programs**: a fresh copy of `node.exe` can be locked for some seconds by the virus scanner; try a rename or
+  delete again instead of failing.
+
 ## What each step cannot show
 
 A change in one of these areas needs its own real test. Say so in the report when it did not get one.
 
 | Area | Why the scripts do not show it | What to do |
 | --- | --- | --- |
-| Codex | Not started by default, and `--only codex` uses the installed hooks, not those of the build | `real-sessions.mjs --live --only codex`, after the user trusted changed hooks |
+| Codex | Steps 1 to 3 do not start it by default, and `--only codex` uses the installed hooks, not those of the build | The fake-model trial for the hooks of the build; `real-sessions.mjs --live --only codex` for the installed ones, after the user trusted changed hooks |
 | Remote entry (4318) | The copy leaves out passwords, certificates and addresses | [docs/remote-access.md](../../../docs/remote-access.md); the user types the password |
 | Claude Desktop, Orca | Step 2 only sets Orca's variable | A real session opened by that app |
 | Long use, many active sessions | The runs last about a minute | Watch the live panel over time, or run several sessions at once |
-| Installed hooks | Step 2 uses the hooks of the build, not those in the user's settings | `real-sessions.mjs --live` |
+| Real model | The fake-model trial has canned answers | Step 2, or `--only codex` |
+| Installed hooks | Step 2 and the fake-model trial use the hooks of the build, not those in the user's settings | `real-sessions.mjs --live` |
 
 ## Rules
 
@@ -156,9 +207,11 @@ running: `--start-only --build <folder> --apply`.
 Each script lists what it created and then removes it: its folder in the temp folder, the transcripts of sessions started
 in there, Codex conversations it started, and on the live panel the turns of its conversations. After an interrupted run, `cleanup.mjs` lists
 what is left and `cleanup.mjs --apply` removes it. An interrupted step 1 leaves a copy of the user's conversations behind,
-so always check. If its trial panel still runs (port 4398 or 4399), stop that process first.
+so always check. If its trial panel still runs (port 4398 or 4399), stop that process first. It also covers the folder of a
+fake-model trial whose window was closed half way (`ac-trial-codex` or `ac-trial-claude` in the user's home folder); the next trial
+removes it too.
 
 ## Report
 
-For each PR or change: ready or not; a table with each check, its place (data copy, disposable sessions on the trial
-panel, live panel), the result and the evidence; what was not verified; bugs with steps; and what was left behind.
+For each PR or change: ready or not; a table with each check, its place (data copy, fake model, disposable sessions on
+the trial panel, live panel), the result and the evidence; what was not verified; bugs with steps; and what was left behind.
