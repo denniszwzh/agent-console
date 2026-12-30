@@ -1221,4 +1221,398 @@ describe('ConversationView navigation history', () => {
       vi.useRealTimers();
     }
   });
+
+  describe('the reading position of file tabs', () => {
+    const pane = () => document.querySelector<HTMLElement>('.file-pane')!;
+    const scrollPane = (top: number) => {
+      fireEvent.wheel(pane());
+      pane().scrollTop = top;
+      fireEvent.scroll(pane());
+    };
+    const open = (name: string | RegExp) => fireEvent.click(screen.getByRole('tab', { name }));
+    const altKey = (key: string) => fireEvent.keyDown(window, { key, code: key, altKey: true });
+    /** Stubs ResizeObserver; the returned function reports a resize to every observer still connected. */
+    const resizes = () => {
+      const live = new Set<() => void>();
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(private cb: () => void) {}
+          observe() {
+            live.add(this.cb);
+          }
+          disconnect() {
+            live.delete(this.cb);
+          }
+        },
+      );
+      return () => act(() => [...live].forEach((cb) => cb()));
+    };
+    const linkTurn = (content: string) => [turn(0, { status: 'open', reply: { id: 'reply-1', kind: 'reply', content, blocks: splitBlocks(content, 'markdown') } })];
+    const clickLink = async (i: number) => {
+      await act(async () => {
+        fireEvent.click(document.querySelectorAll<HTMLElement>('.stream button.file-link')[i]);
+      });
+    };
+    const loaded = (over: Partial<FilePreview> = {}): FilePreview => ({ path: 'C:/work/a.ts', absolutePath: 'C:/work/a.ts', key: 'c:/work/a.ts', content: 'one\ntwo\nthree', startLine: 1, lineCount: 3, ...over });
+    /** What the preview does with a linked line, made visible in the pane's position. */
+    const lineAt = (top: number) => {
+      Element.prototype.scrollIntoView = function (this: Element) {
+        const p = this.closest('.file-pane');
+        if (p) p.scrollTop = top;
+      };
+    };
+
+    it.each([
+      ['the side buttons', back, forward],
+      ['Alt+Left and Alt+Right', () => altKey('ArrowLeft'), () => altKey('ArrowRight')],
+    ])('forward returns to it with %s', (_name, goBack, goForward) => {
+      view(withFiles(turns(10), 'a'));
+      scrollTo(420);
+      open('a.ts');
+      scrollPane(960);
+      goBack();
+      expect(stream().scrollTop).toBe(420);
+      goForward();
+      expect(selected()).toBe('a.ts');
+      expect(pane().scrollTop).toBe(960);
+    });
+
+    it('back returns to it', () => {
+      view(withFiles(turns(10), 'a'));
+      open('a.ts');
+      scrollPane(960);
+      open(/Conversation/);
+      scrollTo(420);
+      back();
+      expect(pane().scrollTop).toBe(960);
+      forward();
+      expect(stream().scrollTop).toBe(420);
+    });
+
+    it('a click on the tab returns to it', () => {
+      view(withFiles(turns(1), 'a'));
+      open('a.ts');
+      scrollPane(960);
+      open(/Conversation/);
+      open('a.ts');
+      expect(pane().scrollTop).toBe(960);
+    });
+
+    it('a file opened from another file starts at its top, and each keeps its own', () => {
+      view(withFiles(turns(1), 'a', 'b'));
+      open('a.ts');
+      scrollPane(960);
+      open('b.ts');
+      expect(pane().scrollTop).toBe(0);
+      scrollPane(500);
+      back();
+      expect(pane().scrollTop).toBe(960);
+      forward();
+      expect(pane().scrollTop).toBe(500);
+      open('a.ts');
+      expect(pane().scrollTop).toBe(960);
+    });
+
+    it('each step has its own', () => {
+      view(withFiles(turns(1), 'a'));
+      open('a.ts');
+      scrollPane(100);
+      open(/Conversation/);
+      open('a.ts');
+      scrollPane(500);
+      back();
+      back();
+      expect(pane().scrollTop).toBe(100);
+      forward();
+      forward();
+      expect(pane().scrollTop).toBe(500);
+    });
+
+    it('a new turn arriving leaves the file being read where it is', () => {
+      const units = withFiles(turns(1), 'a');
+      const { rerender } = view(units);
+      open('a.ts');
+      scrollPane(500);
+      rerender(<ConversationView session={session} units={[{ ...units[0], status: 'stale' }, turn(1, { status: 'open' })]} actionsFor={actionsFor} />);
+      expect(selected()).toBe('a.ts (turn 1)');
+      expect(pane().scrollTop).toBe(500);
+    });
+
+    it('a step between two places in one file moves within it', () => {
+      const units = withFiles(turns(1), 'a', 'b');
+      const { rerender } = view(units);
+      open('a.ts');
+      scrollPane(100);
+      open('b.ts');
+      open('a.ts');
+      scrollPane(500);
+      // The new turn keeps the file being read; b.ts, between the two places, is gone.
+      rerender(<ConversationView session={session} units={[{ ...units[0], status: 'stale' }, turn(1, { status: 'open' })]} actionsFor={actionsFor} />);
+      back();
+      expect(selected()).toBe('a.ts (turn 1)');
+      expect(pane().scrollTop).toBe(100);
+      forward();
+      expect(pane().scrollTop).toBe(500);
+    });
+
+    it('a tab closed and opened again starts at its top', () => {
+      const units = turns(2);
+      units[0].files = [{ id: 'old-f', kind: 'file', path: 'docs/old.md', content: '# Old', blocks: [] }];
+      view(units);
+      fireEvent.click(screen.getByRole('button', { name: 'old.md' }));
+      scrollPane(960);
+      fireEvent.click(screen.getByRole('button', { name: 'Close old.md' }));
+      fireEvent.click(screen.getByRole('button', { name: 'old.md' }));
+      expect(pane().scrollTop).toBe(0);
+    });
+
+    it('is held while late content grows back to the height it had', () => {
+      const resize = resizes();
+      extra = 2000;
+      view(withFiles(turns(1), 'a'));
+      open('a.ts');
+      scrollPane(960);
+      back();
+      extra = 1000;
+      forward();
+      // A diagram above rendered: the browser kept the text below it in view.
+      extra = 2000;
+      pane().scrollTop = 1960;
+      resize();
+      expect(pane().scrollTop).toBe(960);
+      // As tall as before: later growth is not the return's business.
+      extra = 2500;
+      pane().scrollTop = 1460;
+      resize();
+      expect(pane().scrollTop).toBe(1460);
+    });
+
+    it.each([
+      // A real press reaches the pane before the release navigates.
+      ['the side button', () => (fireEvent.mouseDown(pane(), { button: 3 }), fireEvent.mouseUp(pane(), { button: 3 }))],
+      ['Alt+Left typed in the file', () => (fireEvent.keyDown(pane(), { key: 'Alt', code: 'AltLeft', altKey: true }), fireEvent.keyDown(pane(), { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true }))],
+    ])('leaving before the content grew back does not lose it (%s)', (_name, leave) => {
+      resizes();
+      extra = 2000;
+      view(withFiles(turns(1), 'a'));
+      open('a.ts');
+      scrollPane(960);
+      back();
+      extra = 100;
+      forward();
+      // The browser cannot scroll that far yet.
+      pane().scrollTop = 50;
+      leave();
+      expect(selected()).toBe('Conversation');
+      extra = 2000;
+      forward();
+      expect(pane().scrollTop).toBe(960);
+    });
+
+    it.each([
+      ['wheel', () => fireEvent.wheel(pane())],
+      ['touch', () => fireEvent.touchStart(pane())],
+      ['key', () => fireEvent.keyDown(pane(), { key: 'PageDown' })],
+      ['mouse button', () => fireEvent.mouseDown(pane())],
+    ])('is let go once the reader scrolls (%s)', (_name, take) => {
+      const resize = resizes();
+      extra = 2000;
+      view(withFiles(turns(1), 'a'));
+      open('a.ts');
+      scrollPane(960);
+      back();
+      extra = 1000;
+      forward();
+      take();
+      pane().scrollTop = 1100;
+      extra = 1500;
+      resize();
+      expect(pane().scrollTop).toBe(1100);
+    });
+
+    it('is let go after a while when the content never gets as tall again', () => {
+      vi.useFakeTimers();
+      try {
+        const resize = resizes();
+        extra = 2000;
+        view(withFiles(turns(1), 'a'));
+        open('a.ts');
+        scrollPane(960);
+        back();
+        extra = 1000;
+        forward();
+        act(() => vi.advanceTimersByTime(10_000));
+        pane().scrollTop = 1100;
+        resize();
+        expect(pane().scrollTop).toBe(1100);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('is held as long as content keeps coming in', () => {
+      vi.useFakeTimers();
+      try {
+        const resize = resizes();
+        extra = 5000;
+        view(withFiles(turns(1), 'a'));
+        open('a.ts');
+        scrollPane(960);
+        back();
+        extra = 1000;
+        forward();
+        for (extra = 2000; extra <= 4000; extra += 1000) {
+          act(() => vi.advanceTimersByTime(4000));
+          pane().scrollTop = 1500;
+          resize();
+          expect(pane().scrollTop).toBe(960);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('is not used once a Markdown file shows as numbered lines instead of a document', async () => {
+      lineAt(300);
+      const doc = () => loaded({ language: 'md', content: '# One\n\ntwo\n\nthree' });
+      view(linkTurn('See [a](a.md) and [b](a.md:3)'), { loadPreview: async () => doc() });
+      await clickLink(0);
+      scrollPane(960);
+      open(/Conversation/);
+      await clickLink(1);
+      expect(pane().scrollTop).toBe(300);
+      back();
+      back();
+      expect(pane().scrollTop).toBe(300);
+    });
+
+    it('a link without a line to a file already open returns to it', async () => {
+      view(linkTurn('See [a](a.ts) and [b](./a.ts)'), { loadPreview: async () => loaded() });
+      await clickLink(0);
+      scrollPane(960);
+      open(/Conversation/);
+      await clickLink(1);
+      expect(screen.getAllByRole('tab')).toHaveLength(2);
+      expect(pane().scrollTop).toBe(960);
+    });
+
+    it('wins over the linked line when a preview is revisited', async () => {
+      lineAt(300);
+      view(linkTurn('See [a](a.ts:2)'), { loadPreview: async () => loaded() });
+      await clickLink(0);
+      expect(pane().scrollTop).toBe(300);
+      scrollPane(960);
+      back();
+      forward();
+      expect(pane().scrollTop).toBe(960);
+      open(/Conversation/);
+      open('a.ts:2');
+      expect(pane().scrollTop).toBe(960);
+    });
+
+    it('a link clicked again goes to its line, not to the last position', async () => {
+      lineAt(300);
+      view(linkTurn('See [a](a.ts:2) and [b](a.ts:3)'), { loadPreview: async () => loaded() });
+      await clickLink(0);
+      scrollPane(960);
+      open(/Conversation/);
+      await clickLink(1);
+      expect(selected()).toBe('a.ts:3');
+      expect(pane().scrollTop).toBe(300);
+      open(/Conversation/);
+      open('a.ts:3');
+      expect(pane().scrollTop).toBe(300);
+    });
+
+    it('a link that loads while its file is shown again goes to its line and stays there', async () => {
+      lineAt(300);
+      const resize = resizes();
+      let finish: (p: FilePreview) => void = () => {};
+      const loadPreview = vi.fn(async () => loaded()).mockImplementationOnce(async () => loaded());
+      extra = 2000;
+      view(linkTurn('See [a](a.ts:2) and [b](a.ts:3)'), { loadPreview });
+      await clickLink(0);
+      scrollPane(960);
+      open(/Conversation/);
+      loadPreview.mockImplementationOnce(() => new Promise<FilePreview>((r) => (finish = r)));
+      await clickLink(1);
+      extra = 1000;
+      open('a.ts:2');
+      expect(pane().scrollTop).toBe(960);
+      await act(async () => finish(loaded()));
+      expect(selected()).toBe('a.ts:3');
+      expect(pane().scrollTop).toBe(300);
+      resize();
+      expect(pane().scrollTop).toBe(300);
+    });
+
+    it('a link that loads after the reader left goes to its line at the next click on the tab', async () => {
+      lineAt(300);
+      let finish: (p: FilePreview) => void = () => {};
+      const loadPreview = vi.fn(async () => loaded());
+      view(linkTurn('See [a](a.ts:2) and [b](a.ts:3)'), { loadPreview });
+      await clickLink(0);
+      scrollPane(960);
+      open(/Conversation/);
+      loadPreview.mockImplementationOnce(() => new Promise<FilePreview>((r) => (finish = r)));
+      await clickLink(1);
+      open(/Conversation/);
+      await act(async () => finish(loaded()));
+      open('a.ts:3');
+      expect(pane().scrollTop).toBe(300);
+    });
+
+    it('a preview left while it was loading shows its line on return', async () => {
+      lineAt(300);
+      let finish: (p: FilePreview) => void = () => {};
+      view(linkTurn('See [a](a.ts:2)'), { loadPreview: () => new Promise<FilePreview>((r) => (finish = r)) });
+      await clickLink(0);
+      back();
+      await act(async () => finish(loaded()));
+      forward();
+      expect(pane().scrollTop).toBe(300);
+    });
+
+    it('is not used for another part of a large file', async () => {
+      const loadPreview = vi.fn(async (_u: string, _s: string, _h: string, page?: PreviewPage) => (page ? loaded({ startLine: 4, lineCount: 3 }) : loaded({ truncated: true })));
+      view(linkTurn('See [a](a.ts)'), { loadPreview });
+      await clickLink(0);
+      scrollPane(100);
+      open(/Conversation/);
+      open('a.ts');
+      await act(async () => {
+        fireEvent.click(screen.getAllByRole('button', { name: 'Later lines' })[0]);
+      });
+      scrollPane(700);
+      back();
+      back();
+      // The first visit was to the first part; the later one is shown now.
+      expect(pane().scrollTop).toBe(0);
+      forward();
+      forward();
+      expect(pane().scrollTop).toBe(700);
+    });
+
+    it('a jump to a thread on a file goes to the thread, not to the last position', async () => {
+      const units = withFiles(turns(1), 'a');
+      units[0].files[0].blocks = splitBlocks('x', 'text');
+      const block = units[0].files[0].blocks[0];
+      units[0].threads = [makeThread('t1', { sourceId: 'a', blockId: block.id, quote: 'x', headingPath: [], startLine: 1, endLine: 1 }, { unitId: 'u0' })];
+      const resize = resizes();
+      extra = 2000;
+      view(units);
+      open(/^a\.ts/);
+      scrollPane(960);
+      open(/Conversation/);
+      extra = 1000;
+      lineAt(250);
+      fireEvent.click(screen.getByRole('button', { name: '1 answered' }));
+      await frames();
+      expect(selected()).toMatch(/^a\.ts/);
+      expect(pane().scrollTop).toBe(250);
+      resize();
+      expect(pane().scrollTop).toBe(250);
+    });
+  });
 });
