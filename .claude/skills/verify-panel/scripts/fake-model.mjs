@@ -11,9 +11,10 @@ export const defaultAnswer = ({ prompt }) => (/^\s*wait\s*$/m.test(prompt) ? { h
  * `answer({ agent, prompt, tools, toolResult })` decides every reply. `prompt` also holds what the program adds to it
  * (reminders, git status), so look for a whole line or sentence. It returns one of
  *   { text }                    a finished reply
- *   { tool: { name, input } }   the model asks for a tool; the next call has the tool's outcome in `toolResult`
+ *   { tool: { name, input } }   the model asks for a tool; the next call has the tool's outcome in `toolResult` (and for
+ *                               Claude Code an empty `prompt`, so keep a state of your own for a second tool)
  *   { hold: true }              the reply starts and never ends, until the program goes away (Esc, or it was stopped)
- * `log` holds every request with its answer; `left` turns true when the program left a held one.
+ * `log` holds every request with its answer, and in `body` all the program sent, such as what a hook added; `left` turns true when the program left a held one.
  */
 export async function startFakeModel({ answer = defaultAnswer } = {}) {
   const log = [];
@@ -24,7 +25,7 @@ export async function startFakeModel({ answer = defaultAnswer } = {}) {
     if (!api) return sendJson(res, { data: [], models: [], input_tokens: 1 });
     const request = { agent: api.agent, tools: (body.tools ?? []).map((t) => t.name), ...api.read(body) };
     const reply = answer(request);
-    const entry = { ...request, reply, left: false };
+    const entry = { ...request, body, reply, left: false };
     log.push(entry);
     if (api === anthropic && !body.stream) return sendJson(res, anthropic.message(body, reply));
     res.writeHead(200, { 'content-type': 'text/event-stream' });

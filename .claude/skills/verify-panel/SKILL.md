@@ -29,7 +29,8 @@ a failure. Only the comparison of two versions below may run in parallel, when n
 
 - `npm run build` in the version to test. Steps 1 and 2 test this repository, or another checkout with `--build <folder>`.
 - `npm install --no-save playwright-core` once per checkout. The browser is the installed Edge; `--browser chrome` for Chrome.
-- The fake-model trial uses no quota and needs no consent. Step 2 and `--live` use a little of the user's Claude quota (about 25 turns on `--model haiku`, a few of them long): ask first,
+- The fake-model trial uses no quota, because its home folders have no sign-in. So it needs no consent, also where
+  `feature-flow.md` says to ask before a test with the real CLI. Step 2 and `--live` use a little of the user's Claude quota (about 25 turns on `--model haiku`, a few of them long): ask first,
   unless the user already agreed to it for this work.
 - To let the user try a change on made-up data, use the demo panel instead:
   [docs/dev/feature-flow.md](../../../docs/dev/feature-flow.md), "Trial panel".
@@ -91,19 +92,23 @@ canned. Windows only so far.
 node .claude/skills/verify-panel/scripts/cli-trial.mjs --agent codex --rehearse     # and --agent claude; under a minute each
 ```
 
-`--rehearse` does everything that needs no person. The rest, trusting the hooks in Codex and pressing Esc, is for a
-person: ask the user to double-click `scripts/codex-trial.cmd` or `scripts/claude-trial.cmd` and follow the steps in the
-window. Rehearse first, and give them the full path.
+`--rehearse` does everything that needs no person. It never shows a trust prompt or an `Interrupt` hook: it ends the program
+instead of pressing Esc. For a change to those, ask the user to double-click `scripts/codex-trial.cmd` or
+`scripts/claude-trial.cmd` and follow the steps in the window. Rehearse first, and give them the full path. The trial finds
+`codex.exe` and `claude.exe` on PATH, not the `.cmd` of an npm install.
 
-To test a change with it:
+As it is, the trial shows that hooks, a question and the guard work at all, which the version before your change also does.
+To test the change itself (there is no `--check`):
 
 1. Copy `cli-trial.mjs` and the `.cmd` next to the originals, uncommitted. In the copies change the file name in the `.cmd`,
    the steps, the `answer` of the fake model and the checks. `fake-model.mjs` and `isolated.mjs` stay as they are. Text in
-   the window is in the user's language.
+   the window is in the user's language. `hooks.events` has what each hook sent, `model.log` what the program sent to the
+   model. Delete the copies before you commit.
 2. Show that it can fail: the same run with `--build ../before --port 4496` (see "Test the feature itself") must fail at the
-   check for the change, and only there. For "nothing was written" and the like also keep a control in which it is written.
-3. Try changed steps yourself before you hand them over: `conhost.exe --headless -- cmd.exe /c <the .cmd> --no-browser` takes
-   keys on stdin.
+   check for the change, and only there. Run the two one after the other: they share the trial folder. For "nothing was written" and the like also keep a control in which it is written.
+3. Try changed steps yourself before you hand them over: start `conhost.exe --headless -- cmd.exe /c <the .cmd> --no-browser`
+   from a script, wait for the text on its stdout and write the keys to its stdin (Enter is `\r`, Esc is `\x1b`; leave a
+   second between text and Enter). In the report, say who pressed the keys.
 
 What goes wrong when you build such a trial yourself or change `isolated.mjs`:
 

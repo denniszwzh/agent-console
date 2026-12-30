@@ -130,23 +130,24 @@ export function start(file, args, { input = '', ...options } = {}) {
 const EVENTS = { prompt: 'UserPromptSubmit', stop: 'Stop', interrupt: 'Interrupt' };
 
 /**
- * Stands between the hooks and the panel: writes down which hook reached it, with the panel's answer, and passes
- * everything on. Hooks find the panel through server.json, which every start of the panel writes: `attach` again then.
+ * Stands between the hooks and the panel: writes down which hook reached it, what it sent (`url`, `body`) and the status
+ * of the panel's answer, and passes everything on. Hooks find the panel through server.json, which every start of the panel writes: `attach` again then.
  */
 export async function recordHooks(home) {
   const events = [];
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks);
     const [, agent, name] = /^\/api\/hooks\/(\w+)\/(\w+)/.exec(req.url) ?? [];
     const target = { host: '127.0.0.1', port: portOf(home), method: req.method, path: req.url };
     const forward = http.request({ ...target, headers: { ...req.headers, host: `127.0.0.1:${target.port}` } }, (answer) => {
-      events.push({ agent, event: EVENTS[name] ?? req.url, status: answer.statusCode });
+      events.push({ agent, event: EVENTS[name] ?? req.url, url: req.url, body: body.toString('utf8'), status: answer.statusCode });
       res.writeHead(answer.statusCode, answer.headers);
       answer.pipe(res);
     });
     forward.on('error', () => res.destroy());
-    forward.end(Buffer.concat(chunks));
+    forward.end(body);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const file = path.join(home, 'server.json');
