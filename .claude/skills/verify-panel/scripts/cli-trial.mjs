@@ -7,10 +7,9 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { fileURLToPath } from 'node:url';
 import { REPO, Report, TrialPanel, apiCall, apiGet, fail, parseArgs, preflight, runScript, skipTour, sleep } from './panel.mjs';
 import { CANNED_REPLY, defaultAnswer, startFakeModel } from './fake-model.mjs';
-import { createIsolated, installHooks, openEdge, ownSettings, recordHooks, removeIsolated, start, until, useFakeModel } from './isolated.mjs';
+import { createIsolated, endTree, installHooks, openEdge, ownSettings, recordHooks, removeIsolated, start, until, useFakeModel } from './isolated.mjs';
 
 /** The model answers this request by asking for a shell command that writes the file. */
 const WRITTEN = 'written-by-the-model.txt';
@@ -24,7 +23,7 @@ const AGENTS = {
     /** What the program tells the model when the write of a read-only thread was stopped. */
     stopped: /blocked by policy/,
     // `codex exec` cannot ask for trust, so it skips it. Whether trust works shows only in the interactive program.
-    run: (writable) => ['exec', '--dangerously-bypass-hook-trust', '-s', writable ? 'danger-full-access' : 'read-only', '-'],
+    run: ['exec', '--dangerously-bypass-hook-trust', '-'],
     events: ['UserPromptSubmit', 'Stop', 'Interrupt'],
     steps: [
       '等幾秒，會出現「Hooks need review」。選「Trust all and continue」，再按 Enter。沒有出現的話，輸入 /hooks 按 Enter。',
@@ -37,7 +36,7 @@ const AGENTS = {
     name: 'Claude Code',
     writeTool: { name: 'Bash', input: { command: `echo x > ${WRITTEN}`, description: 'write a file' } },
     stopped: /blocked by agent-console read-only guard/,
-    run: (writable) => ['-p', ...(writable ? ['--allowedTools', 'Bash'] : [])],
+    run: ['-p', '--allowedTools', 'Bash'],
     events: ['UserPromptSubmit', 'Stop'], // Claude Code has no hook for Esc; the panel reads that from the transcript.
     steps: [
       '等幾秒，等到出現輸入框。',
@@ -51,6 +50,15 @@ const AGENTS = {
 const say = (...lines) => console.log(lines.join('\n'));
 
 await runScript(async () => {
+  try {
+    await trial();
+  } catch (e) {
+    if (!process.argv.includes('--rehearse')) say('試用沒有開始。請把下面的內容貼給 agent：');
+    throw e;
+  }
+});
+
+async function trial() {
   const args = parseArgs({ agent: '', build: REPO, port: '4396', rehearse: false, 'no-browser': false });
   const agent = AGENTS[args.agent] ?? fail('Pass --agent codex or --agent claude.');
   await preflight({ ...args, needsBrowser: false });
@@ -88,6 +96,7 @@ await runScript(async () => {
     report.error(t('trial finished', '試用順利跑完'), e);
   } finally {
     if (!rehearse) say('正在停止並清掉試用，請先不要關視窗…');
+    if (panel?.child) endTree(panel.child); // With a question that still hangs.
     await panel?.stop();
     model?.close();
     hooks?.close();
@@ -103,7 +112,7 @@ await runScript(async () => {
 
   /** The same prompts a person types, without a window. */
   async function rehearsal(thread) {
-    const run = (input) => start(place.program, agent.run(false), { cwd: place.work, env: place.env, input });
+    const run = (input) => start(place.program, agent.run, { cwd: place.work, env: place.env, input });
     const hello = await run('hello').done;
     report.check('the program printed the reply of the fake model', hello.code === 0 && hello.out.includes(CANNED_REPLY), hello.code === 0 ? '' : (hello.err || hello.out).slice(-300));
     for (const event of ['UserPromptSubmit', 'Stop']) report.check(`hook reached the panel: ${event}`, await until(() => hooks.saw(event), 3000));
@@ -142,8 +151,8 @@ await runScript(async () => {
     turnsOver = true;
     say('');
     for (const event of agent.events) report.check(`hook 有送到面板：${event}`, hooks.saw(event));
-    report.check('Esc 有中斷等待中的回覆', interrupted());
-    report.check('中斷後，面板不再顯示回覆中', await until(async () => (await apiGet(place.home, '/api/activity')).length === 0, 10_000));
+    report.check('等待中的回覆有結束', interrupted());
+    report.check('按 Esc 後，面板不再顯示回覆中', await until(async () => (await apiGet(place.home, '/api/activity')).length === 0, 10_000));
     await enter('看看試用面板：第一則回覆下面有一個問題和它的回答。看完按 Enter，停止並清掉試用… ');
     rl.close();
   }
@@ -160,10 +169,10 @@ await runScript(async () => {
   /** The same request in a conversation that may write: without this, "no file" could also mean a request nobody ran. */
   async function control() {
     fs.rmSync(path.join(place.work, WRITTEN), { force: true });
-    await start(place.program, agent.run(true), { cwd: place.work, env: place.env, input: WRITE_REQUEST }).done;
+    await start(place.program, agent.run, { cwd: place.work, env: place.env, input: WRITE_REQUEST }).done;
     report.check('control: a conversation that may write does write that file', fs.existsSync(path.join(place.work, WRITTEN)), model.log.at(-1)?.toolResult?.slice(0, 200) ?? '');
   }
-});
+}
 
 /** Asks on the first reply as soon as the panel has it, as the page would; resolves to the finished thread. */
 async function askOnFirstReply({ home }, isOver) {

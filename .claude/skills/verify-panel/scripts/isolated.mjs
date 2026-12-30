@@ -71,10 +71,11 @@ export async function createIsolated(agent) {
 /** Points the program at the fake model. The trial folder has no sign-in, so it could not reach a real one anyway. */
 export function useFakeModel(agent, { env, work }, url) {
   if (agent === 'codex') {
+    // Everything is allowed here, so that only the panel's own arguments can keep a question from writing.
     // Without plugins: Codex would download its list of them at the first start, which takes up to 30 seconds. Without a
     // login shell: Windows does not look for the user's PowerShell profile in the environment, so it would run here too.
     fs.writeFileSync(path.join(env.CODEX_HOME, 'config.toml'), [
-      'model = "fake"', 'model_provider = "fake"', 'approval_policy = "never"', 'sandbox_mode = "read-only"', 'check_for_update_on_startup = false', 'allow_login_shell = false',
+      'model = "fake"', 'model_provider = "fake"', 'approval_policy = "never"', 'sandbox_mode = "danger-full-access"', 'check_for_update_on_startup = false', 'allow_login_shell = false',
       '[features]', 'plugins = false',
       '[model_providers.fake]', 'name = "fake"', `base_url = "${url}/v1"`, 'wire_api = "responses"',
       `[projects.'${work}']`, 'trust_level = "trusted"', '',
@@ -111,8 +112,14 @@ export async function installHooks(build, { env, home }) {
   if (refused?.length) throw new Error(`the installer refused: ${refused.map((r) => r.reason).join(' ')}`);
 }
 
-/** Starts a program with `input` on stdin; `done` resolves to { code, out, err }, also when it was ended or did not start. */
-export function start(file, args, { input = '', ...options } = {}) {
+/** Ends a process this trial started, with everything that one started. */
+export const endTree = ({ pid }) => pid && spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+
+/**
+ * Starts a program with `input` on stdin; `done` resolves to { code, out, err }, also when it was ended, did not start, or
+ * was still running after `timeout` milliseconds.
+ */
+export function start(file, args, { input = '', timeout = 90_000, ...options } = {}) {
   const child = spawn(file, args, { windowsHide: true, ...options });
   let out = '';
   let err = '';
@@ -120,9 +127,16 @@ export function start(file, args, { input = '', ...options } = {}) {
   child.stderr.on('data', (d) => (err += d));
   child.stdin.on('error', () => {});
   child.stdin.end(input);
+  const timer = setTimeout(() => {
+    err += `\nended after ${timeout / 1000} seconds`;
+    endTree(child);
+  }, timeout);
   const done = new Promise((resolve) => {
     child.on('error', (e) => (err += e.message));
-    child.on('close', (code) => resolve({ code, out, err }));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, out, err });
+    });
   });
   return { child, done };
 }
